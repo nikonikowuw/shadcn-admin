@@ -1,4 +1,2 @@
-verifyDepsBeforeRun: false
-
 allowBuilds:
   esbuild: true
