@@ -134,3 +134,29 @@ func TestHandlerLocalizesModuleError(t *testing.T) {
 		t.Fatalf("unexpected localized item error: %+v", errBody)
 	}
 }
+
+func TestHandlerBatchUnauthorizedAndValidation(t *testing.T) {
+	noAuthRouter := newTestItemRouter(t, &stubItemStore{}, nil)
+
+	delRec := httptest.NewRecorder()
+	noAuthRouter.ServeHTTP(delRec, httptest.NewRequest(http.MethodPost, "/items/batch-delete", strings.NewReader(`{"ids":[]}`)))
+	if delRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for batch-delete without principal, got %d", delRec.Code)
+	}
+	var delErr apperr.AppError
+	_ = json.Unmarshal(delRec.Body.Bytes(), &delErr)
+	if delErr.Code != apperr.CodeUnauthorized {
+		t.Fatalf("expected UNAUTHORIZED code for batch-delete, got %+v", delErr)
+	}
+
+	statusRec := httptest.NewRecorder()
+	noAuthRouter.ServeHTTP(statusRec, httptest.NewRequest(http.MethodPost, "/items/batch-status", strings.NewReader(`{"ids":[],"status":"active"}`)))
+	if statusRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for batch-status without principal, got %d", statusRec.Code)
+	}
+	var statusErr apperr.AppError
+	_ = json.Unmarshal(statusRec.Body.Bytes(), &statusErr)
+	if statusErr.Code != apperr.CodeUnauthorized {
+		t.Fatalf("expected UNAUTHORIZED code for batch-status, got %+v", statusErr)
+	}
+}

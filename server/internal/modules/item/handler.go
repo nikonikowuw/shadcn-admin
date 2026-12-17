@@ -140,7 +140,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 func (h *Handler) BatchDelete(w http.ResponseWriter, r *http.Request) error {
 	caller, ok := security.PrincipalFromContext(r.Context())
 	if !ok {
-		return apperr.Unauthorized("errors.unauthorized", "unauthorized")
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required")
 	}
 
 	req, err := httpx.BindJSON[BatchDeleteRequest](w, r)
@@ -161,7 +161,7 @@ func (h *Handler) BatchDelete(w http.ResponseWriter, r *http.Request) error {
 func (h *Handler) BatchUpdateStatus(w http.ResponseWriter, r *http.Request) error {
 	caller, ok := security.PrincipalFromContext(r.Context())
 	if !ok {
-		return apperr.Unauthorized("errors.unauthorized", "unauthorized")
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required")
 	}
 
 	req, err := httpx.BindJSON[BatchUpdateStatusRequest](w, r)
