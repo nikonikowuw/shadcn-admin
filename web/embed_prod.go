@@ -31,9 +31,12 @@ func Handler() http.Handler {
 		cleanPath := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if cleanPath != "" {
 			if f, openErr := sub.Open(cleanPath); openErr == nil {
+				info, statErr := f.Stat()
 				_ = f.Close()
-				fileServer.ServeHTTP(w, r)
-				return
+				if statErr == nil && !info.IsDir() {
+					fileServer.ServeHTTP(w, r)
+					return
+				}
 			}
 		}
 

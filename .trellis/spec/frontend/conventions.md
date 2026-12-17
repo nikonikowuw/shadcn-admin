@@ -1,6 +1,6 @@
 # 前端架构与工程规范
 
-> 状态：已确认规范（待实现）。
+> 状态：已落地验证（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 单测 + `-tags embed_web` 单二进制嵌入）。
 
 ## 1. 核心技术栈与目录组织
 
@@ -10,7 +10,7 @@
 
 ## 2. API Client 与 401 Single-Flight 并发刷新锁
 
-- 所有服务端请求必须经过 `web/src/lib/api-client.ts` 统一发送，禁止业务组件直接裸调 `fetch`；`apiClient` 自动附加与当前 `react-i18next` 语言同步的 `Accept-Language` 请求头。
+- 所有服务端请求必须经过 `web/src/lib/api-client.ts` 统一发送，禁止业务组件直接裸调 `fetch`；`apiClient` 统一收敛 `baseUrl`（默认读取 `VITE_API_BASE_URL ?? "/api/v1"`，业务模块仅传相对路径如 `"/items"`），并自动附加与当前 `react-i18next` 语言同步的 `Accept-Language` 请求头。
 - `apiClient` 直接解析 `2xx` JSON（`204 No Content` 返回 `undefined`）；非 `2xx` 响应统一读取错误体 `{ code, message, details? }` 与 `X-Request-ID` 响应头，封装并抛出强类型 `ApiError(status, code, message, details, requestId)`。
 - **Access Token 内存管理**：Access Token 仅保存在内存模块中，绝不写入 `localStorage`。
 - **Single-Flight 401 刷新锁**：
