@@ -21,6 +21,7 @@ import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +56,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  DataTableBulkActions,
   DataTableColumnHeader,
   DataTablePagination,
   DataTableToolbar,
@@ -87,6 +89,7 @@ export function Items() {
   const [sorting, setSorting] = useState<SortingState>([])
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [rowSelection, setRowSelection] = useState({})
   const [globalFilter, setGlobalFilter] = useState('')
 
   const [editorOpen, setEditorOpen] = useState(false)
@@ -116,23 +119,48 @@ export function Items() {
       })
     },
     onSuccess: () => {
-      toast.success(editingItem ? 'Item updated' : 'Item created')
+      toast.success(editingItem ? t('items.toast.updated') : t('items.toast.created'))
       setEditorOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['items'] })
     },
     onError: (err) => {
-      toast.error(isApiError(err) ? err.message : 'Failed to save item')
+      toast.error(isApiError(err) ? err.message : t('items.toast.saveFailed'))
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => itemsApi.remove(id),
     onSuccess: () => {
-      toast.success('Item deleted')
+      toast.success(t('items.toast.deleted'))
       void queryClient.invalidateQueries({ queryKey: ['items'] })
     },
     onError: (err) => {
-      toast.error(isApiError(err) ? err.message : 'Failed to delete item')
+      toast.error(isApiError(err) ? err.message : t('items.toast.deleteFailed'))
+    },
+  })
+
+  const batchDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) => itemsApi.batchDelete(ids),
+    onSuccess: (res) => {
+      toast.success(t('items.toast.batchDeleted', { count: res.affected }))
+      setRowSelection({})
+      void queryClient.invalidateQueries({ queryKey: ['items'] })
+    },
+    onError: (err) => {
+      toast.error(isApiError(err) ? err.message : t('items.toast.batchDeleteFailed'))
+    },
+  })
+
+  const batchStatusMutation = useMutation({
+    mutationFn: ({ ids, status }: { ids: string[]; status: ItemStatus }) =>
+      itemsApi.batchUpdateStatus(ids, status),
+    onSuccess: (res) => {
+      toast.success(t('items.toast.batchUpdated', { count: res.affected }))
+      setRowSelection({})
+      void queryClient.invalidateQueries({ queryKey: ['items'] })
+    },
+    onError: (err) => {
+      toast.error(isApiError(err) ? err.message : t('items.toast.batchUpdateFailed'))
     },
   })
 
@@ -153,6 +181,30 @@ export function Items() {
   }
 
   const columns: ColumnDef<Item>[] = [
+    {
+      id: 'select',
+      header: ({ table }) => (
+        <Checkbox
+          checked={
+            table.getIsAllPageRowsSelected() ||
+            (table.getIsSomePageRowsSelected() && 'indeterminate')
+          }
+          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+          aria-label='Select all'
+          className='translate-y-[2px]'
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label='Select row'
+          className='translate-y-[2px]'
+        />
+      ),
+      enableSorting: false,
+      enableHiding: false,
+    },
     {
       accessorKey: 'title',
       header: ({ column }) => (
@@ -233,8 +285,11 @@ export function Items() {
       sorting,
       columnFilters,
       columnVisibility,
+      rowSelection,
       globalFilter,
     },
+    enableRowSelection: true,
+    onRowSelectionChange: setRowSelection,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
@@ -347,6 +402,37 @@ export function Items() {
           </div>
 
           <DataTablePagination table={table} className='mt-auto' />
+          <DataTableBulkActions table={table} entityName='item'>
+            {(['active', 'draft', 'archived'] as ItemStatus[]).map((status) => (
+              <Button
+                key={status}
+                variant='outline'
+                size='sm'
+                className='h-8'
+                onClick={() => {
+                  const ids = table
+                    .getFilteredSelectedRowModel()
+                    .rows.map((r) => r.original.id)
+                  batchStatusMutation.mutate({ ids, status })
+                }}
+              >
+                {t(`items.status.${status}`)}
+              </Button>
+            ))}
+            <Button
+              variant='destructive'
+              size='sm'
+              className='h-8'
+              onClick={() => {
+                const ids = table
+                  .getFilteredSelectedRowModel()
+                  .rows.map((r) => r.original.id)
+                batchDeleteMutation.mutate(ids)
+              }}
+            >
+              {t('common.delete')}
+            </Button>
+          </DataTableBulkActions>
         </div>
       </Main>
 

@@ -160,3 +160,11 @@ func TestServiceListScopingAndPagination(t *testing.T) {
 		t.Fatalf("expected nil OwnerID filter for admin, got %v", store.lastFilter.OwnerID)
 	}
 }
+
+func (s *stubItemStore) BatchDelete(_ context.Context, ids []uuid.UUID, _ uuid.UUID) (int64, error) {
+	return int64(len(ids)), nil
+}
+
+func (s *stubItemStore) BatchUpdateStatus(_ context.Context, ids []uuid.UUID, _ uuid.UUID, _ string) (int64, error) {
+	return int64(len(ids)), nil
+}

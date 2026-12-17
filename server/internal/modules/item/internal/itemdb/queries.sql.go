@@ -11,6 +11,45 @@ import (
 	"github.com/google/uuid"
 )
 
+const batchDeleteItems = `-- name: BatchDeleteItems :execrows
+DELETE FROM items
+WHERE id = ANY($1::uuid[]) AND owner_id = $2
+`
+
+type BatchDeleteItemsParams struct {
+	Column1 []uuid.UUID `json:"column_1"`
+	OwnerID uuid.UUID   `json:"owner_id"`
+}
+
+func (q *Queries) BatchDeleteItems(ctx context.Context, arg BatchDeleteItemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, batchDeleteItems, arg.Column1, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const batchUpdateItemsStatus = `-- name: BatchUpdateItemsStatus :execrows
+UPDATE items
+SET status = $3,
+    updated_at = NOW()
+WHERE id = ANY($1::uuid[]) AND owner_id = $2
+`
+
+type BatchUpdateItemsStatusParams struct {
+	Column1 []uuid.UUID `json:"column_1"`
+	OwnerID uuid.UUID   `json:"owner_id"`
+	Status  string      `json:"status"`
+}
+
+func (q *Queries) BatchUpdateItemsStatus(ctx context.Context, arg BatchUpdateItemsStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, batchUpdateItemsStatus, arg.Column1, arg.OwnerID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createItem = `-- name: CreateItem :one
 INSERT INTO items (id, owner_id, title, description, status)
 VALUES ($1, $2, $3, $4, $5)

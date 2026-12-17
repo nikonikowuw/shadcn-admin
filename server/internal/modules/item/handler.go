@@ -136,6 +136,48 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// BatchDelete handles POST /api/v1/items/batch-delete.
+func (h *Handler) BatchDelete(w http.ResponseWriter, r *http.Request) error {
+	caller, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized("errors.unauthorized", "unauthorized")
+	}
+
+	req, err := httpx.BindJSON[BatchDeleteRequest](w, r)
+	if err != nil {
+		return err
+	}
+
+	affected, err := h.svc.BatchDelete(r.Context(), caller, &req)
+	if err != nil {
+		return err
+	}
+
+	httpx.OK(w, BatchResultResponse{Affected: affected})
+	return nil
+}
+
+// BatchUpdateStatus handles POST /api/v1/items/batch-status.
+func (h *Handler) BatchUpdateStatus(w http.ResponseWriter, r *http.Request) error {
+	caller, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized("errors.unauthorized", "unauthorized")
+	}
+
+	req, err := httpx.BindJSON[BatchUpdateStatusRequest](w, r)
+	if err != nil {
+		return err
+	}
+
+	affected, err := h.svc.BatchUpdateStatus(r.Context(), caller, &req)
+	if err != nil {
+		return err
+	}
+
+	httpx.OK(w, BatchResultResponse{Affected: affected})
+	return nil
+}
+
 func parseIDParam(r *http.Request) (uuid.UUID, error) {
 	raw := chi.URLParam(r, "id")
 	id, err := uuid.Parse(raw)

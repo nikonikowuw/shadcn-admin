@@ -149,3 +149,28 @@ func (r *Repo) List(ctx context.Context, filter *ListFilter) ([]itemdb.Item, int
 
 	return items, total, nil
 }
+
+// BatchDelete deletes multiple items owned by the given owner.
+func (r *Repo) BatchDelete(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID) (int64, error) {
+	affected, err := r.queries.BatchDeleteItems(ctx, itemdb.BatchDeleteItemsParams{
+		Column1: ids,
+		OwnerID: ownerID,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return affected, nil
+}
+
+// BatchUpdateStatus updates the status of multiple items owned by the given owner.
+func (r *Repo) BatchUpdateStatus(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID, status string) (int64, error) {
+	affected, err := r.queries.BatchUpdateItemsStatus(ctx, itemdb.BatchUpdateItemsStatusParams{
+		Column1: ids,
+		OwnerID: ownerID,
+		Status:  status,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return affected, nil
+}

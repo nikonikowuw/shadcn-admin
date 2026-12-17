@@ -65,4 +65,14 @@ export const itemsApi = {
     apiRequest<void>(`/items/${id}`, {
       method: 'DELETE',
     }),
+  batchDelete: (ids: string[]) =>
+    apiRequest<{ affected: number }>('/items/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+  batchUpdateStatus: (ids: string[], status: ItemStatus) =>
+    apiRequest<{ affected: number }>('/items/batch-status', {
+      method: 'POST',
+      body: JSON.stringify({ ids, status }),
+    }),
 }

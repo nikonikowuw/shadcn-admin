@@ -26,3 +26,13 @@ RETURNING id, owner_id, title, description, status, created_at, updated_at;
 -- name: DeleteItem :execrows
 DELETE FROM items
 WHERE id = $1;
+
+-- name: BatchDeleteItems :execrows
+DELETE FROM items
+WHERE id = ANY($1::uuid[]) AND owner_id = $2;
+
+-- name: BatchUpdateItemsStatus :execrows
+UPDATE items
+SET status = $3,
+    updated_at = NOW()
+WHERE id = ANY($1::uuid[]) AND owner_id = $2;

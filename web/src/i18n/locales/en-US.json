@@ -44,7 +44,8 @@
     "firstPage": "Go to first page",
     "prevPage": "Go to previous page",
     "nextPage": "Go to next page",
-    "lastPage": "Go to last page"
+    "lastPage": "Go to last page",
+    "selected": "selected"
   },
   "items": {
     "title": "Items",
@@ -66,6 +67,17 @@
     "editDesc": "Update item details below.",
     "fieldTitle": "Title",
     "fieldDescription": "Description",
-    "fieldStatus": "Status"
+    "fieldStatus": "Status",
+    "toast": {
+      "created": "Item created",
+      "updated": "Item updated",
+      "deleted": "Item deleted",
+      "saveFailed": "Failed to save item",
+      "deleteFailed": "Failed to delete item",
+      "batchDeleted": "Deleted {{count}} item(s)",
+      "batchUpdated": "Updated {{count}} item(s)",
+      "batchDeleteFailed": "Batch delete failed",
+      "batchUpdateFailed": "Batch update failed"
+    }
   }
 }

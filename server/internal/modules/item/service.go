@@ -18,6 +18,8 @@ type Store interface {
 	GetByID(ctx context.Context, id uuid.UUID) (itemdb.Item, error)
 	Update(ctx context.Context, params *itemdb.UpdateItemParams) (itemdb.Item, error)
 	Delete(ctx context.Context, id uuid.UUID) error
+	BatchDelete(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID) (int64, error)
+	BatchUpdateStatus(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID, status string) (int64, error)
 	List(ctx context.Context, filter *ListFilter) ([]itemdb.Item, int64, error)
 }
 
@@ -152,6 +154,16 @@ func (s *Service) Delete(ctx context.Context, caller security.Principal, id uuid
 		return errForbidden()
 	}
 	return s.repo.Delete(ctx, existing.ID)
+}
+
+// BatchDelete deletes multiple items owned by the caller.
+func (s *Service) BatchDelete(ctx context.Context, caller security.Principal, req *BatchDeleteRequest) (int64, error) {
+	return s.repo.BatchDelete(ctx, req.IDs, caller.UserID)
+}
+
+// BatchUpdateStatus updates status for multiple items owned by the caller.
+func (s *Service) BatchUpdateStatus(ctx context.Context, caller security.Principal, req *BatchUpdateStatusRequest) (int64, error) {
+	return s.repo.BatchUpdateStatus(ctx, req.IDs, caller.UserID, req.Status)
 }
 
 func canAccess(caller security.Principal, ownerID uuid.UUID) bool {

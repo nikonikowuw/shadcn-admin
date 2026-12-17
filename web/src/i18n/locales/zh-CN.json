@@ -44,7 +44,8 @@
     "firstPage": "首页",
     "prevPage": "上一页",
     "nextPage": "下一页",
-    "lastPage": "末页"
+    "lastPage": "末页",
+    "selected": "已选"
   },
   "items": {
     "title": "条目管理",
@@ -66,6 +67,17 @@
     "editDesc": "修改下方条目信息并保存。",
     "fieldTitle": "标题",
     "fieldDescription": "描述",
-    "fieldStatus": "状态"
+    "fieldStatus": "状态",
+    "toast": {
+      "created": "条目已创建",
+      "updated": "条目已更新",
+      "deleted": "条目已删除",
+      "saveFailed": "保存条目失败",
+      "deleteFailed": "删除条目失败",
+      "batchDeleted": "已删除 {{count}} 条条目",
+      "batchUpdated": "已更新 {{count}} 条条目",
+      "batchDeleteFailed": "批量删除失败",
+      "batchUpdateFailed": "批量更新失败"
+    }
   }
 }

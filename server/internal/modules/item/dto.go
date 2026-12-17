@@ -56,6 +56,22 @@ type ListResponse struct {
 	Pagination PaginationMeta `json:"pagination"`
 }
 
+// BatchDeleteRequest validates a list of item IDs for batch deletion.
+type BatchDeleteRequest struct {
+	IDs []uuid.UUID `json:"ids" validate:"required,min=1,max=100,dive,required"`
+}
+
+// BatchUpdateStatusRequest validates a list of item IDs and target status.
+type BatchUpdateStatusRequest struct {
+	IDs    []uuid.UUID `json:"ids" validate:"required,min=1,max=100,dive,required"`
+	Status string      `json:"status" validate:"required,oneof=draft active archived"`
+}
+
+// BatchResultResponse returns the number of affected rows for batch operations.
+type BatchResultResponse struct {
+	Affected int64 `json:"affected"`
+}
+
 func toResponse(row *itemdb.Item) Response {
 	return Response{
 		ID:          row.ID,

@@ -11,6 +11,8 @@ import (
 )
 
 type Querier interface {
+	BatchDeleteItems(ctx context.Context, arg BatchDeleteItemsParams) (int64, error)
+	BatchUpdateItemsStatus(ctx context.Context, arg BatchUpdateItemsStatusParams) (int64, error)
 	CreateItem(ctx context.Context, arg CreateItemParams) (Item, error)
 	DeleteItem(ctx context.Context, id uuid.UUID) (int64, error)
 	GetItemByID(ctx context.Context, id uuid.UUID) (Item, error)
