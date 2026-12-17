@@ -1,0 +1,42 @@
+# 代码风格、静态校验、测试与交付门禁规范
+
+> 状态：已确认规范（待实现）。
+
+## 1. Go Style 与静态分析（`.golangci.yml` v2 + `govulncheck`）
+
+- **格式与导入**：启用 `gofumpt` 与 `goimports`（标准库 / 第三方 / 本模块三段排序）。
+- **正确性与资源泄漏拦截**：启用 `govet`、`staticcheck`、`errcheck`、`errorlint`、`bodyclose`、`sqlclosecheck`、`nilerr`、`contextcheck`、`noctx`、`exhaustive`。
+- **安全与可读性**：启用 `gosec`、`revive`、`gocritic`、`misspell`，并在门禁中运行 `govulncheck` 扫描已知 CVE。
+- **架构边界硬拦截（`depguard`）**：
+  - 禁止 `server/internal/platform/...` 反向 import `server/internal/modules/...`。
+  - 禁止业务代码使用标准库 `log`（强制 `log/slog`）。
+  - 禁止引入已淘汰驱动 `github.com/lib/pq`。
+
+## 2. 前端 Style 与静态检查
+
+- 使用 **`Biome`**（`web/biome.json`）统一执行 Lint、Format 与 Import 排序，不同时混用 ESLint 与 Prettier。
+- `web/tsconfig.json` 启用严格类型检查（`strict: true`、`noUncheckedIndexedAccess: true`、`noUnusedLocals`、`noUnusedParameters`）。
+- 仓库根目录提供 `.editorconfig` 统一跨编辑器缩进与 LF 换行规范。
+
+## 3. 测试分层策略
+
+- **后端单测（`make test-unit`）**：纯内存逻辑测试，零外部依赖秒跑。
+- **后端集成测试（`make test-int`）**：直连 `docker-compose.yml` 中的独立测试 PostgreSQL（`TEST_DATABASE_URL`），覆盖真实迁移、`auth` 与 `item` 全链路 HTTP → Service → `sqlc`/`pgx` → PG（含唯一约束冲突与事务行为），每用例独立隔离清理。
+- **前端测试**：使用 `Vitest`，必须覆盖 `apiClient` 401 Single-Flight 并发刷新锁等核心模块。
+
+## 4. `Makefile` 统一快速启动与门禁
+
+- 根目录 `Makefile` 作为人机共用的唯一标准命令入口，至少提供：
+  - `make dev`：起本地 Docker PG → 执行迁移 → 并行启动 Go（`air`）与 Vite 热重载。
+  - `make init`：一键初始化新项目标识（Go module、项目名、环境变量前缀、Docker 名，可选重置 Git）。
+  - `make clean-example`：一键干净剥离 `items` 示例模块（后端、迁移、前端、测试）。
+  - `make sqlc` / `make migrate-up`：重新生成 `sqlc` 代码 / 执行数据库迁移。
+  - `make test-unit` / `make test-int`：分跑单测与真实 PG 集成测试。
+  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `govulncheck` + `test-unit` + `test-int` + 前端 `tsc` + `Biome` + `Vitest` + 前后端 i18n Key 对齐检查）。
+  - `make build`：构建前端产物并以 `-tags embed_web` 编译单二进制可执行文件。
+
+## 5. 本地 Git Hook 与 CI
+
+- **本地 pre-commit Hook**（轻量配置，如 `lefthook`）：提交时仅执行毫秒级格式与 Lint 检查，不阻塞日常提交；重测试与全量构建留给 `make check` 与远程 CI。
+- **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并执行完整 `make check` 与 `make build`。
+- **AI 协作护栏**：仓库内置派生项目 `AGENTS.md`，要求每次代码改动交付前必须通过 `make check`。

@@ -1,0 +1,47 @@
+# 数据库与持久化规范
+
+> 状态：已确认规范（待实现）。
+
+## 1. 数据库引擎与迁移
+
+- **PostgreSQL** 为唯一默认数据库引擎；开发与测试环境通过根目录 `docker-compose.yml` 提供独立开发库与测试库。
+- Schema 变更只认 **`goose`** 版本化 SQL 迁移文件（位于 `server/migrations/`），经 `embed.FS` 内嵌进二进制；禁止在生产环境使用任何隐式 `AutoMigrate`。
+- `sqlc.yaml` 直接指向 `server/migrations/` 作为唯一 Schema 真源，禁止维护第二份重复建表文件。
+
+## 2. 静态查询与动态查询分工
+
+- **静态查询（默认首选，覆盖 80%+ 场景）**：使用 **`sqlc`** 生成强类型 **`pgx/v5`** 代码（输出至 `server/internal/db/sqlc/`），由编译期校验 SQL 字段与 Go 类型一致性。
+- **动态查询（多条件筛选、动态排序、可选分页）**：使用 **`pgx/v5` 原生 `pgx.NamedArgs`** + `server/internal/platform/database` 内极薄条件构建辅助，共用同一 `pgxpool.Pool` / `pgx.Tx` 连接。
+- **SQL 注入红线**：凡允许客户端指定排序字段（`sort_by`）或方向的动态查询，后端必须通过静态白名单 `map` 映射列名与排序方向，严禁将用户输入直接拼入 `ORDER BY` 或标识符位置。
+
+## 3. 事务与错误映射
+
+- 跨多条写操作的用例须显式开启 `pgx.Tx` 事务并在 `defer tx.Rollback(ctx)` 兜底。
+- **严禁长事务**：打开 `pgx.Tx` 期间仅执行纯数据库读写，禁止在事务内调用外部 HTTP/RPC 或重计算（避免阻塞 PostgreSQL `VACUUM` 引发死元组表膨胀与锁争用）。
+- Repo 出口须统一经 `database.MapError(err)` 翻译 `pgx.ErrNoRows` 及 `pgconn.PgError`，不得将数据库底层错误直接透传至 HTTP 响应层。
+
+## 4. 防循环查询（N+1）与批量读写规范
+
+- **严禁在 `for` 循环内执行任何单条 SQL 读或写**。
+- **批量读**：统一采用 PostgreSQL 数组参数 `WHERE id = ANY($1::uuid[])`（配合 `pgx/v5` 直接传切片，兼容 `sqlc` 静态编译），禁止手拼动态 `IN (?, ?, ?)`。
+- **批量写**：中小批量使用 `INSERT INTO ... SELECT * FROM unnest($1::..., $2::...)` 单语句写入；大批量导入（千行以上）使用 `pgx.CopyFrom` 或 `pgx.Batch`。
+- **禁止无界全表拉取**：批处理与导出任务必须分批读取，禁止一次性全量 `SELECT`。
+
+## 5. 复杂查询规范（JOIN vs 两次查询）
+
+- **1 对 1 / 多对 1 关联**：优先单次 `JOIN`（无行膨胀，走主键/外键索引一次 RTT 取齐）。
+- **1 对多 / 多对多 + 分页**：**强制采用“两次查询 + Go 内存组装”**——第 1 次查询主表拿到当前页记录与主键集合 `ids`，第 2 次用 `WHERE parent_id = ANY($1::uuid[])` 一次批量查齐子表后在 Service 层按 `map` 组装，避免 `LEFT JOIN` 笛卡尔行膨胀破坏 `LIMIT/OFFSET` 与 `COUNT(*)`。
+- **JOIN 表数量上限**：单条 OLTP SQL 原则上不超过 **3 张表 JOIN**；超过时优先拆分为受控批量查询或显式读模型。
+- **严禁 `SELECT *`**：全部显式列举列名，保障 `sqlc` 结构体稳定、避免传输无关大字段并利于覆盖索引生效。
+
+## 6. PostgreSQL 主键、索引与分页/时间规范
+
+- **主键 ID 统一 `UUIDv7`**：业务表主键统一使用 PostgreSQL 原生 `UUID` 列（16 字节），由 Go 应用层统一通过 `google/uuid` 的 `uuid.NewV7()` 生成（时间有序防 B-Tree 页分裂、防枚举泄露、前端字符串零精度丢失）；不混用随机 UUIDv4 或自增整型主键。
+- **外键列必建索引**：PostgreSQL 不会自动为外键建索引，所有 `REFERENCES` 外键列必须显式建立 B-Tree 索引。
+- **组合索引顺序**：遵循“**等值条件列在前、范围/排序列在后**”（例如 `WHERE user_id = $1 AND status = $2 ORDER BY created_at DESC` 建 `(user_id, status, created_at DESC)` 以消除额外 `Sort`）。
+- **局部索引与表达式索引**：邮箱唯一等大小写不敏感约束使用表达式唯一索引（如 `(lower(email))`）；仅查有效记录或软删除场景使用局部索引（如 `WHERE revoked_at IS NULL` / `WHERE deleted_at IS NULL`）缩小体积并避免软删撞唯一键。
+- **JSONB 与模糊搜索**：`JSONB` 包含查询使用 `GIN` 索引；禁止对大表无索引执行前导通配 `ILIKE '%kw%'`（需要时显式启用 `pg_trgm` GIN 索引）。
+- **索引克制与线上变更安全**：单表索引原则上控制在 5–6 个以内；存量生产大表补建索引须使用 `CREATE INDEX CONCURRENTLY`（配合 `-- +goose NO TRANSACTION`）避免长时间锁写。
+- **执行计划验证**：新增多条件动态查询或跨表查询须在合理数据量下通过 `EXPLAIN (ANALYZE, BUFFERS)` 确认命中索引、无意外 `Seq Scan`。
+- **分页护栏**：所有列表接口必须带 `LIMIT` 并在应用层强制最大页大小（默认 20、上限 100）；深分页优先使用 Keyset 游标分页（`(created_at, id) < ($1, $2)`）替代大 `OFFSET`。
+- **时间列统一 `TIMESTAMPTZ`**：全库时间字段统一使用带时区 `TIMESTAMPTZ` 存储 UTC，禁止无时区 `TIMESTAMP`。

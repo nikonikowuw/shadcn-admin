@@ -1,0 +1,150 @@
+# Journal - ke (Part 1)
+
+> AI development session journal
+> Started: 2026-12-17
+
+---
+
+## Session 1: Tianshu v1 架构设计访谈与蓝图定稿
+
+<!-- trellis-session: v=3 fp=cd03d24442170aa3 -->
+
+**Date**: 2026-12-17
+**Task**: Tianshu v1 架构设计访谈与蓝图定稿
+**Branch**: `master`
+
+### Summary
+
+完成 /grill-me 架构拷打，确认 Tianshu v1 全栈母版仓库的架构决议（server/ 与 web/ 同级+根 go.mod、embed.FS 单二进制、PG+sqlc+pgx+goose、chi+httpx、Access JWT+HttpOnly Refresh Cookie、5 层统一错误处理与语义错误码、React+shadcn/ui+react-i18next 中英双语、koanf/v2、.golangci.yml+depguard+Biome+pre-commit+CI、Makefile 快速启动），待进入实施阶段。
+Topics: [.trellis/research/tianshu-v1-architecture.md](../../research/tianshu-v1-architecture.md)
+
+### Git Commits
+
+(No associated commits)
+
+### Next Steps
+
+- 确认是否直接按阶段启动 Tianshu v1 骨架搭建。
+
+## Session 2: 立定 Tianshu v1 项目基础规范（.trellis/spec）
+
+<!-- trellis-session: v=3 fp=032550c24ab2e6af -->
+
+**Date**: 2026-12-17
+**Task**: 立定 Tianshu v1 项目基础规范（.trellis/spec）
+**Branch**: `master`
+
+### Summary
+
+将已确认的 Tianshu v1 架构、Go 后端、数据库、认证安全、前端、中英双语 i18n 与工程质量门禁规范正式固化到 .trellis/spec/（architecture、backend、frontend、engineering 四大规范域，均标记待实现）；原 research 文档保留已否决方案与开放项并标记 superseded 指向 .trellis/spec/index.md。
+Topics: [.trellis/spec/index.md](../../spec/index.md)
+
+### Git Commits
+
+(No associated commits)
+
+### Next Steps
+
+- 按阶段 1 开始搭建 Tianshu 工程地基与质量门禁，落地时同步刷新 spec 状态。
+
+## Session 3: 补充 PostgreSQL SQL 与索引规范
+
+<!-- trellis-session: v=3 fp=5a655cb82d16f66a -->
+
+**Date**: 2026-12-17
+**Task**: 补充 PostgreSQL SQL 与索引规范
+**Branch**: `master`
+
+### Summary
+
+在 .trellis/spec/backend/database.md 补充已确认的 SQL 与索引硬规范：禁止循环查询（ANY 数组批量读、unnest/CopyFrom 批量写）、复杂查询分治（1:1/N:1 用 JOIN，1:N/M:N 分页强制两次查询+内存组装，单条不超过 3 表 JOIN，禁 SELECT *）、外键必建索引/组合索引顺序/局部与表达式索引/CONCURRENTLY/EXPLAIN ANALYZE、分页上限与 Keyset 游标、TIMESTAMPTZ 与严禁长事务。
+Topics: [.trellis/spec/backend/database.md](../../spec/backend/database.md)
+
+### Git Commits
+
+(No associated commits)
+
+## Session 4: 锁定数据库主键 ID 为 UUIDv7
+
+<!-- trellis-session: v=3 fp=9cbc39cd21224af4 -->
+
+**Date**: 2026-12-17
+**Task**: 锁定数据库主键 ID 为 UUIDv7
+**Branch**: `master`
+
+### Summary
+
+在 .trellis/spec/backend/database.md 补充主键规范：业务表主键统一使用 PostgreSQL 原生 UUID 列（16 字节），由 Go 应用层统一通过 google/uuid 的 uuid.NewV7() 生成，不混用随机 UUIDv4 或自增整型主键。
+Topics: [.trellis/spec/backend/database.md](../../spec/backend/database.md)
+
+### Git Commits
+
+(No associated commits)
+
+## Session 5: 补充前端浏览器时区自动转换与日期时间格式规范
+
+<!-- trellis-session: v=3 fp=9f4fd5d5aa7fd0ce -->
+
+**Date**: 2026-12-17
+**Task**: 补充前端浏览器时区自动转换与日期时间格式规范
+**Branch**: `master`
+
+### Summary
+
+补充前后端时间契约与前端展示规范：API 统一输出 UTC RFC3339/ISO-8601 字符串，前端统一经 web/src/lib/datetime.ts（基于原生 Intl）自动按用户浏览器时区与当前语言（zh-CN/en-US）转换和格式化，严禁组件内硬编码固定时区偏移。
+Topics: [.trellis/spec/frontend/i18n.md](../../spec/frontend/i18n.md)
+
+### Git Commits
+
+(No associated commits)
+
+## Session 6: 修正 API 响应契约为纯 HTTP 直返 + X-Request-ID 响应头
+
+<!-- trellis-session: v=3 fp=c89fd4ab9d7cbbb2 -->
+
+**Date**: 2026-12-17
+**Task**: 修正 API 响应契约为纯 HTTP 直返 + X-Request-ID 响应头
+**Branch**: `master`
+
+### Summary
+
+取消 { data, meta, request_id } 外层信封，改为纯 HTTP 协议直返：单资源直返 JSON、无内容操作返回 204 No Content、列表分页返回 { items, pagination }、错误直返 { code, message, details? }，所有响应统一经 X-Request-ID 响应头透传请求 ID；同步更新 api-and-errors.md、frontend/conventions.md 与已否决方案记录。
+Topics: [.trellis/spec/architecture/api-and-errors.md](../../spec/architecture/api-and-errors.md)
+
+### Git Commits
+
+(No associated commits)
+
+## Session 7: 确认保留错误 message 并引入后端轻量错误 i18n 作为前端 fallback
+
+<!-- trellis-session: v=3 fp=971515e2e3782e36 -->
+
+**Date**: 2026-12-17
+**Task**: 确认保留错误 message 并引入后端轻量错误 i18n 作为前端 fallback
+**Branch**: `master`
+
+### Summary
+
+修正 i18n 与错误处理规范：错误响应体保留 message；前端 apiClient 每次请求自动携带 Accept-Language 请求头，后端内置轻量 server/internal/platform/i18n 错误文案翻译包（仅限 API 错误 message，不承载前端 UI 或数据库多语言内容），按请求语言返回对应 message 供前端漏配新 code 时充当同语言 fallback；同步更新 i18n.md、api-and-errors.md、backend/conventions.md、frontend/conventions.md、style-and-quality.md 与 research 记录。
+Topics: [.trellis/spec/frontend/i18n.md](../../spec/frontend/i18n.md)
+
+### Git Commits
+
+(No associated commits)
+
+
+## Session 8: 补齐 Git Commit 与 Code Review 规范（直连 tianshu-review）
+<!-- trellis-session: v=3 fp=a779bf4c3707ae52 -->
+
+**Date**: 2026-12-17
+**Task**: 补齐 Git Commit 与 Code Review 规范（直连 tianshu-review）
+**Branch**: `master`
+
+### Summary
+
+新增 .trellis/spec/engineering/git-workflow.md（Conventional Commits、lefthook commit-msg 正则校验、提交红线、短生命周期特性分支与 Squash Merge）与 .trellis/spec/workflow/review.md（P0/P1/P2 分级、合入准入门槛、Tianshu 5 维必查清单与独立子代理评审纪律，天然对接 tianshu-review 技能），同步更新各级 index.md 与 .trellis/config.yaml。
+Topics: [.trellis/spec/workflow/review.md](../../spec/workflow/review.md)
+
+### Git Commits
+
+(No associated commits)
