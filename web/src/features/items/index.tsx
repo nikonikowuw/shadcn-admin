@@ -207,6 +207,7 @@ export function Items() {
     },
     {
       accessorKey: 'title',
+      meta: { label: t('items.colTitle') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('items.colTitle')} />
       ),
@@ -223,6 +224,7 @@ export function Items() {
     },
     {
       accessorKey: 'status',
+      meta: { label: t('items.colStatus') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('items.colStatus')} />
       ),
@@ -235,6 +237,7 @@ export function Items() {
     },
     {
       accessorKey: 'created_at',
+      meta: { label: t('items.colCreated') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('items.colCreated')} />
       ),
