@@ -17,13 +17,26 @@ import (
 	"tianshu/server/internal/platform/security"
 )
 
+func newTestItemCatalog(t *testing.T) *i18n.Catalog {
+	t.Helper()
+	platformBundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	moduleBundles, err := LocaleBundles()
+	if err != nil {
+		t.Fatalf("LocaleBundles: %v", err)
+	}
+	cat, err := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+	return cat
+}
+
 func newTestItemRouter(t *testing.T, store Store, principal *security.Principal) chi.Router {
 	t.Helper()
-	cat, err := i18n.NewDefaultCatalog()
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
-	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), cat)
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), newTestItemCatalog(t))
 	injectPrincipal := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if principal != nil {
@@ -97,5 +110,27 @@ func TestHandlerUnauthorizedAndCreateSuccess(t *testing.T) {
 	}
 	if created.Title != "Ship Phase 2" || created.Status != StatusActive || created.OwnerID != uid {
 		t.Fatalf("unexpected created payload: %+v", created)
+	}
+}
+
+func TestHandlerLocalizesModuleError(t *testing.T) {
+	uid, _ := security.NewID()
+	p := security.Principal{UserID: uid, Role: security.RoleUser}
+	r := newTestItemRouter(t, &stubItemStore{getErr: errNotFound()}, &p)
+
+	req := httptest.NewRequest(http.MethodGet, "/items/01900000-0000-7000-8000-000000000001", nil)
+	req = req.WithContext(i18n.WithLocale(req.Context(), i18n.LocaleZhCN))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var errBody apperr.AppError
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode error body: %v", err)
+	}
+	if errBody.Code != CodeNotFound || errBody.Message != "目标条目不存在" {
+		t.Fatalf("unexpected localized item error: %+v", errBody)
 	}
 }

@@ -37,6 +37,7 @@
 
 - 业务错误码采用 `SCREAMING_SNAKE_CASE` 语义化字符串（如 `VALIDATION_FAILED`、`AUTH_TOKEN_EXPIRED`、`AUTH_INVALID_CREDENTIALS`、`RESOURCE_NOT_FOUND`、`RESOURCE_CONFLICT`、`INTERNAL_ERROR`）。
 - 模块专属错误码以模块名为前缀（如 `AUTH_*`、`ITEM_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
+- 模块专属错误码词条由模块自身持有并内嵌（`server/internal/modules/<domain>/locales/`），不得写入 `server/internal/platform/i18n/locales/`；模块导出 `LocaleBundles()`，由 `server/internal/app` 装配阶段显式合并进统一 `i18n.Catalog`，同 locale 重复 Key 启动期 fail-fast。
 
 ## 3. 全链路 5 层统一错误处理
 
@@ -44,7 +45,7 @@
 2. **数据层映射（`server/internal/platform/database`）**：通过 `MapError` 统一翻译数据库错误——`pgx.ErrNoRows` 映射为 `404`、`23505`（唯一约束冲突）映射为 `409`、`23503`（外键冲突）映射为 `400/409`、`22P02`（非法输入格式）映射为 `400`。禁止将原始 SQL、表名或约束名泄露给客户端。
 3. **参数校验层（`server/internal/platform/httpx`）**：`BindJSON` / `BindQuery` 将 `validator/v10` 错误统一转换为 `422` + `VALIDATION_FAILED` + 结构化 `details`。
 4. **HTTP 统一收口、多语言渲染与脱敏（`httpx.Wrap` + `Recover` + `Locale` 中间件）**：
-   - 中间件解析请求头 `Accept-Language`（默认回退 `en-US`）写入 `r.Context()`；`httpx.Wrap` 按 `error.code` 与上下文语言通过 `server/internal/platform/i18n` 渲染对应语言的 `message` 返回。
+   - 中间件解析请求头 `Accept-Language`（默认回退 `en-US`）写入 `r.Context()`；`httpx.Wrap` 按 `error.code` 与上下文语言通过 `server/internal/platform/i18n` 渲染对应语言的 `message` 返回（平台通用词条与各模块内嵌词条在 `app` 装配阶段合并为同一 `Catalog`）。
    - 已知 `4xx` `AppError`：记录 `slog.Warn`（含 `request_id`、`code`），返回对应语言的安全 `message` 与 `details`。
    - 未知错误、`5xx` 与 `panic`：记录 `slog.Error`（含完整 `Cause` 与堆栈），对客户端强制脱敏，仅返回 `{ "code": "INTERNAL_ERROR", "message": "<按请求语言渲染的通用服务错误文案>" }`（配合 `X-Request-ID` 响应头）。
 5. **前端统一接招（`web/src/lib/` + `ErrorBoundary`）**：

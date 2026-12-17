@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,11 +49,33 @@ const frontendOk = checkPair(
   path.join(webDir, "src/i18n/locales/zh-CN.json"),
 );
 
-const backendOk = checkPair(
-  "backend",
-  path.join(repoRoot, "server/internal/platform/i18n/locales/en-US.json"),
-  path.join(repoRoot, "server/internal/platform/i18n/locales/zh-CN.json"),
-);
+function backendLocaleDirs() {
+  const dirs = [path.join(repoRoot, "server/internal/platform/i18n/locales")];
+  const modulesDir = path.join(repoRoot, "server/internal/modules");
+  if (!existsSync(modulesDir)) {
+    return dirs;
+  }
+  for (const entry of readdirSync(modulesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const localesDir = path.join(modulesDir, entry.name, "locales");
+    if (existsSync(localesDir)) {
+      dirs.push(localesDir);
+    }
+  }
+  return dirs;
+}
+
+let backendOk = true;
+for (const localesDir of backendLocaleDirs()) {
+  backendOk =
+    checkPair(
+      path.relative(repoRoot, localesDir),
+      path.join(localesDir, "en-US.json"),
+      path.join(localesDir, "zh-CN.json"),
+    ) && backendOk;
+}
 
 if (!frontendOk || !backendOk) {
   process.exit(1);

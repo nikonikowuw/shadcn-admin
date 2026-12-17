@@ -7,7 +7,8 @@
 - `server/cmd/server/main.go`：极薄启动入口，只负责加载配置、初始化 `app`、监听系统信号与优雅停机。
 - `server/internal/app/`：显式手工装配全部依赖、注册路由与管理后台协程生命周期；不使用 Wire 代码生成或 Fx 反射 DI。
 - `server/internal/platform/`：纯横切基础设施（`apperr`、`config`、`database`、`httpx`、`i18n`、`logger`、`middleware`、`security`）；**严禁反向依赖 `server/internal/modules/`**（由 `depguard` 强制拦截）。
-- `server/internal/modules/<domain>/`：按业务域垂直切片，单模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`routes.go`、`queries.sql` 与 `internal/<domain>db/`（`sqlc` 生成，由 Go 编译器物理隔离）。
+- `server/internal/modules/<domain>/`：按业务域垂直切片，单模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`errors.go`、`routes.go`、`i18n.go`（可选）、`locales/`（模块专属错误词条，`embed.FS` 内嵌）、`queries.sql` 与 `internal/<domain>db/`（`sqlc` 生成，由 Go 编译器物理隔离）。
+- **i18n 归属边界**：`server/internal/platform/i18n` 只提供 `Catalog` / locale 协商机制与平台通用错误码词条；模块错误码词条必须由模块自行内嵌并通过 `LocaleBundles()` 导出，由 `server/internal/app` 显式汇总，严禁在 `platform/i18n/locales/` 中添加模块词条。
 - **跨模块协作红线**：模块间仅允许通过 Service 公开方法或显式接口协作，禁止跨模块直接查其他模块的数据表或调用其 Repo。
 
 ## 2. HTTP 路由与参数绑定

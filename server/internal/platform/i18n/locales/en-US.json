@@ -7,14 +7,5 @@
   "RESOURCE_CONFLICT": "Resource already exists or conflicts with current state",
   "RATE_LIMITED": "Too many requests, please try again later",
   "SERVICE_UNAVAILABLE": "Service temporarily unavailable",
-  "INTERNAL_ERROR": "Internal server error",
-  "AUTH_EMAIL_ALREADY_EXISTS": "An account with this email already exists",
-  "AUTH_INVALID_CREDENTIALS": "Invalid email or password",
-  "AUTH_TOKEN_INVALID": "Access token is invalid",
-  "AUTH_TOKEN_EXPIRED": "Access token has expired",
-  "AUTH_REFRESH_INVALID": "Session has expired, please sign in again",
-  "AUTH_REFRESH_REUSED": "Suspicious session activity detected, please sign in again",
-  "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action",
-  "ITEM_NOT_FOUND": "Item was not found",
-  "ITEM_FORBIDDEN": "You do not have permission to access this item"
+  "INTERNAL_ERROR": "Internal server error"
 }

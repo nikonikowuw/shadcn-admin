@@ -4,11 +4,6 @@ package i18n
 
 import (
 	"context"
-	"embed"
-	"encoding/json"
-	"fmt"
-	"io/fs"
-	"path"
 	"strings"
 )
 
@@ -19,46 +14,11 @@ const (
 	LocaleZhCN = "zh-CN"
 )
 
-//go:embed locales/*.json
-var defaultLocalesFS embed.FS
-
 type localeCtxKey struct{}
 
 // Catalog holds embedded error message translations keyed by locale and error code.
 type Catalog struct {
 	messages map[string]map[string]string
-}
-
-// NewDefaultCatalog loads the embedded zh-CN and en-US backend error catalogs.
-func NewDefaultCatalog() (*Catalog, error) {
-	return LoadCatalog(defaultLocalesFS, "locales")
-}
-
-// LoadCatalog loads JSON translation dictionaries from dir within fsys.
-func LoadCatalog(fsys fs.FS, dir string) (*Catalog, error) {
-	entries, err := fs.ReadDir(fsys, dir)
-	if err != nil {
-		return nil, fmt.Errorf("read locale directory: %w", err)
-	}
-
-	messages := make(map[string]map[string]string, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		locale := strings.TrimSuffix(entry.Name(), ".json")
-		raw, err := fs.ReadFile(fsys, path.Join(dir, entry.Name()))
-		if err != nil {
-			return nil, fmt.Errorf("read locale file %s: %w", entry.Name(), err)
-		}
-		var dict map[string]string
-		if err := json.Unmarshal(raw, &dict); err != nil {
-			return nil, fmt.Errorf("parse locale file %s: %w", entry.Name(), err)
-		}
-		messages[locale] = dict
-	}
-
-	return &Catalog{messages: messages}, nil
 }
 
 // Translate resolves code in the requested locale, falling back to en-US and then fallback.

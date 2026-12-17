@@ -65,7 +65,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		log = slog.Default()
 	}
 
-	catalog, err := i18n.NewDefaultCatalog()
+	catalog, err := loadCatalog()
 	if err != nil {
 		return nil, fmt.Errorf("init i18n catalog: %w", err)
 	}
@@ -120,6 +120,32 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		},
 		RateLimiter: rateLimiter,
 	}), nil
+}
+
+// loadCatalog merges platform default messages with each module's embedded bundles.
+// Explicit wiring keeps locale ownership inside modules and fails fast on duplicates.
+func loadCatalog() (*i18n.Catalog, error) {
+	bundles, err := i18n.DefaultBundles()
+	if err != nil {
+		return nil, fmt.Errorf("load platform i18n bundles: %w", err)
+	}
+
+	loaders := []struct {
+		name string
+		load func() ([]i18n.Bundle, error)
+	}{
+		{name: "auth", load: auth.LocaleBundles},
+		{name: "item", load: item.LocaleBundles},
+	}
+	for _, loader := range loaders {
+		moduleBundles, err := loader.load()
+		if err != nil {
+			return nil, fmt.Errorf("load %s i18n bundles: %w", loader.name, err)
+		}
+		bundles = append(bundles, moduleBundles...)
+	}
+
+	return i18n.NewCatalog(bundles...)
 }
 
 // NewWithDependencies constructs an App from explicit dependencies (also used by unit/HTTP tests).

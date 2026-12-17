@@ -165,3 +165,20 @@ Topics: [.trellis/spec/backend/database.md](../../spec/backend/database.md)
 ### Git Commits
 
 (No associated commits)
+
+
+## Session 10: i18n 词条归属模块化：平台保留机制，模块内嵌 locales 并由 app 汇总
+<!-- trellis-session: v=3 fp=df21a728e0407670 -->
+
+**Date**: 2026-12-17
+**Task**: i18n 词条归属模块化：平台保留机制，模块内嵌 locales 并由 app 汇总
+**Branch**: `main`
+
+### Summary
+
+确认并落地后端 i18n 边界：platform/i18n 仅保留 Catalog 机制与平台通用错误码词条（Bundle/LoadBundleFS/DefaultBundles/NewCatalog，重复 Key 启动期 fail-fast）；auth/item 各自通过 //go:embed locales/*.json 持有模块专属词条并导出 LocaleBundles()，由 server/internal/app 的 loadCatalog() 显式汇总；新增模块词条双向覆盖测试与装配测试；web/scripts/check-i18n.mjs 改为扫描平台与所有模块 locales/ 并同步 frontend/i18n.md、api-and-errors.md、backend/conventions.md、style-and-quality.md、AGENTS.md。make check 全绿。
+Topics: [.trellis/spec/frontend/i18n.md](../../spec/frontend/i18n.md)
+
+### Git Commits
+
+(No associated commits)

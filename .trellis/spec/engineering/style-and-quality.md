@@ -32,7 +32,7 @@
   - `make clean-example`：一键干净剥离 `items` 示例模块（后端、迁移、前端、测试）。
   - `make sqlc` / `make migrate-up`：重新生成 `sqlc` 代码 / 执行数据库迁移。
   - `make test-unit` / `make test-int`：分跑单测与真实 PG 集成测试。
-  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `govulncheck` + `test-unit` + `test-int` + 前端 `tsc` + `Biome` + `Vitest` + 前后端 i18n Key 对齐检查）。
+  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `govulncheck` + `test-unit` + `test-int` + 前端 `tsc` + `Biome` + `Vitest` + 前后端 i18n Key 对齐检查（覆盖平台与各模块 `locales/`））。
   - `make build`：构建前端产物并以 `-tags embed_web` 编译单二进制可执行文件。
 
 ## 5. 本地 Git Hook 与 CI

@@ -16,17 +16,30 @@ import (
 	"tianshu/server/internal/platform/security"
 )
 
+func newTestCatalog(t *testing.T) *i18n.Catalog {
+	t.Helper()
+	platformBundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	moduleBundles, err := auth.LocaleBundles()
+	if err != nil {
+		t.Fatalf("LocaleBundles: %v", err)
+	}
+	cat, err := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+	return cat
+}
+
 func newTestDeps(t *testing.T) (*security.JWTManager, *httpx.Responder) {
 	t.Helper()
 	jwtMgr, err := security.NewJWTManager("test-secret-that-is-at-least-32-bytes-long", "tianshu", 15*time.Minute)
 	if err != nil {
 		t.Fatalf("NewJWTManager: %v", err)
 	}
-	cat, err := i18n.NewDefaultCatalog()
-	if err != nil {
-		t.Fatalf("NewDefaultCatalog: %v", err)
-	}
-	return jwtMgr, httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), cat)
+	return jwtMgr, httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), newTestCatalog(t))
 }
 
 func TestAuthenticateAndRequireRole(t *testing.T) {
@@ -60,12 +73,16 @@ func TestAuthenticateAndRequireRole(t *testing.T) {
 	}
 	expReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	expReq.Header.Set("Authorization", "Bearer "+expired)
+	expReq = expReq.WithContext(i18n.WithLocale(expReq.Context(), i18n.LocaleZhCN))
 	expRec := httptest.NewRecorder()
 	adminOnly.ServeHTTP(expRec, expReq)
 	var expBody apperr.AppError
 	_ = json.Unmarshal(expRec.Body.Bytes(), &expBody)
 	if expRec.Code != http.StatusUnauthorized || expBody.Code != auth.CodeTokenExpired {
 		t.Fatalf("expected 401 AUTH_TOKEN_EXPIRED, got %d %+v", expRec.Code, expBody)
+	}
+	if expBody.Message != "访问令牌已过期" {
+		t.Fatalf("expected zh-CN AUTH_TOKEN_EXPIRED message, got %q", expBody.Message)
 	}
 
 	// Valid user token hitting admin-only endpoint -> 403 AUTH_FORBIDDEN_ROLE.
