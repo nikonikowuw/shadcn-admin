@@ -42,5 +42,17 @@
     "nextPage": "Go to next page",
     "lastPage": "Go to last page",
     "selected": "selected"
+  },
+  "errors": {
+    "notFoundTitle": "Oops! Page Not Found!",
+    "notFoundDesc": "It seems like the page you're looking for does not exist or might have been removed.",
+    "generalTitle": "Oops! Something went wrong",
+    "generalDesc": "We apologize for the inconvenience. Please try again later.",
+    "goBack": "Go Back",
+    "backHome": "Back to Home",
+    "somethingWentWrong": "Something went wrong!",
+    "noContent": "No content.",
+    "notModified": "Content not modified!",
+    "sessionExpired": "Session expired, please sign in again."
   }
 }

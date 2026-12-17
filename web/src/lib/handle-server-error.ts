@@ -1,5 +1,6 @@
-import { AxiosError } from 'axios'
+import i18n from '@/i18n'
 import { toast } from 'sonner'
+import { isApiError } from '@/lib/api-client'
 
 export function handleServerError(error: unknown) {
   if (import.meta.env.DEV) {
@@ -7,7 +8,10 @@ export function handleServerError(error: unknown) {
     console.log(error)
   }
 
-  let errMsg = 'Something went wrong!'
+  let errMsg = i18n.t('errors.somethingWentWrong', {
+    defaultValue: 'Something went wrong!',
+  })
+  let requestId: string | undefined
 
   if (
     error &&
@@ -15,14 +19,19 @@ export function handleServerError(error: unknown) {
     'status' in error &&
     Number(error.status) === 204
   ) {
-    errMsg = 'No content.'
+    errMsg = i18n.t('errors.noContent', { defaultValue: 'No content.' })
   }
 
-  if (error instanceof AxiosError) {
-    const title = error.response?.data?.title
-    if (typeof title === 'string' && title.length > 0) {
-      errMsg = title
+  if (isApiError(error)) {
+    if (error.message.trim().length > 0) {
+      errMsg = error.message
     }
+    requestId = error.requestId
+  }
+
+  if (requestId) {
+    toast.error(errMsg, { description: `Request ID: ${requestId}` })
+    return
   }
 
   toast.error(errMsg)

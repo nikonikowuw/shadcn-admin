@@ -1,17 +1,18 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   type ColumnDef,
   type ColumnFiltersState,
+  type PaginationState,
   type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
-  getFacetedRowModel,
-  getFacetedUniqueValues,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
 import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
@@ -23,13 +24,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -37,6 +31,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -67,7 +68,12 @@ import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
-import { itemsApi, type Item, type ItemStatus } from './api'
+import {
+  itemsApi,
+  type Item,
+  type ItemStatus,
+  type ListItemsQuery,
+} from './api'
 
 function statusBadgeVariant(
   status: ItemStatus
@@ -91,6 +97,10 @@ export function Items() {
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [rowSelection, setRowSelection] = useState({})
   const [globalFilter, setGlobalFilter] = useState('')
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
 
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Item | null>(null)
@@ -98,9 +108,28 @@ export function Items() {
   const [formDescription, setFormDescription] = useState('')
   const [formStatus, setFormStatus] = useState<ItemStatus>('draft')
 
+  const statusFilter = columnFilters.find((f) => f.id === 'status')?.value as
+    | ItemStatus[]
+    | undefined
+  const activeSort = sorting[0]
+  const sortBy =
+    activeSort?.id === 'title' || activeSort?.id === 'created_at'
+      ? activeSort.id
+      : undefined
+
+  const listQuery: ListItemsQuery = {
+    keyword: globalFilter.trim() || undefined,
+    status: statusFilter?.length === 1 ? statusFilter[0] : undefined,
+    sort_by: sortBy,
+    sort_dir: activeSort ? (activeSort.desc ? 'desc' : 'asc') : undefined,
+    page: pagination.pageIndex + 1,
+    page_size: pagination.pageSize,
+  }
+
   const itemsQuery = useQuery({
-    queryKey: ['items'],
-    queryFn: () => itemsApi.list({ page: 1, page_size: 100 }),
+    queryKey: ['items', listQuery],
+    queryFn: () => itemsApi.list(listQuery),
+    placeholderData: keepPreviousData,
   })
 
   const saveMutation = useMutation({
@@ -119,7 +148,9 @@ export function Items() {
       })
     },
     onSuccess: () => {
-      toast.success(editingItem ? t('items.toast.updated') : t('items.toast.created'))
+      toast.success(
+        editingItem ? t('items.toast.updated') : t('items.toast.created')
+      )
       setEditorOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['items'] })
     },
@@ -147,7 +178,9 @@ export function Items() {
       void queryClient.invalidateQueries({ queryKey: ['items'] })
     },
     onError: (err) => {
-      toast.error(isApiError(err) ? err.message : t('items.toast.batchDeleteFailed'))
+      toast.error(
+        isApiError(err) ? err.message : t('items.toast.batchDeleteFailed')
+      )
     },
   })
 
@@ -160,7 +193,9 @@ export function Items() {
       void queryClient.invalidateQueries({ queryKey: ['items'] })
     },
     onError: (err) => {
-      toast.error(isApiError(err) ? err.message : t('items.toast.batchUpdateFailed'))
+      toast.error(
+        isApiError(err) ? err.message : t('items.toast.batchUpdateFailed')
+      )
     },
   })
 
@@ -233,7 +268,7 @@ export function Items() {
           {t(`items.status.${row.original.status}`)}
         </Badge>
       ),
-      filterFn: (row, id, value: string[]) => value.includes(row.getValue(id)),
+      enableSorting: false,
     },
     {
       accessorKey: 'created_at',
@@ -255,7 +290,7 @@ export function Items() {
             <DropdownMenuTrigger asChild>
               <Button
                 variant='ghost'
-                className='data-[state=open]:bg-muted flex h-8 w-8 p-0'
+                className='flex h-8 w-8 p-0 data-[state=open]:bg-muted'
                 aria-label={t('items.colActions')}
               >
                 <MoreHorizontal className='h-4 w-4' />
@@ -284,25 +319,35 @@ export function Items() {
   const table = useReactTable({
     data: itemsQuery.data?.items ?? [],
     columns,
+    rowCount: itemsQuery.data?.pagination.total ?? 0,
+    manualPagination: true,
+    manualSorting: true,
+    manualFiltering: true,
     state: {
       sorting,
       columnFilters,
       columnVisibility,
       rowSelection,
       globalFilter,
+      pagination,
     },
     enableRowSelection: true,
     onRowSelectionChange: setRowSelection,
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
     onColumnVisibilityChange: setColumnVisibility,
-    onGlobalFilterChange: setGlobalFilter,
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFacetedRowModel: getFacetedRowModel(),
-    getFacetedUniqueValues: getFacetedUniqueValues(),
   })
 
   return (

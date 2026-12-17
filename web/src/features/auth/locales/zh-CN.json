@@ -19,7 +19,11 @@
   "signUpSuccess": "账号创建成功！",
   "signUpFailed": "创建账号失败，请重试。",
   "agreePrefix": "点击登录即表示您同意我们的",
+  "signUpAgreePrefix": "创建账号即表示您同意我们的",
   "termsOfService": "服务条款",
   "and": "和",
-  "privacyPolicy": "隐私政策"
+  "privacyPolicy": "隐私政策",
+  "signOutTitle": "退出登录",
+  "signOutDesc": "确定要退出当前账号吗？退出后需要重新登录才能访问您的工作区。",
+  "signOutConfirm": "确认退出"
 }

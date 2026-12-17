@@ -20,11 +20,15 @@ export interface ListItemsQuery {
   page_size?: number
 }
 
-export interface ListItemsResponse {
-  items: Item[]
+export interface PaginationMeta {
   total: number
   page: number
   page_size: number
+}
+
+export interface ListItemsResponse {
+  items: Item[]
+  pagination: PaginationMeta
 }
 
 export interface CreateItemInput {

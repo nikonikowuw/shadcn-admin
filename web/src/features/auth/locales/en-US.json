@@ -19,7 +19,11 @@
   "signUpSuccess": "Account created successfully!",
   "signUpFailed": "Failed to create account. Please try again.",
   "agreePrefix": "By clicking sign in, you agree to our",
+  "signUpAgreePrefix": "By creating an account, you agree to our",
   "termsOfService": "Terms of Service",
   "and": "and",
-  "privacyPolicy": "Privacy Policy"
+  "privacyPolicy": "Privacy Policy",
+  "signOutTitle": "Sign out",
+  "signOutDesc": "Are you sure you want to sign out? You will need to sign in again to access your account.",
+  "signOutConfirm": "Sign out"
 }
