@@ -148,3 +148,20 @@ Topics: [.trellis/spec/workflow/review.md](../../spec/workflow/review.md)
 ### Git Commits
 
 (No associated commits)
+
+
+## Session 9: 升级 sqlc 为按业务模块 internal/<domain>db 编译期物理隔离
+<!-- trellis-session: v=3 fp=1a685a2d2b84c7d6 -->
+
+**Date**: 2026-12-17
+**Task**: 升级 sqlc 为按业务模块 internal/<domain>db 编译期物理隔离
+**Branch**: `main`
+
+### Summary
+
+移除共享 server/internal/db/ 目录，改为每个业务模块自持 queries.sql 并经 sqlc.yaml 多目标输出至 server/internal/modules/<domain>/internal/<domain>db/，由 Go 编译器物理阻断跨模块直接调用其他模块 SQL 查询，同时所有模块仍共享 server/migrations/ 单一 Schema 真源；已同步更新 database.md 与 backend/conventions.md 并通过全量单测、lint 与真实 PG 集成测试。
+Topics: [.trellis/spec/backend/database.md](../../spec/backend/database.md)
+
+### Git Commits
+
+(No associated commits)

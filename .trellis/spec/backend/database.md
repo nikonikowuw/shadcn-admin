@@ -1,6 +1,6 @@
 # 数据库与持久化规范
 
-> 状态：已确认规范（待实现）。
+> 状态：已落地验证（`server/migrations/00001–00003`、`sqlc` 强类型生成、`pgx.NamedArgs` 动态筛选排序与真实 PG 集成测试全部通过）。
 
 ## 1. 数据库引擎与迁移
 
@@ -10,7 +10,7 @@
 
 ## 2. 静态查询与动态查询分工
 
-- **静态查询（默认首选，覆盖 80%+ 场景）**：使用 **`sqlc`** 生成强类型 **`pgx/v5`** 代码（输出至 `server/internal/db/sqlc/`），由编译期校验 SQL 字段与 Go 类型一致性。
+- **静态查询（默认首选，覆盖 80%+ 场景）**：使用 **`sqlc`** 按业务模块分别生成强类型 **`pgx/v5`** 代码——各模块自有 `server/internal/modules/<domain>/queries.sql`，生成至嵌套内部包 `server/internal/modules/<domain>/internal/<domain>db/`，由 Go 编译器物理阻断跨模块直接调用其他模块的 SQL 查询，同时全部模块在 `sqlc.yaml` 中共享唯一 Schema 真源 `server/migrations/`。
 - **动态查询（多条件筛选、动态排序、可选分页）**：使用 **`pgx/v5` 原生 `pgx.NamedArgs`** + `server/internal/platform/database` 内极薄条件构建辅助，共用同一 `pgxpool.Pool` / `pgx.Tx` 连接。
 - **SQL 注入红线**：凡允许客户端指定排序字段（`sort_by`）或方向的动态查询，后端必须通过静态白名单 `map` 映射列名与排序方向，严禁将用户输入直接拼入 `ORDER BY` 或标识符位置。
 

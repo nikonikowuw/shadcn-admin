@@ -1,6 +1,7 @@
 package security_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -82,5 +83,24 @@ func TestRefreshTokenAndHash(t *testing.T) {
 	h1 := security.HashToken(t1)
 	if len(h1) != 64 || h1 != security.HashToken(t1) {
 		t.Fatalf("unexpected token hash: %q", h1)
+	}
+}
+
+func TestPrincipalContextRoundTrip(t *testing.T) {
+	if _, ok := security.PrincipalFromContext(context.Background()); ok {
+		t.Fatal("expected no principal in empty context")
+	}
+
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	ctx := security.WithPrincipal(context.Background(), security.Principal{
+		UserID: uid,
+		Role:   security.RoleAdmin,
+	})
+	got, ok := security.PrincipalFromContext(ctx)
+	if !ok || got.UserID != uid || got.Role != security.RoleAdmin {
+		t.Fatalf("unexpected principal: ok=%v got=%+v", ok, got)
 	}
 }

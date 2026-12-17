@@ -1,0 +1,68 @@
+package auth
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/modules/auth/internal/authdb"
+)
+
+// RegisterRequest validates account registration input.
+type RegisterRequest struct {
+	Email       string `json:"email" validate:"required,email,max=254"`
+	Password    string `json:"password" validate:"required,min=8,max=128"`
+	DisplayName string `json:"display_name" validate:"required,min=1,max=80"`
+}
+
+// LoginRequest validates email/password login input.
+type LoginRequest struct {
+	Email    string `json:"email" validate:"required,email,max=254"`
+	Password string `json:"password" validate:"required,min=1,max=128"`
+}
+
+// UpdateMeRequest validates profile update input.
+type UpdateMeRequest struct {
+	DisplayName string `json:"display_name" validate:"required,min=1,max=80"`
+}
+
+// UserResponse is the public API representation of a user with UTC timestamps.
+type UserResponse struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Response returns a short-lived Bearer access token alongside the user profile.
+// The opaque refresh token is transmitted exclusively via an HttpOnly cookie.
+type Response struct {
+	AccessToken string       `json:"access_token"`
+	ExpiresIn   int64        `json:"expires_in"`
+	User        UserResponse `json:"user"`
+}
+
+// SessionMetadata captures request context persisted with refresh tokens for auditing.
+type SessionMetadata struct {
+	UserAgent string
+	IPAddress string
+}
+
+// SessionResult bundles the public auth response with the raw refresh token for cookie writing.
+type SessionResult struct {
+	Response     Response
+	RefreshToken string
+}
+
+func toUserResponse(u *authdb.User) UserResponse {
+	return UserResponse{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		Role:        u.Role,
+		CreatedAt:   u.CreatedAt.UTC(),
+		UpdatedAt:   u.UpdatedAt.UTC(),
+	}
+}

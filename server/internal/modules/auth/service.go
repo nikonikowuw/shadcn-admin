@@ -1,0 +1,289 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/modules/auth/internal/authdb"
+	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/config"
+	"tianshu/server/internal/platform/security"
+)
+
+// Store defines the narrow persistence contract required by Service.
+type Store interface {
+	CreateUserWithRefreshToken(
+		ctx context.Context,
+		userParams *authdb.CreateUserParams,
+		tokenParams *authdb.CreateRefreshTokenParams,
+	) (authdb.User, error)
+	GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error)
+	GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error)
+	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
+	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
+	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
+	RotateRefreshToken(
+		ctx context.Context,
+		oldHash string,
+		newID uuid.UUID,
+		newHash string,
+		newExpiresAt time.Time,
+		meta SessionMetadata,
+		now time.Time,
+	) (RotateOutcome, error)
+	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
+}
+
+// Service orchestrates authentication workflows, token rotation, and user profile updates.
+type Service struct {
+	repo Store
+	jwt  *security.JWTManager
+	cfg  config.AuthConfig
+	log  *slog.Logger
+}
+
+// NewService constructs an auth Service.
+func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Service{
+		repo: repo,
+		jwt:  jwtMgr,
+		cfg:  cfg,
+		log:  log,
+	}
+}
+
+// Register creates a standard user account and opens an authenticated session.
+func (s *Service) Register(ctx context.Context, req RegisterRequest, meta SessionMetadata) (SessionResult, error) {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	displayName := strings.TrimSpace(req.DisplayName)
+
+	passwordHash, err := security.HashPassword(req.Password)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	userID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	tokenID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	familyID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	rawRefresh, err := security.GenerateRefreshToken()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	now := time.Now().UTC()
+	user, err := s.repo.CreateUserWithRefreshToken(
+		ctx,
+		&authdb.CreateUserParams{
+			ID:           userID,
+			Email:        email,
+			PasswordHash: passwordHash,
+			DisplayName:  displayName,
+			Role:         RoleUser,
+		},
+		&authdb.CreateRefreshTokenParams{
+			ID:        tokenID,
+			UserID:    userID,
+			FamilyID:  familyID,
+			TokenHash: security.HashToken(rawRefresh),
+			ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+			UserAgent: meta.UserAgent,
+			IpAddress: meta.IPAddress,
+		},
+	)
+	if err != nil {
+		return SessionResult{}, err
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(user.ID, user.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	return SessionResult{
+		Response: Response{
+			AccessToken: accessToken,
+			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
+			User:        toUserResponse(&user),
+		},
+		RefreshToken: rawRefresh,
+	}, nil
+}
+
+// Login validates credentials and issues a new access token plus refresh token family.
+func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetadata) (SessionResult, error) {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+
+	user, err := s.repo.GetUserByEmailLower(ctx, email)
+	if err != nil {
+		var appErr *apperr.AppError
+		if errors.As(err, &appErr) && appErr.Code == apperr.CodeNotFound {
+			return SessionResult{}, errInvalidCredentials()
+		}
+		return SessionResult{}, err
+	}
+
+	valid, err := security.VerifyPassword(req.Password, user.PasswordHash)
+	if err != nil || !valid {
+		return SessionResult{}, errInvalidCredentials()
+	}
+
+	tokenID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	familyID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	rawRefresh, err := security.GenerateRefreshToken()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	now := time.Now().UTC()
+	if createErr := s.repo.CreateRefreshToken(ctx, &authdb.CreateRefreshTokenParams{
+		ID:        tokenID,
+		UserID:    user.ID,
+		FamilyID:  familyID,
+		TokenHash: security.HashToken(rawRefresh),
+		ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+		UserAgent: meta.UserAgent,
+		IpAddress: meta.IPAddress,
+	}); createErr != nil {
+		return SessionResult{}, createErr
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(user.ID, user.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	return SessionResult{
+		Response: Response{
+			AccessToken: accessToken,
+			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
+			User:        toUserResponse(&user),
+		},
+		RefreshToken: rawRefresh,
+	}, nil
+}
+
+// Refresh rotates an active refresh token and rejects reused or expired tokens.
+func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMetadata) (SessionResult, error) {
+	if strings.TrimSpace(rawRefresh) == "" {
+		return SessionResult{}, errRefreshInvalid()
+	}
+
+	newTokenID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	newRawRefresh, err := security.GenerateRefreshToken()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	now := time.Now().UTC()
+	outcome, err := s.repo.RotateRefreshToken(
+		ctx,
+		security.HashToken(rawRefresh),
+		newTokenID,
+		security.HashToken(newRawRefresh),
+		now.Add(s.cfg.RefreshTokenTTL),
+		meta,
+		now,
+	)
+	if err != nil {
+		return SessionResult{}, err
+	}
+	if outcome.ReuseDetected {
+		s.log.WarnContext(ctx, "refresh token reuse detected; token family revoked")
+		return SessionResult{}, errRefreshReused()
+	}
+	if outcome.Expired {
+		return SessionResult{}, errRefreshInvalid()
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(outcome.User.ID, outcome.User.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	return SessionResult{
+		Response: Response{
+			AccessToken: accessToken,
+			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
+			User:        toUserResponse(&outcome.User),
+		},
+		RefreshToken: newRawRefresh,
+	}, nil
+}
+
+// Logout revokes the supplied refresh token if present.
+func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
+	if strings.TrimSpace(rawRefresh) == "" {
+		return nil
+	}
+	return s.repo.RevokeRefreshTokenByHash(ctx, security.HashToken(rawRefresh))
+}
+
+// GetMe returns the authenticated user's profile.
+func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, error) {
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil {
+		return UserResponse{}, err
+	}
+	return toUserResponse(&user), nil
+}
+
+// UpdateMe updates the authenticated user's display name.
+func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRequest) (UserResponse, error) {
+	user, err := s.repo.UpdateUserDisplayName(ctx, userID, strings.TrimSpace(req.DisplayName))
+	if err != nil {
+		return UserResponse{}, err
+	}
+	return toUserResponse(&user), nil
+}
+
+// CleanupWorker returns a background worker that periodically prunes stale refresh token rows.
+func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context) {
+	return func(ctx context.Context) {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				deleted, err := s.repo.DeleteExpiredRefreshTokens(cleanupCtx)
+				cancel()
+				if err != nil {
+					s.log.WarnContext(ctx, "refresh token cleanup failed", slog.Any("error", err))
+					continue
+				}
+				if deleted > 0 {
+					s.log.InfoContext(ctx, "pruned expired refresh tokens", slog.Int64("count", deleted))
+				}
+			}
+		}
+	}
+}

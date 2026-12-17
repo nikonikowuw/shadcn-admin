@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
+- **Total Sessions**: 9
 - **Last Active**: 2026-12-17
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~150 | Active |
+| `journal-1.md` | ~167 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 9 | 2026-12-17 | 升级 sqlc 为按业务模块 internal/<domain>db 编译期物理隔离 | - | `main` |
 | 8 | 2026-12-17 | 补齐 Git Commit 与 Code Review 规范（直连 tianshu-review） | - | `master` |
 | 7   | 2026-12-17 | 确认保留错误 message 并引入后端轻量错误 i18n 作为前端 fallback | -       | `master` |
 | 6   | 2026-12-17 | 修正 API 响应契约为纯 HTTP 直返 + X-Request-ID 响应头          | -       | `master` |

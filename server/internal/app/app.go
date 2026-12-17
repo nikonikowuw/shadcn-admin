@@ -1,4 +1,4 @@
-// Package app explicitly wires platform infrastructure, HTTP routes,
+// Package app explicitly wires platform infrastructure, vertical business modules,
 // background worker lifecycles, and graceful server shutdown without magic DI.
 package app
 
@@ -14,7 +14,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/modules/auth"
+	"tianshu/server/internal/modules/item"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/httpx"
@@ -42,6 +43,7 @@ type Dependencies struct {
 	Catalog     *i18n.Catalog
 	JWT         *security.JWTManager
 	WebHandler  http.Handler
+	Modules     []RouteRegistrar
 	Workers     []Worker
 	RateLimiter *middleware.RateLimiter
 }
@@ -56,7 +58,8 @@ type App struct {
 	workers []Worker
 }
 
-// New connects PostgreSQL, optionally runs embedded migrations, and builds an App.
+// New connects PostgreSQL, optionally runs embedded migrations, wires business modules,
+// and returns a ready-to-run App.
 func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error) {
 	if log == nil {
 		log = slog.Default()
@@ -85,16 +88,36 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		log.InfoContext(ctx, "database migrations up to date")
 	}
 
+	res := httpx.NewResponder(log, catalog)
+	authMW := auth.Authenticate(jwtMgr, res)
+	originCSRF := middleware.OriginCSRF(cfg.Server.CSRFAllowedOrigins, res)
+
+	// Explicitly wire vertical business modules (each owns its routes.go).
+	authRepo := auth.NewRepo(pool)
+	authSvc := auth.NewService(authRepo, jwtMgr, cfg.Auth, log)
+	authHandler := auth.NewHandler(authSvc, res, cfg.Auth, authMW, originCSRF)
+
+	itemRepo := item.NewRepo(pool)
+	itemSvc := item.NewService(itemRepo)
+	itemHandler := item.NewHandler(itemSvc, res, authMW)
+
 	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst)
 
 	return NewWithDependencies(&Dependencies{
-		Config:      *cfg,
-		Logger:      log,
-		DB:          pool,
-		Pinger:      pool,
-		Catalog:     catalog,
-		JWT:         jwtMgr,
-		WebHandler:  web.Handler(),
+		Config:     *cfg,
+		Logger:     log,
+		DB:         pool,
+		Pinger:     pool,
+		Catalog:    catalog,
+		JWT:        jwtMgr,
+		WebHandler: web.Handler(),
+		Modules: []RouteRegistrar{
+			authHandler,
+			itemHandler,
+		},
+		Workers: []Worker{
+			authSvc.CleanupWorker(time.Hour),
+		},
 		RateLimiter: rateLimiter,
 	}), nil
 }
@@ -106,53 +129,7 @@ func NewWithDependencies(deps *Dependencies) *App {
 		log = slog.Default()
 	}
 	res := httpx.NewResponder(log, deps.Catalog)
-
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.Locale)
-	r.Use(middleware.Recover(log, res))
-	r.Use(middleware.AccessLog(log))
-	r.Use(middleware.CORS(deps.Config.Server.CORSAllowedOrigins))
-	if deps.RateLimiter != nil {
-		r.Use(deps.RateLimiter.Middleware(res))
-	}
-
-	// Liveness probe: confirms the Go process is responsive without external I/O.
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		httpx.OK(w, map[string]string{
-			"status": "ok",
-			"app":    deps.Config.App.Name,
-		})
-	})
-
-	// Readiness probe: verifies PostgreSQL connectivity before serving traffic.
-	r.Get("/readyz", res.Wrap(func(w http.ResponseWriter, r *http.Request) error {
-		if deps.Pinger == nil {
-			return apperr.New(http.StatusServiceUnavailable, apperr.CodeServiceUnavailable, "database is not initialized")
-		}
-		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := deps.Pinger.Ping(pingCtx); err != nil {
-			return apperr.New(http.StatusServiceUnavailable, apperr.CodeServiceUnavailable, "database ping failed").WithCause(err)
-		}
-		httpx.OK(w, map[string]string{"status": "ready"})
-		return nil
-	}))
-
-	// API v1 sub-router prepared for business modules in Phase 2.
-	r.Route("/api/v1", func(api chi.Router) {
-		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
-			res.WriteError(w, r, apperr.NotFound(apperr.CodeNotFound, "endpoint not found"))
-		})
-	})
-
-	if deps.WebHandler != nil {
-		r.NotFound(deps.WebHandler.ServeHTTP)
-	} else {
-		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-			res.WriteError(w, r, apperr.NotFound(apperr.CodeNotFound, "route not found"))
-		})
-	}
+	r := buildRouter(deps, log, res)
 
 	srv := &http.Server{
 		Addr:              deps.Config.Server.Address(),
@@ -176,6 +153,13 @@ func NewWithDependencies(deps *Dependencies) *App {
 // Handler exposes the assembled HTTP router for testing.
 func (a *App) Handler() http.Handler {
 	return a.router
+}
+
+// Close releases backing database resources owned by App.
+func (a *App) Close() {
+	if a.db != nil {
+		a.db.Close()
+	}
 }
 
 // Run starts background workers and the HTTP server, then shuts down gracefully when ctx is cancelled.
@@ -219,10 +203,7 @@ func (a *App) Run(ctx context.Context) error {
 
 	cancelWorkers()
 	wg.Wait()
-
-	if a.db != nil {
-		a.db.Close()
-	}
+	a.Close()
 
 	return runErr
 }

@@ -1,6 +1,6 @@
 # 代码风格、静态校验、测试与交付门禁规范
 
-> 状态：阶段 1 后端静态检查（`.golangci.yml` v2 `gofumpt`/`gci`/`depguard`）、`.editorconfig`、`.githooks/`、`Makefile` 核心门禁与 `.github/workflows/ci.yml` 骨架已落地验证；前端 `Biome`/`Vitest` 与真实 PG 业务集成测试待阶段 2–3 接通。
+> 状态：后端静态检查（`.golangci.yml` v2 `gofumpt`/`gci`/`depguard`）、`sqlc vet`、单测与真实 PG 集成测试、`.githooks/`、`Makefile` 核心门禁与 CI 骨架均已落地验证；前端 `Biome`/`Vitest` 与 i18n 前端对齐脚本待阶段 3 接通。
 
 ## 1. Go Style 与静态分析（`.golangci.yml` v2 + `govulncheck`）
 

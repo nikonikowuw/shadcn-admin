@@ -1,0 +1,195 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tianshu/server/internal/modules/auth/internal/authdb"
+	"tianshu/server/internal/platform/database"
+)
+
+// Repo wraps PostgreSQL persistence for users and refresh tokens.
+type Repo struct {
+	pool    *pgxpool.Pool
+	queries *authdb.Queries
+}
+
+// NewRepo creates an auth repository backed by pool.
+func NewRepo(pool *pgxpool.Pool) *Repo {
+	return &Repo{
+		pool:    pool,
+		queries: authdb.New(pool),
+	}
+}
+
+// CreateUserWithRefreshToken atomically creates a new user and initial refresh token row.
+func (r *Repo) CreateUserWithRefreshToken(
+	ctx context.Context,
+	userParams *authdb.CreateUserParams,
+	tokenParams *authdb.CreateRefreshTokenParams,
+) (authdb.User, error) {
+	var created authdb.User
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		u, err := q.CreateUser(ctx, *userParams)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return errEmailAlreadyExists().WithCause(err)
+			}
+			return database.MapError(err)
+		}
+		if _, err := q.CreateRefreshToken(ctx, *tokenParams); err != nil {
+			return database.MapError(err)
+		}
+		created = u
+		return nil
+	})
+	return created, err
+}
+
+// GetUserByEmailLower looks up a user case-insensitively by email.
+func (r *Repo) GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error) {
+	u, err := r.queries.GetUserByEmailLower(ctx, email)
+	if err != nil {
+		return authdb.User{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// GetUserByID fetches a user by primary key.
+func (r *Repo) GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error) {
+	u, err := r.queries.GetUserByID(ctx, id)
+	if err != nil {
+		return authdb.User{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// UpdateUserDisplayName updates display_name for user id.
+func (r *Repo) UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error) {
+	u, err := r.queries.UpdateUserDisplayName(ctx, authdb.UpdateUserDisplayNameParams{
+		ID:          id,
+		DisplayName: displayName,
+	})
+	if err != nil {
+		return authdb.User{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// CreateRefreshToken inserts a hashed refresh token record.
+func (r *Repo) CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error {
+	if _, err := r.queries.CreateRefreshToken(ctx, *params); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// RevokeRefreshTokenByHash marks a single refresh token revoked if active.
+func (r *Repo) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error {
+	if err := r.queries.RevokeRefreshTokenByHash(ctx, tokenHash); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// RotateOutcome captures the committed result of an atomic refresh token rotation attempt.
+type RotateOutcome struct {
+	User          authdb.User
+	ReuseDetected bool
+	Expired       bool
+}
+
+// RotateRefreshToken atomically locks the token row, detects reuse (committing full family
+// revocation), or rotates to newTokenParams within the same family.
+func (r *Repo) RotateRefreshToken(
+	ctx context.Context,
+	oldHash string,
+	newID uuid.UUID,
+	newHash string,
+	newExpiresAt time.Time,
+	meta SessionMetadata,
+	now time.Time,
+) (RotateOutcome, error) {
+	var outcome RotateOutcome
+
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+
+		stored, err := q.GetRefreshTokenByHashForUpdate(ctx, oldHash)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errRefreshInvalid()
+			}
+			return database.MapError(err)
+		}
+
+		// Re-submission of an already revoked token indicates theft or replay:
+		// revoke the entire token family and commit before returning error.
+		if stored.RevokedAt != nil {
+			if revErr := q.RevokeRefreshTokenFamily(ctx, stored.FamilyID); revErr != nil {
+				return database.MapError(revErr)
+			}
+			outcome.ReuseDetected = true
+			return nil
+		}
+
+		if !stored.ExpiresAt.After(now) {
+			if revErr := q.RevokeRefreshToken(ctx, authdb.RevokeRefreshTokenParams{
+				ID:         stored.ID,
+				ReplacedBy: nil,
+			}); revErr != nil {
+				return database.MapError(revErr)
+			}
+			outcome.Expired = true
+			return nil
+		}
+
+		if _, createErr := q.CreateRefreshToken(ctx, authdb.CreateRefreshTokenParams{
+			ID:        newID,
+			UserID:    stored.UserID,
+			FamilyID:  stored.FamilyID,
+			TokenHash: newHash,
+			ExpiresAt: newExpiresAt,
+			UserAgent: meta.UserAgent,
+			IpAddress: meta.IPAddress,
+		}); createErr != nil {
+			return database.MapError(createErr)
+		}
+
+		if revErr := q.RevokeRefreshToken(ctx, authdb.RevokeRefreshTokenParams{
+			ID:         stored.ID,
+			ReplacedBy: &newID,
+		}); revErr != nil {
+			return database.MapError(revErr)
+		}
+
+		user, err := q.GetUserByID(ctx, stored.UserID)
+		if err != nil {
+			return database.MapError(err)
+		}
+		outcome.User = user
+		return nil
+	})
+	if err != nil {
+		return RotateOutcome{}, err
+	}
+
+	return outcome, nil
+}
+
+// DeleteExpiredRefreshTokens removes refresh tokens expired or revoked over 7 days ago.
+func (r *Repo) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error) {
+	n, err := r.queries.DeleteExpiredRefreshTokens(ctx)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}

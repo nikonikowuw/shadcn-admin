@@ -1,13 +1,13 @@
 # Go 后端工程与分层规范
 
-> 状态：平台基建、服务入口与显式装配框架已在阶段 1 落地验证；`server/internal/modules/` 业务模块待阶段 2 实现。
+> 状态：平台基建、服务入口、模块化 `RouteRegistrar` 显式装配与 `auth`/`item` 业务模块均已落地验证。
 
 ## 1. 目录分层与模块边界
 
 - `server/cmd/server/main.go`：极薄启动入口，只负责加载配置、初始化 `app`、监听系统信号与优雅停机。
 - `server/internal/app/`：显式手工装配全部依赖、注册路由与管理后台协程生命周期；不使用 Wire 代码生成或 Fx 反射 DI。
 - `server/internal/platform/`：纯横切基础设施（`apperr`、`config`、`database`、`httpx`、`i18n`、`logger`、`middleware`、`security`）；**严禁反向依赖 `server/internal/modules/`**（由 `depguard` 强制拦截）。
-- `server/internal/modules/<domain>/`：按业务域垂直切片，单模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`routes.go`。
+- `server/internal/modules/<domain>/`：按业务域垂直切片，单模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`routes.go`、`queries.sql` 与 `internal/<domain>db/`（`sqlc` 生成，由 Go 编译器物理隔离）。
 - **跨模块协作红线**：模块间仅允许通过 Service 公开方法或显式接口协作，禁止跨模块直接查其他模块的数据表或调用其 Repo。
 
 ## 2. HTTP 路由与参数绑定

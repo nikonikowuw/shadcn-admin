@@ -91,7 +91,7 @@ linters:
   exclusions:
     generated: lax
     paths:
-      - server/internal/db/sqlc
+      - server/internal/modules/.+/internal/.+db
     rules:
       - path: _test\.go
         linters:

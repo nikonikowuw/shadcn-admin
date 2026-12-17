@@ -1,6 +1,6 @@
 # 认证与安全规范
 
-> 状态：已确认规范（待实现）。
+> 状态：已在 `server/internal/modules/auth/` 落地并通过真实 PostgreSQL 集成测试（含注册/登录/刷新轮换/复用检测家族吊销/CSRF 防护/`argon2id`/角色守卫）。
 
 ## 1. 双 Token 认证机制
 

@@ -29,19 +29,11 @@ db-down: ## Stop local PostgreSQL container
 migrate-up: ## Run embedded goose database migrations against configured database
 	@go run $(SERVER_PKG) -config $(CONFIG_FILE) -migrate-only
 
-sqlc: ## Generate typed pgx/v5 queries from server/migrations and queries
-	@if [ -d server/internal/db/queries ] && [ -n "$$(find server/internal/db/queries -name '*.sql' -print -quit)" ]; then \
-		sqlc generate; \
-	else \
-		echo "No SQL query files yet under server/internal/db/queries; skipping sqlc generate."; \
-	fi
+sqlc: ## Generate per-module typed pgx/v5 queries from server/migrations and module queries.sql
+	@sqlc generate
 
-sqlc-verify: ## Verify sqlc schema and queries compile cleanly
-	@if [ -d server/internal/db/queries ] && [ -n "$$(find server/internal/db/queries -name '*.sql' -print -quit)" ]; then \
-		sqlc vet; \
-	else \
-		echo "No SQL query files yet under server/internal/db/queries; skipping sqlc vet."; \
-	fi
+sqlc-verify: ## Verify per-module sqlc schema and queries compile cleanly
+	@sqlc vet
 
 fmt: ## Format Go source files with golangci-lint formatters
 	@golangci-lint fmt ./...
