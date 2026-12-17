@@ -33,6 +33,19 @@
     "previous": "Previous",
     "next": "Next"
   },
+  "table": {
+    "asc": "Asc",
+    "desc": "Desc",
+    "hide": "Hide",
+    "view": "View",
+    "toggleColumns": "Toggle columns",
+    "rowsPerPage": "Rows per page",
+    "pageOf": "Page {{page}} of {{total}}",
+    "firstPage": "Go to first page",
+    "prevPage": "Go to previous page",
+    "nextPage": "Go to next page",
+    "lastPage": "Go to last page"
+  },
   "items": {
     "title": "Items",
     "subtitle": "Manage items backed by Go /api/v1/items",

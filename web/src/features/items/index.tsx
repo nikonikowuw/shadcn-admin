@@ -1,11 +1,33 @@
-import { useState, type FormEvent } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Search as SearchIcon, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type SortingState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { isApiError } from '@/lib/api-client'
+import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Dialog,
   DialogContent,
@@ -32,17 +54,22 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
+import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { LanguageSwitch } from '@/components/language-switch'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { itemsApi, type Item, type ItemStatus } from './api'
 
-const PAGE_SIZE = 10
-
-function statusBadgeVariant(status: ItemStatus): 'secondary' | 'default' | 'outline' {
+function statusBadgeVariant(
+  status: ItemStatus
+): 'secondary' | 'default' | 'outline' {
   switch (status) {
     case 'active':
       return 'default'
@@ -56,10 +83,11 @@ function statusBadgeVariant(status: ItemStatus): 'secondary' | 'default' | 'outl
 export function Items() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
-  const [statusFilter, setStatusFilter] = useState<ItemStatus | 'all'>('all')
-  const [page, setPage] = useState(1)
+
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [globalFilter, setGlobalFilter] = useState('')
 
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<Item | null>(null)
@@ -68,17 +96,8 @@ export function Items() {
   const [formStatus, setFormStatus] = useState<ItemStatus>('draft')
 
   const itemsQuery = useQuery({
-    queryKey: ['items', { keyword, statusFilter, page }],
-    queryFn: () =>
-      itemsApi.list({
-        keyword: keyword || undefined,
-        status: statusFilter === 'all' ? '' : statusFilter,
-        sort_by: 'created_at',
-        sort_dir: 'desc',
-        page,
-        page_size: PAGE_SIZE,
-      }),
-    placeholderData: keepPreviousData,
+    queryKey: ['items'],
+    queryFn: () => itemsApi.list({ page: 1, page_size: 100 }),
   })
 
   const saveMutation = useMutation({
@@ -133,15 +152,100 @@ export function Items() {
     setEditorOpen(true)
   }
 
-  function handleSearch(e: FormEvent) {
-    e.preventDefault()
-    setKeyword(keywordInput.trim())
-    setPage(1)
-  }
+  const columns: ColumnDef<Item>[] = [
+    {
+      accessorKey: 'title',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('items.colTitle')} />
+      ),
+      cell: ({ row }) => (
+        <div className='max-w-[420px]'>
+          <div className='truncate font-medium'>{row.original.title}</div>
+          {row.original.description ? (
+            <div className='truncate text-xs text-muted-foreground'>
+              {row.original.description}
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'status',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('items.colStatus')} />
+      ),
+      cell: ({ row }) => (
+        <Badge variant={statusBadgeVariant(row.original.status)}>
+          {t(`items.status.${row.original.status}`)}
+        </Badge>
+      ),
+      filterFn: (row, id, value: string[]) => value.includes(row.getValue(id)),
+    },
+    {
+      accessorKey: 'created_at',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('items.colCreated')} />
+      ),
+      cell: ({ row }) => (
+        <span className='text-sm text-muted-foreground'>
+          {formatDateTime(row.original.created_at)}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className='flex justify-end'>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant='ghost'
+                className='data-[state=open]:bg-muted flex h-8 w-8 p-0'
+                aria-label={t('items.colActions')}
+              >
+                <MoreHorizontal className='h-4 w-4' />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='w-[140px]'>
+              <DropdownMenuItem onClick={() => openEdit(row.original)}>
+                <Pencil className='mr-2 h-4 w-4' />
+                {t('common.edit')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className='text-destructive focus:text-destructive'
+                onClick={() => deleteMutation.mutate(row.original.id)}
+              >
+                <Trash2 className='mr-2 h-4 w-4' />
+                {t('common.delete')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      ),
+    },
+  ]
 
-  const items = itemsQuery.data?.items ?? []
-  const total = itemsQuery.data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const table = useReactTable({
+    data: itemsQuery.data?.items ?? [],
+    columns,
+    state: {
+      sorting,
+      columnFilters,
+      columnVisibility,
+      globalFilter,
+    },
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    onColumnVisibilityChange: setColumnVisibility,
+    onGlobalFilterChange: setGlobalFilter,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  })
 
   return (
     <>
@@ -157,7 +261,9 @@ export function Items() {
       <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
         <div className='flex flex-wrap items-end justify-between gap-2'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>{t('items.title')}</h2>
+            <h2 className='text-2xl font-bold tracking-tight'>
+              {t('items.title')}
+            </h2>
             <p className='text-muted-foreground'>{t('items.subtitle')}</p>
           </div>
           <div className='flex gap-2'>
@@ -169,145 +275,89 @@ export function Items() {
         </div>
 
         <div className='flex flex-1 flex-col gap-4'>
-          <form onSubmit={handleSearch} className='flex flex-wrap items-center gap-2'>
-            <div className='relative w-full sm:w-64'>
-              <SearchIcon className='text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 h-4 w-4' />
-              <Input
-                className='h-8 pl-8'
-                placeholder='Filter items...'
-                value={keywordInput}
-                onChange={(e) => setKeywordInput(e.target.value)}
-              />
-            </div>
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => {
-                setStatusFilter(v as ItemStatus | 'all')
-                setPage(1)
-              }}
-            >
-              <SelectTrigger className='h-8 w-36'>
-                <SelectValue placeholder='Status' />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='all'>All Statuses</SelectItem>
-                <SelectItem value='draft'>Draft</SelectItem>
-                <SelectItem value='active'>Active</SelectItem>
-                <SelectItem value='archived'>Archived</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button type='submit' variant='outline' size='sm' className='h-8'>
-              Search
-            </Button>
-          </form>
+          <DataTableToolbar
+            table={table}
+            searchPlaceholder={t('items.filterPlaceholder')}
+            filters={[
+              {
+                columnId: 'status',
+                title: t('items.colStatus'),
+                options: [
+                  { label: t('items.status.draft'), value: 'draft' },
+                  { label: t('items.status.active'), value: 'active' },
+                  { label: t('items.status.archived'), value: 'archived' },
+                ],
+              },
+            ]}
+          />
 
           <div className='overflow-hidden rounded-md border'>
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead className='w-[45%]'>Title</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead className='text-right'>Actions</TableHead>
-                </TableRow>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead key={header.id} colSpan={header.colSpan}>
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
               </TableHeader>
               <TableBody>
                 {itemsQuery.isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={4} className='h-24 text-center'>
-                      Loading...
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('common.loading')}
                     </TableCell>
                   </TableRow>
-                ) : items.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className='h-24 text-center'>
-                      No results.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <div className='font-medium'>{item.title}</div>
-                        {item.description ? (
-                          <div className='text-muted-foreground line-clamp-1 text-xs'>
-                            {item.description}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusBadgeVariant(item.status)}>
-                          {item.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className='text-muted-foreground text-sm'>
-                        {new Date(item.created_at).toLocaleString()}
-                      </TableCell>
-                      <TableCell className='text-right'>
-                        <div className='inline-flex items-center gap-1'>
-                          <Button
-                            variant='ghost'
-                            size='icon'
-                            className='h-8 w-8'
-                            onClick={() => openEdit(item)}
-                            aria-label='Edit'
-                          >
-                            <Pencil className='h-4 w-4' />
-                          </Button>
-                          <Button
-                            variant='ghost'
-                            size='icon'
-                            className='h-8 w-8'
-                            onClick={() => deleteMutation.mutate(item.id)}
-                            aria-label='Delete'
-                          >
-                            <Trash2 className='text-destructive h-4 w-4' />
-                          </Button>
-                        </div>
-                      </TableCell>
+                ) : table.getRowModel().rows?.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id}>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
                     </TableRow>
                   ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('common.noResults')}
+                    </TableCell>
+                  </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
-        </div>
 
-        {totalPages > 1 ? (
-          <div className='mt-4 flex items-center justify-between text-sm'>
-            <span className='text-muted-foreground'>
-              Page {page} of {totalPages} ({total} total)
-            </span>
-            <div className='flex gap-2'>
-              <Button
-                variant='outline'
-                size='sm'
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                variant='outline'
-                size='sm'
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        ) : null}
+          <DataTablePagination table={table} className='mt-auto' />
+        </div>
       </Main>
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editingItem ? 'Edit Item' : 'New Item'}</DialogTitle>
+            <DialogTitle>
+              {editingItem ? t('items.editTitle') : t('items.createTitle')}
+            </DialogTitle>
             <DialogDescription>
-              {editingItem
-                ? 'Update item details below.'
-                : 'Create a new item in the workspace.'}
+              {editingItem ? t('items.editDesc') : t('items.createDesc')}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -318,7 +368,7 @@ export function Items() {
             className='space-y-4'
           >
             <div className='space-y-2'>
-              <Label htmlFor='item-title'>Title</Label>
+              <Label htmlFor='item-title'>{t('items.fieldTitle')}</Label>
               <Input
                 id='item-title'
                 required
@@ -327,7 +377,7 @@ export function Items() {
               />
             </div>
             <div className='space-y-2'>
-              <Label htmlFor='item-desc'>Description</Label>
+              <Label htmlFor='item-desc'>{t('items.fieldDescription')}</Label>
               <Textarea
                 id='item-desc'
                 rows={3}
@@ -336,7 +386,7 @@ export function Items() {
               />
             </div>
             <div className='space-y-2'>
-              <Label>Status</Label>
+              <Label>{t('items.fieldStatus')}</Label>
               <Select
                 value={formStatus}
                 onValueChange={(v) => setFormStatus(v as ItemStatus)}
@@ -345,9 +395,15 @@ export function Items() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value='draft'>Draft</SelectItem>
-                  <SelectItem value='active'>Active</SelectItem>
-                  <SelectItem value='archived'>Archived</SelectItem>
+                  <SelectItem value='draft'>
+                    {t('items.status.draft')}
+                  </SelectItem>
+                  <SelectItem value='active'>
+                    {t('items.status.active')}
+                  </SelectItem>
+                  <SelectItem value='archived'>
+                    {t('items.status.archived')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -357,10 +413,10 @@ export function Items() {
                 variant='outline'
                 onClick={() => setEditorOpen(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type='submit' disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? 'Saving...' : 'Save'}
+                {saveMutation.isPending ? t('common.saving') : t('common.save')}
               </Button>
             </DialogFooter>
           </form>

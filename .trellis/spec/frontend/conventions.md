@@ -22,3 +22,18 @@
 
 - 服务端数据统一使用 TanStack Query 管理，不在全局 Store 中手工复制服务端列表状态。
 - 全局 `QueryCache` / `MutationCache` `onError` 默认触发统一 Toast 提示（附 `request_id`）；具体表单若显式拦截 `VALIDATION_FAILED` 做字段级回显，应避免重复弹出全局 Toast。
+
+## 4. Toast、弹窗与列表设计规范
+
+- **Toast 全局统一**：
+  - 全站统一使用 `sonner`（根组件挂载唯一 `<Toaster />`，自动跟随亮/暗色主题），禁止各页面自行实现独立的消息提示条。
+  - 操作反馈统一调用 `toast.success` / `toast.error` / `toast.warning`，后端业务错误优先展示 `ApiError.message`。
+- **弹窗按主题分类**：
+  - **居中弹窗（`Dialog` / `AlertDialog`）**：用于轻量交互、详情查看与不可逆操作的二次确认（如删除确认、退出登录确认 `ConfirmDialog`）。
+  - **侧边栏抽屉（`Sheet`）**：用于字段较多的创建/编辑表单、复杂筛选或详情侧滑预览，避免遮断主列表上下文。
+- **列表设计规范**：
+  - 统一遵循 `shadcn-admin` 原生数据页结构：顶部标题区 + 右侧主操作按钮（`Create`）、无外层 `Card` 包裹的紧凑 `h-8` 筛选工具栏（关键词过滤 + 状态/分面筛选）、独立 `rounded-md border` `Table`（含空状态与加载态占位）以及底部分页控件。
+  - **表格行操作列**：统一使用 `...`（`MoreHorizontal`）图标按钮触发 `DropdownMenu` 下拉菜单承载行级操作（编辑、删除等），不在行内平铺多个操作按钮。
+  - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮需带 `-ms-3` 抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
+- **时间显示规范**：
+  - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。
