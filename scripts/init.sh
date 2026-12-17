@@ -163,26 +163,28 @@ replaceFile("web/index.html", (s) =>
   s.replace(/<title>.*<\/title>/, `<title>${displayName}</title>`),
 );
 replaceFile("web/src/i18n/index.ts", (s) =>
-  s.replace(/LOCALE_STORAGE_KEY = "[^"]+"/, `LOCALE_STORAGE_KEY = "${appSlug}_locale"`),
+  s.replace(/LOCALE_STORAGE_KEY = ['"][^'"]+['"]/, `LOCALE_STORAGE_KEY = '${appSlug}_locale'`),
 );
-replaceFile("web/src/components/theme-provider.tsx", (s) =>
-  s.replace(/THEME_STORAGE_KEY = "[^"]+"/, `THEME_STORAGE_KEY = "${appSlug}_theme"`),
+replaceFile("web/src/context/theme-provider.tsx", (s) =>
+  s.replace(/THEME_COOKIE_NAME = ['"][^'"]+['"]/, `THEME_COOKIE_NAME = '${appSlug}_theme'`),
+);
+replaceFile("web/src/components/layout/data/sidebar-data.ts", (s) =>
+  s
+    .replaceAll("'Tianshu User'", `'${displayName} User'`)
+    .replaceAll("'user@tianshu.local'", `'user@${appName}.local'`)
+    .replaceAll("'Tianshu'", `'${displayName}'`),
 );
 
 for (const localeFile of ["web/src/i18n/locales/en-US.json", "web/src/i18n/locales/zh-CN.json"]) {
   replaceFile(localeFile, (s) => {
     const data = JSON.parse(s);
     if (data.app) data.app.name = displayName;
-    if (data.auth) {
-      if (typeof data.auth.loginTitle === "string") {
-        data.auth.loginTitle = data.auth.loginTitle.replaceAll("Tianshu", displayName);
-      }
-      if (typeof data.auth.registerSubtitle === "string") {
-        data.auth.registerSubtitle = data.auth.registerSubtitle.replaceAll("Tianshu", displayName);
-      }
-    }
     return `${JSON.stringify(data, null, 2)}\n`;
   });
+}
+
+for (const localeFile of ["web/src/features/auth/locales/en-US.json", "web/src/features/auth/locales/zh-CN.json"]) {
+  replaceFile(localeFile, (s) => s.replaceAll("Tianshu", displayName));
 }
 NODE
 

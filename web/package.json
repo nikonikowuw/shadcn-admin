@@ -7,10 +7,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
     "lint": "eslint .",
     "preview": "vite preview",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run i18n:check && pnpm run test",
     "knip": "knip",
     "test": "vitest run --browser.headless",
     "test:watch": "vitest --browser.headless",

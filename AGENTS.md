@@ -57,7 +57,7 @@ make hooks          # Enable .githooks (pre-commit + commit-msg)
 make db-up          # Start local PostgreSQL 17 (dev + test DBs)
 make dev            # Run Go backend + Vite frontend concurrently
 make sqlc           # Regenerate per-module sqlc typed queries
-make check          # Full gate: sqlc-verify, golangci-lint, Go unit tests, tsc, Biome, i18n:check, Vitest
+make check          # Full gate: sqlc-verify, golangci-lint, Go unit tests, tsc, ESLint, Prettier, i18n:check, Vitest
 make test-int       # Real PostgreSQL integration tests (-tags=integration)
 make build          # Build Vite assets + single binary with -tags embed_web
 make init NAME=my-app MODULE=github.com/org/my-app

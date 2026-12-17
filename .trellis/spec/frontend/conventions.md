@@ -4,9 +4,9 @@
 
 ## 1. 核心技术栈与目录组织
 
-- **栈锁定**：React + Vite + TypeScript + Tailwind CSS + `shadcn/ui` + React Router + TanStack Query。
+- **栈锁定**：React + Vite + TypeScript + Tailwind CSS + `shadcn/ui` + TanStack Router + TanStack Query + Zustand。
 - **按特性组织**：业务代码放在 `web/src/features/<domain>/`（与 `server/internal/modules/<domain>/` 镜像对应），基础组件源码保留在 `web/src/components/ui/`（透明可修改，不绑死黑盒组件库）。
-- **基础体验开箱内置**：全局布局壳、暗黑模式切换、语言切换器、全局 Toast 通知、受保护路由（`ProtectedRoute`）与顶层 `ErrorBoundary`。
+- **基础体验开箱内置**：全局布局壳、暗黑模式切换、语言切换器、全局 Toast 通知、受保护路由（`web/src/routes/_authenticated/route.tsx`）与路由级错误兜底（`GeneralError` / `NotFoundError`）。
 
 ## 2. API Client 与 401 Single-Flight 并发刷新锁
 

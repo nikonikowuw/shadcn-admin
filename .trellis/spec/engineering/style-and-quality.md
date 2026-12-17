@@ -1,6 +1,6 @@
 # 代码风格、静态校验、测试与交付门禁规范
 
-> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `Biome` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile`（含 `init` / `clean-example` / `dev` / `build`）、`scripts/{init,clean-example}.sh`、多阶段 `Dockerfile` 与 `.github/workflows/ci.yml` 均已全部落地验证。
+> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile`（含 `init` / `clean-example` / `dev` / `build`）、`scripts/{init,clean-example}.sh`、多阶段 `Dockerfile` 与 `.github/workflows/ci.yml` 均已全部落地验证。
 
 ## 1. Go Style 与静态分析（`.golangci.yml` v2 + `govulncheck`）
 
@@ -14,8 +14,8 @@
 
 ## 2. 前端 Style 与静态检查
 
-- 使用 **`Biome`**（`web/biome.json`）统一执行 Lint、Format 与 Import 排序，不同时混用 ESLint 与 Prettier。
-- `web/tsconfig.json` 启用严格类型检查（`strict: true`、`noUncheckedIndexedAccess: true`、`noUnusedLocals`、`noUnusedParameters`）。
+- 使用 **`ESLint`**（`web/eslint.config.js`）与 **`Prettier`**（`web/.prettierrc`）执行 Lint、Format 与 Import 排序，配合 `knip` 检查未使用导出与依赖。
+- `web/tsconfig.app.json` 启用严格类型检查（`strict: true`、`noUnusedLocals`、`noUnusedParameters`、`noFallthroughCasesInSwitch`）。
 - 仓库根目录提供 `.editorconfig` 统一跨编辑器缩进与 LF 换行规范。
 
 ## 3. 测试分层策略
@@ -32,7 +32,7 @@
   - `make clean-example`：一键干净剥离 `items` 示例模块（后端、迁移、前端、测试）。
   - `make sqlc` / `make migrate-up`：重新生成 `sqlc` 代码 / 执行数据库迁移。
   - `make test-unit` / `make test-int`：分跑单测与真实 PG 集成测试。
-  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `govulncheck` + `test-unit` + `test-int` + 前端 `tsc` + `Biome` + `Vitest` + 前后端 i18n Key 对齐检查（覆盖平台与各模块 `locales/`））。
+  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `test-unit` + 前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）。
   - `make build`：构建前端产物并以 `-tags embed_web` 编译单二进制可执行文件。
 
 ## 5. 本地 Git Hook 与 CI
