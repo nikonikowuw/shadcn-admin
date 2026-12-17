@@ -1,10 +1,10 @@
-import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Loader2, LogIn } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { IconFacebook, IconGithub } from '@/assets/brand-icons'
 import { useAuthStore } from '@/stores/auth-store'
@@ -61,7 +61,9 @@ export function UserAuthForm({
         email: data.email,
         password: data.password,
       })
-      toast.success(t('auth.welcomeBack', { name: user.display_name || user.email }))
+      toast.success(
+        t('auth.welcomeBack', { name: user.display_name || user.email })
+      )
       const targetPath = redirectTo || '/'
       navigate({ to: targetPath, replace: true })
     } catch (err) {

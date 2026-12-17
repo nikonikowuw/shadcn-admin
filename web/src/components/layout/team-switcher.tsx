@@ -20,7 +20,10 @@ export function TeamSwitcher({ teams }: TeamSwitcherProps) {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton size='lg' className='cursor-default hover:bg-transparent'>
+        <SidebarMenuButton
+          size='lg'
+          className='cursor-default hover:bg-transparent'
+        >
           <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground'>
             <activeTeam.logo className='size-4' />
           </div>

@@ -43,12 +43,16 @@ export function DataTableViewOptions<TData>({
           .map((column) => {
             return (
               <DropdownMenuCheckboxItem
-                key={(column.columnDef.meta as { label?: string } | undefined)?.label ?? column.id}
+                key={
+                  (column.columnDef.meta as { label?: string } | undefined)
+                    ?.label ?? column.id
+                }
                 className='capitalize'
                 checked={column.getIsVisible()}
                 onCheckedChange={(value) => column.toggleVisibility(!!value)}
               >
-                {(column.columnDef.meta as { label?: string } | undefined)?.label ?? column.id}
+                {(column.columnDef.meta as { label?: string } | undefined)
+                  ?.label ?? column.id}
               </DropdownMenuCheckboxItem>
             )
           })}

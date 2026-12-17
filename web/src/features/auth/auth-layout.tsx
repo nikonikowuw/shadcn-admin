@@ -10,7 +10,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
   const { t } = useTranslation()
 
   return (
-    <div className='bg-muted/30 relative grid min-h-svh w-full items-center justify-center overflow-hidden px-4 py-8'>
+    <div className='relative grid min-h-svh w-full items-center justify-center overflow-hidden bg-muted/30 px-4 py-8'>
       <div
         aria-hidden='true'
         className='pointer-events-none absolute -top-24 -left-24 h-96 w-96 rounded-full bg-indigo-500/15 blur-3xl'

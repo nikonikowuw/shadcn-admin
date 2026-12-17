@@ -1,6 +1,6 @@
+import { getActiveLocale, setAppLocale } from '@/i18n'
 import { Languages } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { getActiveLocale, setAppLocale } from '@/i18n'
 import { Button } from '@/components/ui/button'
 
 export function LanguageSwitch() {
