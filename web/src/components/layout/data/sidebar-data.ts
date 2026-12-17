@@ -1,6 +1,7 @@
 import {
   Command,
   LayoutDashboard,
+  Package,
   Palette,
   Settings,
   UserCog,
@@ -29,6 +30,11 @@ export const sidebarData: SidebarData = {
           title: 'Dashboard',
           url: '/',
           icon: LayoutDashboard,
+        },
+        {
+          title: 'Items',
+          url: '/items',
+          icon: Package,
         },
       ],
     },
