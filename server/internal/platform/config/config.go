@@ -1,0 +1,185 @@
+// Package config loads layered application configuration using koanf/v2
+// (defaults -> YAML file -> environment variables) and validates it fail-fast.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/go-playground/validator/v10"
+	"github.com/joho/godotenv"
+	"github.com/knadh/koanf/parsers/yaml"
+	"github.com/knadh/koanf/providers/env"
+	"github.com/knadh/koanf/providers/file"
+	"github.com/knadh/koanf/providers/structs"
+	"github.com/knadh/koanf/v2"
+)
+
+const envPrefix = "TIANSHU_"
+
+// Config is the root validated configuration structure for Tianshu.
+type Config struct {
+	App      AppConfig      `koanf:"app" validate:"required"`
+	Server   ServerConfig   `koanf:"server" validate:"required"`
+	Database DatabaseConfig `koanf:"database" validate:"required"`
+	Auth     AuthConfig     `koanf:"auth" validate:"required"`
+	Log      LogConfig      `koanf:"log" validate:"required"`
+}
+
+// AppConfig defines top-level application identity and runtime environment.
+type AppConfig struct {
+	Name string `koanf:"name" validate:"required"`
+	Env  string `koanf:"env" validate:"required,oneof=development test production"`
+}
+
+// ServerConfig controls HTTP listener, timeouts, CORS/CSRF, and in-memory rate limits.
+type ServerConfig struct {
+	Host               string        `koanf:"host" validate:"required"`
+	Port               int           `koanf:"port" validate:"required,min=1,max=65535"`
+	ReadTimeout        time.Duration `koanf:"read_timeout" validate:"required,gt=0"`
+	WriteTimeout       time.Duration `koanf:"write_timeout" validate:"required,gt=0"`
+	IdleTimeout        time.Duration `koanf:"idle_timeout" validate:"required,gt=0"`
+	ShutdownTimeout    time.Duration `koanf:"shutdown_timeout" validate:"required,gt=0"`
+	CORSAllowedOrigins []string      `koanf:"cors_allowed_origins"`
+	CSRFAllowedOrigins []string      `koanf:"csrf_allowed_origins"`
+	RateLimitRPS       float64       `koanf:"rate_limit_rps" validate:"gt=0"`
+	RateLimitBurst     int           `koanf:"rate_limit_burst" validate:"gte=1"`
+}
+
+// Address returns the formatted host:port listen address.
+func (s *ServerConfig) Address() string {
+	return fmt.Sprintf("%s:%d", s.Host, s.Port)
+}
+
+// DatabaseConfig configures the PostgreSQL connection pool and migration behavior.
+type DatabaseConfig struct {
+	DSN             string        `koanf:"dsn" validate:"required"`
+	MaxConns        int32         `koanf:"max_conns" validate:"gte=1"`
+	MinConns        int32         `koanf:"min_conns" validate:"gte=0"`
+	MaxConnLifetime time.Duration `koanf:"max_conn_lifetime" validate:"gt=0"`
+	MaxConnIdleTime time.Duration `koanf:"max_conn_idle_time" validate:"gt=0"`
+	AutoMigrate     bool          `koanf:"auto_migrate"`
+}
+
+// AuthConfig configures JWT issuance, refresh token TTL, and cookie security attributes.
+type AuthConfig struct {
+	JWTSecret       string        `koanf:"jwt_secret" validate:"required,min=32"`
+	JWTIssuer       string        `koanf:"jwt_issuer" validate:"required"`
+	AccessTokenTTL  time.Duration `koanf:"access_token_ttl" validate:"required,gt=0"`
+	RefreshTokenTTL time.Duration `koanf:"refresh_token_ttl" validate:"required,gt=0"`
+	CookieSecure    bool          `koanf:"cookie_secure"`
+}
+
+// LogConfig configures structured slog output level and format.
+type LogConfig struct {
+	Level  string `koanf:"level" validate:"required,oneof=debug info warn error"`
+	Format string `koanf:"format" validate:"required,oneof=text json"`
+}
+
+// Default returns baseline configuration values before file and environment overrides.
+func Default() Config {
+	return Config{
+		App: AppConfig{
+			Name: "tianshu",
+			Env:  "development",
+		},
+		Server: ServerConfig{
+			Host:               "127.0.0.1",
+			Port:               8080,
+			ReadTimeout:        15 * time.Second,
+			WriteTimeout:       30 * time.Second,
+			IdleTimeout:        60 * time.Second,
+			ShutdownTimeout:    10 * time.Second,
+			CORSAllowedOrigins: []string{"http://localhost:5173"},
+			CSRFAllowedOrigins: []string{"http://localhost:5173", "http://localhost:8080"},
+			RateLimitRPS:       20,
+			RateLimitBurst:     40,
+		},
+		Database: DatabaseConfig{
+			MaxConns:        20,
+			MinConns:        2,
+			MaxConnLifetime: time.Hour,
+			MaxConnIdleTime: 15 * time.Minute,
+			AutoMigrate:     false,
+		},
+		Auth: AuthConfig{
+			JWTIssuer:       "tianshu",
+			AccessTokenTTL:  15 * time.Minute,
+			RefreshTokenTTL: 7 * 24 * time.Hour,
+			CookieSecure:    true,
+		},
+		Log: LogConfig{
+			Level:  "info",
+			Format: "json",
+		},
+	}
+}
+
+// LoadOptions specifies optional config and dotenv file paths.
+type LoadOptions struct {
+	ConfigFile string
+	DotEnvFile string
+}
+
+// Load merges defaults, optional YAML config, and TIANSHU_* environment variables,
+// then performs fail-fast validation.
+func Load(opts LoadOptions) (Config, error) {
+	// Load optional .env without overwriting already-exported OS environment variables.
+	if opts.DotEnvFile != "" {
+		if err := godotenv.Load(opts.DotEnvFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("load dotenv file %s: %w", opts.DotEnvFile, err)
+		}
+	}
+
+	k := koanf.New(".")
+
+	if err := k.Load(structs.Provider(Default(), "koanf"), nil); err != nil {
+		return Config{}, fmt.Errorf("load config defaults: %w", err)
+	}
+
+	if opts.ConfigFile != "" {
+		if _, statErr := os.Stat(opts.ConfigFile); statErr == nil {
+			if loadErr := k.Load(file.Provider(opts.ConfigFile), yaml.Parser()); loadErr != nil {
+				return Config{}, fmt.Errorf("load yaml config %s: %w", opts.ConfigFile, loadErr)
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("stat config file %s: %w", opts.ConfigFile, statErr)
+		}
+	}
+
+	if err := k.Load(env.Provider(envPrefix, ".", func(s string) string {
+		trimmed := strings.TrimPrefix(s, envPrefix)
+		return strings.ReplaceAll(strings.ToLower(trimmed), "__", ".")
+	}), nil); err != nil {
+		return Config{}, fmt.Errorf("load env config: %w", err)
+	}
+
+	var cfg Config
+	if err := k.Unmarshal("", &cfg); err != nil {
+		return Config{}, fmt.Errorf("unmarshal config: %w", err)
+	}
+
+	if err := Validate(&cfg); err != nil {
+		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+// Validate checks structural and production safety invariants on cfg.
+func Validate(cfg *Config) error {
+	v := validator.New()
+	if err := v.Struct(cfg); err != nil {
+		return fmt.Errorf("validate config: %w", err)
+	}
+	if cfg.Database.MinConns > cfg.Database.MaxConns {
+		return errors.New("validate config: database.min_conns must not exceed database.max_conns")
+	}
+	if cfg.App.Env == "production" && !cfg.Auth.CookieSecure {
+		return errors.New("validate config: auth.cookie_secure must be true in production")
+	}
+	return nil
+}

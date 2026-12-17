@@ -11,9 +11,12 @@ Thumbs.db
 .env
 .env.*
 !.env.example
-config.local.toml
-server/configs/config.local.toml
-*.local.toml
+server/configs/.env
+server/configs/.env.*
+!server/configs/.env.example
+config.local.yaml
+server/configs/config.local.yaml
+*.local.yaml
 *.pem
 *.key
 *.crt
@@ -34,10 +37,6 @@ server/configs/config.local.toml
 coverage.out
 coverage.html
 *.coverprofile
-
-# Embedded frontend assets (keep .gitkeep so clean clone compiles)
-server/internal/webui/dist/*
-!server/internal/webui/dist/.gitkeep
 
 # Frontend (web/)
 node_modules/

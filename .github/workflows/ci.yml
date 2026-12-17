@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tianshu
+          POSTGRES_PASSWORD: tianshu
+          POSTGRES_DB: tianshu_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U tianshu -d tianshu_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15.0
+          skip-run: true
+
+      - name: Install sqlc
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+      - name: Run quality gate
+        env:
+          TEST_DATABASE_URL: postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
+        run: make check
+
+      - name: Build server binary
+        run: make build-server

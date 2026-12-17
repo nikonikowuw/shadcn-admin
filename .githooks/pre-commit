@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run fast format and lint checks on staged files only to keep commits responsive.
+staged_go=$(git diff --cached --name-only --diff-filter=ACM -- '*.go' || true)
+if [ -n "${staged_go}" ]; then
+  if command -v golangci-lint >/dev/null 2>&1; then
+    golangci-lint run --new-from-rev=HEAD ./...
+  else
+    gofmt -l ${staged_go} | grep . && {
+      echo "Unformatted Go files detected; run 'gofmt -w' or 'make fmt'." >&2
+      exit 1
+    } || true
+  fi
+fi
+
+staged_web=$(git diff --cached --name-only --diff-filter=ACM -- 'web/src/*' || true)
+if [ -n "${staged_web}" ] && [ -f "web/package.json" ] && command -v pnpm >/dev/null 2>&1; then
+  pnpm --dir web run lint
+fi

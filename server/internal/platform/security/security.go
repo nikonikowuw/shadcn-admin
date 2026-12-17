@@ -1,0 +1,180 @@
+// Package security provides UUIDv7 generation, argon2id password hashing,
+// Access JWT issuance/verification, and opaque refresh token helpers.
+package security
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"golang.org/x/crypto/argon2"
+)
+
+const (
+	argonMemory      uint32 = 64 * 1024 // 64 MiB
+	argonIterations  uint32 = 3
+	argonParallelism uint8  = 2
+	argonSaltLen            = 16
+	argonKeyLen      uint32 = 32
+)
+
+// NewID generates a time-ordered UUIDv7 primary key identifier.
+func NewID() (uuid.UUID, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("generate uuidv7: %w", err)
+	}
+	return id, nil
+}
+
+// HashPassword hashes a plaintext password with argon2id and a cryptographic random salt.
+func HashPassword(password string) (string, error) {
+	if password == "" {
+		return "", errors.New("password must not be empty")
+	}
+
+	salt := make([]byte, argonSaltLen)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate password salt: %w", err)
+	}
+
+	hash := argon2.IDKey([]byte(password), salt, argonIterations, argonMemory, argonParallelism, argonKeyLen)
+	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
+	b64Hash := base64.RawStdEncoding.EncodeToString(hash)
+
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version, argonMemory, argonIterations, argonParallelism, b64Salt, b64Hash), nil
+}
+
+// VerifyPassword compares a plaintext password against a PHC-formatted argon2id hash in constant time.
+func VerifyPassword(password, encoded string) (bool, error) {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false, errors.New("invalid argon2id hash format")
+	}
+
+	var version int
+	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
+		return false, errors.New("unsupported argon2 version")
+	}
+
+	var memory, iterations uint32
+	var parallelism uint8
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &parallelism); err != nil {
+		return false, fmt.Errorf("parse argon2 parameters: %w", err)
+	}
+
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil {
+		return false, fmt.Errorf("decode argon2 salt: %w", err)
+	}
+	expectedHash, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil {
+		return false, fmt.Errorf("decode argon2 hash: %w", err)
+	}
+
+	// #nosec G115 -- argon2 hash length is fixed small digest size (<= 64 bytes).
+	keyLen := uint32(len(expectedHash))
+	actualHash := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, keyLen)
+	return subtle.ConstantTimeCompare(actualHash, expectedHash) == 1, nil
+}
+
+// AccessClaims defines the JWT claims payload for short-lived Bearer access tokens.
+type AccessClaims struct {
+	UserID uuid.UUID `json:"uid"`
+	Role   string    `json:"role"`
+	jwt.RegisteredClaims
+}
+
+// JWTManager signs and verifies HS256 short-lived Access JWTs.
+type JWTManager struct {
+	secret []byte
+	issuer string
+	ttl    time.Duration
+}
+
+// NewJWTManager initializes a JWTManager with a minimum 32-byte HMAC secret.
+func NewJWTManager(secret, issuer string, ttl time.Duration) (*JWTManager, error) {
+	if len(secret) < 32 {
+		return nil, errors.New("jwt secret must be at least 32 bytes")
+	}
+	if issuer == "" {
+		return nil, errors.New("jwt issuer must not be empty")
+	}
+	if ttl <= 0 {
+		return nil, errors.New("jwt ttl must be positive")
+	}
+	return &JWTManager{
+		secret: []byte(secret),
+		issuer: issuer,
+		ttl:    ttl,
+	}, nil
+}
+
+// IssueAccessToken creates a signed HS256 JWT for userID and role.
+func (m *JWTManager) IssueAccessToken(userID uuid.UUID, role string, now time.Time) (string, error) {
+	claims := AccessClaims{
+		UserID: userID,
+		Role:   role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    m.issuer,
+			Subject:   userID.String(),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(m.ttl)),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString(m.secret)
+	if err != nil {
+		return "", fmt.Errorf("sign access token: %w", err)
+	}
+	return signed, nil
+}
+
+// ParseAccessToken validates signature, signing algorithm, issuer, and expiration.
+func (m *JWTManager) ParseAccessToken(tokenStr string) (*AccessClaims, error) {
+	var claims AccessClaims
+	token, err := jwt.ParseWithClaims(
+		tokenStr,
+		&claims,
+		func(t *jwt.Token) (any, error) {
+			if t.Method.Alg() != jwt.SigningMethodHS256.Alg() {
+				return nil, fmt.Errorf("unexpected signing method: %s", t.Method.Alg())
+			}
+			return m.secret, nil
+		},
+		jwt.WithIssuer(m.issuer),
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("parse access token: %w", err)
+	}
+	if !token.Valid {
+		return nil, errors.New("access token is invalid")
+	}
+	return &claims, nil
+}
+
+// GenerateRefreshToken generates a 256-bit cryptographically random opaque token.
+func GenerateRefreshToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate refresh token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// HashToken returns the SHA-256 hex digest of an opaque token for database storage.
+func HashToken(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}

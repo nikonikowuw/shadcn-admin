@@ -1,6 +1,6 @@
 # Git Commit 与分支协作规范
 
-> 状态：已确认规范（待实现，仓库尚无业务提交）。
+> 状态：`.githooks/commit-msg` 与 `.githooks/pre-commit` 已落地并可通过 `make hooks` 启用。
 
 ## 1. Commit Message 格式（Conventional Commits）
 

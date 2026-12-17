@@ -1,0 +1,11 @@
+{
+  "BAD_REQUEST": "Invalid request",
+  "VALIDATION_FAILED": "Request validation failed",
+  "UNAUTHORIZED": "Authentication required",
+  "FORBIDDEN": "Access denied",
+  "RESOURCE_NOT_FOUND": "Requested resource was not found",
+  "RESOURCE_CONFLICT": "Resource already exists or conflicts with current state",
+  "RATE_LIMITED": "Too many requests, please try again later",
+  "SERVICE_UNAVAILABLE": "Service temporarily unavailable",
+  "INTERNAL_ERROR": "Internal server error"
+}

@@ -1,0 +1,103 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+formatters:
+  enable:
+    - gofumpt
+    - gci
+  settings:
+    gofumpt:
+      module-path: tianshu
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(tianshu)
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errcheck
+    - errorlint
+    - exhaustive
+    - gocritic
+    - gosec
+    - govet
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - sqlclosecheck
+    - staticcheck
+    - unused
+  settings:
+    depguard:
+      rules:
+        platform-isolation:
+          files:
+            - "**/server/internal/platform/**"
+          deny:
+            - pkg: "tianshu/server/internal/modules"
+              desc: "platform packages must not depend on business modules"
+        banned-packages:
+          deny:
+            - pkg: "log$"
+              desc: "use log/slog instead of standard log package"
+            - pkg: "github.com/lib/pq"
+              desc: "use github.com/jackc/pgx/v5 instead of github.com/lib/pq"
+            - pkg: "math/rand$"
+              desc: "use crypto/rand for security-sensitive randomness or math/rand/v2 otherwise"
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: exported
+        - name: increment-decrement
+        - name: var-naming
+        - name: var-declaration
+        - name: range
+        - name: receiver-naming
+        - name: time-naming
+        - name: unexported-return
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unreachable-code
+  exclusions:
+    generated: lax
+    paths:
+      - server/internal/db/sqlc
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - gocritic
+          - revive
+          - noctx
+          - contextcheck
