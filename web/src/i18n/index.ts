@@ -7,6 +7,25 @@ export type AppLocale = 'zh-CN' | 'en-US'
 
 const LOCALE_STORAGE_KEY = 'tianshu_locale'
 
+type LocaleDict = Record<string, unknown>
+
+const featureLocaleModules = import.meta.glob<{ default: LocaleDict }>(
+  '../features/*/locales/*.json',
+  { eager: true }
+)
+
+function buildResources(base: LocaleDict, locale: AppLocale): LocaleDict {
+  const merged: LocaleDict = { ...base }
+  for (const [path, mod] of Object.entries(featureLocaleModules)) {
+    const match = path.match(/\.\.\/features\/([^/]+)\/locales\/([^/]+)\.json$/)
+    if (match && match[2] === locale) {
+      const featureName = match[1]
+      merged[featureName] = mod.default
+    }
+  }
+  return merged
+}
+
 function detectInitialLocale(): AppLocale {
   if (typeof window === 'undefined') return 'zh-CN'
   const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY)
@@ -16,8 +35,8 @@ function detectInitialLocale(): AppLocale {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    'en-US': { translation: enUS },
-    'zh-CN': { translation: zhCN },
+    'en-US': { translation: buildResources(enUS, 'en-US') },
+    'zh-CN': { translation: buildResources(zhCN, 'zh-CN') },
   },
   lng: detectInitialLocale(),
   fallbackLng: 'en-US',

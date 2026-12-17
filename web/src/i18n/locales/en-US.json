@@ -16,35 +16,6 @@
     "display": "Display",
     "language": "Language"
   },
-  "settings": {
-    "title": "Settings",
-    "subtitle": "Manage your account settings and set e-mail preferences."
-  },
-  "auth": {
-    "signInTitle": "Sign in",
-    "signInDesc": "Enter your email and password below to log into your account.",
-    "noAccount": "Don't have an account?",
-    "signUpLink": "Sign Up",
-    "signUpTitle": "Create an account",
-    "signUpDesc": "Enter your email and password to create an account.",
-    "hasAccount": "Already have an account?",
-    "signInLink": "Sign In",
-    "email": "Email",
-    "password": "Password",
-    "confirmPassword": "Confirm Password",
-    "forgotPassword": "Forgot password?",
-    "signInBtn": "Sign in",
-    "signUpBtn": "Create Account",
-    "orContinueWith": "Or continue with",
-    "welcomeBack": "Welcome back, {{name}}!",
-    "signInFailed": "Failed to sign in. Please try again.",
-    "signUpSuccess": "Account created successfully!",
-    "signUpFailed": "Failed to create account. Please try again.",
-    "agreePrefix": "By clicking sign in, you agree to our",
-    "termsOfService": "Terms of Service",
-    "and": "and",
-    "privacyPolicy": "Privacy Policy"
-  },
   "common": {
     "search": "Search",
     "create": "Create",
@@ -71,38 +42,5 @@
     "nextPage": "Go to next page",
     "lastPage": "Go to last page",
     "selected": "selected"
-  },
-  "items": {
-    "title": "Items",
-    "subtitle": "Manage items backed by Go /api/v1/items",
-    "filterPlaceholder": "Filter items...",
-    "allStatuses": "All Statuses",
-    "status": {
-      "draft": "Draft",
-      "active": "Active",
-      "archived": "Archived"
-    },
-    "colTitle": "Title",
-    "colStatus": "Status",
-    "colCreated": "Created",
-    "colActions": "Actions",
-    "createTitle": "New Item",
-    "editTitle": "Edit Item",
-    "createDesc": "Create a new item in the workspace.",
-    "editDesc": "Update item details below.",
-    "fieldTitle": "Title",
-    "fieldDescription": "Description",
-    "fieldStatus": "Status",
-    "toast": {
-      "created": "Item created",
-      "updated": "Item updated",
-      "deleted": "Item deleted",
-      "saveFailed": "Failed to save item",
-      "deleteFailed": "Failed to delete item",
-      "batchDeleted": "Deleted {{count}} item(s)",
-      "batchUpdated": "Updated {{count}} item(s)",
-      "batchDeleteFailed": "Batch delete failed",
-      "batchUpdateFailed": "Batch update failed"
-    }
   }
 }
