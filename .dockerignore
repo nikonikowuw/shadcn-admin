@@ -1,0 +1,11 @@
+.git
+.gitignore
+bin/
+web/node_modules/
+web/dist/
+web/coverage/
+.trellis/workspace/
+*.log
+.env
+.env.*
+!.env.example

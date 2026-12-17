@@ -1,6 +1,6 @@
 # 代码风格、静态校验、测试与交付门禁规范
 
-> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `Biome` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile` 核心入口与 `.github/workflows/ci.yml` 均已落地验证；`make init` / `make dev` / `make clean-example` 与 `Dockerfile` 待阶段 4 收尾。
+> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `Biome` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile`（含 `init` / `clean-example` / `dev` / `build`）、`scripts/{init,clean-example}.sh`、多阶段 `Dockerfile` 与 `.github/workflows/ci.yml` 均已全部落地验证。
 
 ## 1. Go Style 与静态分析（`.golangci.yml` v2 + `govulncheck`）
 

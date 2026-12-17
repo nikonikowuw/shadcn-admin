@@ -8,6 +8,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { AuthProvider } from "@/features/auth/auth-context";
 import { LoginPage } from "@/features/auth/login-page";
 import { setAppLocale } from "@/i18n";
+import enUS from "@/i18n/locales/en-US.json";
+import zhCN from "@/i18n/locales/zh-CN.json";
 import { configureApiClient, resetApiClientForTests } from "@/lib/api-client";
 import { createQueryClient } from "@/lib/query-client";
 
@@ -68,7 +70,7 @@ describe("LoginPage component", () => {
     configureApiClient({ fetchImpl: mockFetch as typeof fetch });
     renderLoginApp();
 
-    expect(await screen.findByText("Sign in to Tianshu")).toBeInTheDocument();
+    expect(await screen.findByText(enUS.auth.loginTitle)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "alice@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "123" } });
@@ -78,7 +80,7 @@ describe("LoginPage component", () => {
 
     // Toggle UI language to Chinese and verify instant re-render.
     fireEvent.click(screen.getByRole("button", { name: "Language" }));
-    expect(await screen.findByText("登录 Tianshu")).toBeInTheDocument();
+    expect(await screen.findByText(zhCN.auth.loginTitle)).toBeInTheDocument();
   });
 
   it("navigates to /items after successful login", async () => {

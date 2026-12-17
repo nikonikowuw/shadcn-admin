@@ -7,10 +7,16 @@ SERVER_PKG := ./server/cmd/server
 CONFIG_FILE ?= server/configs/config.yaml
 TEST_DATABASE_URL ?= postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
 
-.PHONY: help hooks db-up db-down migrate-up sqlc sqlc-verify fmt lint vuln test-unit test-int check dev-server build-server build clean
+.PHONY: help init clean-example hooks db-up db-down migrate-up sqlc sqlc-verify fmt lint vuln test-unit test-int check dev-server dev build-server build clean
 
 help: ## Show available make targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+init: ## Initialize starter for a new project (NAME=myapp MODULE=github.com/org/myapp)
+	@./scripts/init.sh "$(NAME)" "$(MODULE)" "$(TITLE)"
+
+clean-example: ## Remove the sample 'item' module while keeping auth, platform, and UI shell
+	@./scripts/clean-example.sh
 
 hooks: ## Enable repository git hooks (.githooks)
 	@chmod +x .githooks/pre-commit .githooks/commit-msg
@@ -61,6 +67,17 @@ check: sqlc-verify lint test-unit ## Run full quality gate (backend + frontend o
 
 dev-server: ## Run Go backend server locally
 	@go run $(SERVER_PKG) -config $(CONFIG_FILE)
+
+dev: ## Run Go backend and Vite frontend concurrently with graceful Ctrl+C shutdown
+	@set -euo pipefail; \
+	trap 'kill 0' INT TERM EXIT; \
+	if command -v air >/dev/null 2>&1; then \
+		air -- -config $(CONFIG_FILE) & \
+	else \
+		go run $(SERVER_PKG) -config $(CONFIG_FILE) & \
+	fi; \
+	pnpm --dir web run dev & \
+	wait
 
 build-server: ## Build Go server binary without embedded web assets
 	@mkdir -p $(BIN_DIR)
