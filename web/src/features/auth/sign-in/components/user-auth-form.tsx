@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
@@ -40,6 +41,7 @@ export function UserAuthForm({
   redirectTo,
   ...props
 }: UserAuthFormProps) {
+  const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const navigate = useNavigate()
   const { auth } = useAuthStore()
@@ -59,14 +61,14 @@ export function UserAuthForm({
         email: data.email,
         password: data.password,
       })
-      toast.success(`Welcome back, ${user.display_name || user.email}!`)
+      toast.success(t('auth.welcomeBack', { name: user.display_name || user.email }))
       const targetPath = redirectTo || '/'
       navigate({ to: targetPath, replace: true })
     } catch (err) {
       if (isApiError(err)) {
         toast.error(err.message)
       } else {
-        toast.error('Failed to sign in. Please try again.')
+        toast.error(t('auth.signInFailed'))
       }
     } finally {
       setIsLoading(false)
@@ -85,7 +87,7 @@ export function UserAuthForm({
           name='email'
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('auth.email')}</FormLabel>
               <FormControl>
                 <Input placeholder='name@example.com' {...field} />
               </FormControl>
@@ -98,7 +100,7 @@ export function UserAuthForm({
           name='password'
           render={({ field }) => (
             <FormItem className='relative'>
-              <FormLabel>Password</FormLabel>
+              <FormLabel>{t('auth.password')}</FormLabel>
               <FormControl>
                 <PasswordInput placeholder='********' {...field} />
               </FormControl>
@@ -107,14 +109,14 @@ export function UserAuthForm({
                 to='/forgot-password'
                 className='absolute inset-e-0 -top-0.5 text-sm font-medium text-muted-foreground hover:opacity-75'
               >
-                Forgot password?
+                {t('auth.forgotPassword')}
               </Link>
             </FormItem>
           )}
         />
         <Button className='mt-2' disabled={isLoading}>
           {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
-          Sign in
+          {t('auth.signInBtn')}
         </Button>
 
         <div className='relative my-2'>
@@ -123,7 +125,7 @@ export function UserAuthForm({
           </div>
           <div className='relative flex justify-center text-xs uppercase'>
             <span className='bg-background px-2 text-muted-foreground'>
-              Or continue with
+              {t('auth.orContinueWith')}
             </span>
           </div>
         </div>
