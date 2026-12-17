@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Search as SearchIcon, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { isApiError } from '@/lib/api-client'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +34,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
+import { LanguageSwitch } from '@/components/language-switch'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -52,6 +54,7 @@ function statusBadgeVariant(status: ItemStatus): 'secondary' | 'default' | 'outl
 }
 
 export function Items() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -144,7 +147,8 @@ export function Items() {
     <>
       <Header fixed>
         <Search />
-        <div className='ms-auto flex items-center space-x-4'>
+        <div className='ms-auto flex items-center space-x-2'>
+          <LanguageSwitch />
           <ThemeSwitch />
           <ProfileDropdown />
         </div>
@@ -153,14 +157,12 @@ export function Items() {
       <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
         <div className='flex flex-wrap items-end justify-between gap-2'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>Items</h2>
-            <p className='text-muted-foreground'>
-              Manage items backed by Go /api/v1/items
-            </p>
+            <h2 className='text-2xl font-bold tracking-tight'>{t('items.title')}</h2>
+            <p className='text-muted-foreground'>{t('items.subtitle')}</p>
           </div>
           <div className='flex gap-2'>
             <Button onClick={openCreate} className='space-x-1'>
-              <span>Create</span>
+              <span>{t('common.create')}</span>
               <Plus size={18} />
             </Button>
           </div>

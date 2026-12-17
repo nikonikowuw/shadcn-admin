@@ -24,39 +24,39 @@ export const sidebarData: SidebarData = {
   ],
   navGroups: [
     {
-      title: 'General',
+      title: 'nav.general',
       items: [
         {
-          title: 'Dashboard',
+          title: 'nav.dashboard',
           url: '/',
           icon: LayoutDashboard,
         },
         {
-          title: 'Items',
+          title: 'nav.items',
           url: '/items',
           icon: Package,
         },
       ],
     },
     {
-      title: 'Other',
+      title: 'nav.other',
       items: [
         {
-          title: 'Settings',
+          title: 'nav.settings',
           icon: Settings,
           items: [
             {
-              title: 'Profile',
+              title: 'nav.profile',
               url: '/settings',
               icon: UserCog,
             },
             {
-              title: 'Account',
+              title: 'nav.account',
               url: '/settings/account',
               icon: Wrench,
             },
             {
-              title: 'Appearance',
+              title: 'nav.appearance',
               url: '/settings/appearance',
               icon: Palette,
             },

@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "Tianshu",
+    "workspace": "Workspace"
+  },
+  "nav": {
+    "general": "General",
+    "dashboard": "Dashboard",
+    "items": "Items",
+    "other": "Other",
+    "settings": "Settings",
+    "profile": "Profile",
+    "account": "Account",
+    "appearance": "Appearance",
+    "notifications": "Notifications",
+    "display": "Display",
+    "language": "Language"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Manage your account settings and set e-mail preferences."
+  },
+  "common": {
+    "search": "Search",
+    "create": "Create",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "loading": "Loading...",
+    "noResults": "No results.",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "items": {
+    "title": "Items",
+    "subtitle": "Manage items backed by Go /api/v1/items",
+    "filterPlaceholder": "Filter items...",
+    "allStatuses": "All Statuses",
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "colTitle": "Title",
+    "colStatus": "Status",
+    "colCreated": "Created",
+    "colActions": "Actions",
+    "createTitle": "New Item",
+    "editTitle": "Edit Item",
+    "createDesc": "Create a new item in the workspace.",
+    "editDesc": "Update item details below.",
+    "fieldTitle": "Title",
+    "fieldDescription": "Description",
+    "fieldStatus": "Status"
+  }
+}
