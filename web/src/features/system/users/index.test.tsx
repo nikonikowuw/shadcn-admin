@@ -20,6 +20,7 @@ const {
   getUserRolesMock,
   setUserRolesMock,
   resetUserPasswordMock,
+  revokeUserSessionsMock,
   listRolesMock,
   authState,
 } = vi.hoisted(() => ({
@@ -30,6 +31,7 @@ const {
   getUserRolesMock: vi.fn(),
   setUserRolesMock: vi.fn(),
   resetUserPasswordMock: vi.fn(),
+  revokeUserSessionsMock: vi.fn(),
   listRolesMock: vi.fn(),
   authState: {
     roles: [] as string[],
@@ -46,6 +48,7 @@ vi.mock('../api', () => ({
     getUserRoles: (...args: unknown[]) => getUserRolesMock(...args),
     setUserRoles: (...args: unknown[]) => setUserRolesMock(...args),
     resetUserPassword: (...args: unknown[]) => resetUserPasswordMock(...args),
+    revokeUserSessions: (...args: unknown[]) => revokeUserSessionsMock(...args),
     listRoles: (...args: unknown[]) => listRolesMock(...args),
   },
 }))
@@ -397,6 +400,37 @@ describe('SystemUsersPage', () => {
         page: 1,
         page_size: 20,
       })
+    )
+  })
+
+  it('allows admins with user:update to force sign out a user', async () => {
+    authState.permissions = ['user:read', 'user:update']
+    revokeUserSessionsMock.mockResolvedValue(undefined)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(0)
+    )
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: 'Force Sign Out' })
+    )
+    await expect
+      .element(screen.getByText(/Revoke all active login sessions/i))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out User' }))
+
+    await vi.waitFor(() =>
+      expect(revokeUserSessionsMock).toHaveBeenCalledWith('user-1')
     )
   })
 })
