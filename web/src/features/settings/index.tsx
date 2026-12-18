@@ -1,5 +1,5 @@
 import { Outlet } from '@tanstack/react-router'
-import { Monitor, Bell, Palette, Wrench, UserCog } from 'lucide-react'
+import { Monitor, Bell, Palette, Wrench, UserCog, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Separator } from '@/components/ui/separator'
 import { ConfigDrawer } from '@/components/config-drawer'
@@ -39,6 +39,11 @@ export function Settings() {
       title: t('nav.display'),
       href: '/settings/display',
       icon: <Monitor size={18} />,
+    },
+    {
+      title: t('settings.apiKeys.navTitle'),
+      href: '/settings/api-keys',
+      icon: <KeyRound size={18} />,
     },
   ]
 

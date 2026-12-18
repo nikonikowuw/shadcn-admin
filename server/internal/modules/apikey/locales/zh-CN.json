@@ -1,0 +1,7 @@
+{
+  "API_KEY_NOT_FOUND": "未找到该 API 密钥。",
+  "API_KEY_INVALID_SCOPE": "请求的权限范围超出了您当前的权限。",
+  "API_KEY_INVALID": "无效的 API 密钥。",
+  "API_KEY_EXPIRED": "API 密钥已过期。",
+  "API_KEY_UNAUTHORIZED": "API 密钥未授权。"
+}

@@ -71,6 +71,15 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 		})
 	})
 
+	if deps.MCPHandler != nil {
+		r.Route("/mcp", func(mcpRouter chi.Router) {
+			if deps.MCPAuthMW != nil {
+				mcpRouter.Use(deps.MCPAuthMW)
+			}
+			mcpRouter.Handle("/", deps.MCPHandler)
+		})
+	}
+
 	r.MethodNotAllowed(methodNotAllowed)
 
 	if deps.WebHandler != nil {

@@ -1,4 +1,38 @@
 {
   "title": "系统设置",
-  "subtitle": "管理你的账号设置与邮件偏好。"
+  "subtitle": "管理你的账号设置与邮件偏好。",
+  "apiKeys": {
+    "navTitle": "访问密钥",
+    "title": "访问密钥 (API Keys)",
+    "description": "管理用于 MCP 与外部集成的个人访问密钥。",
+    "createButton": "新建密钥",
+    "createTitle": "新建访问密钥",
+    "createDescription": "生成一把绑定指定只读权限的个人 API 密钥。",
+    "nameLabel": "名称",
+    "namePlaceholder": "例如：Cursor MCP",
+    "scopesLabel": "权限范围 (Scopes)",
+    "expiresLabel": "有效期（天）",
+    "submitCreate": "生成密钥",
+    "newKeyTitle": "密钥已生成",
+    "newKeyWarning": "请立即复制保存该密钥，出于安全原因，关闭后将无法再次查看完整内容。",
+    "copy": "复制",
+    "copied": "已复制到剪贴板。",
+    "createSuccess": "访问密钥已创建。",
+    "revokeSuccess": "访问密钥已吊销。",
+    "revoke": "吊销密钥",
+    "colName": "名称",
+    "colPrefix": "前缀",
+    "colScopes": "权限范围",
+    "colExpires": "过期时间",
+    "colActions": "操作",
+    "neverExpires": "永不过期",
+    "loading": "加载中...",
+    "empty": "暂无访问密钥。",
+    "scopes": {
+      "itemRead": "读取物品 (item:read)",
+      "userRead": "读取用户 (user:read)",
+      "roleRead": "读取角色 (role:read)",
+      "auditlogRead": "读取审计日志 (auditlog:read)"
+    }
+  }
 }

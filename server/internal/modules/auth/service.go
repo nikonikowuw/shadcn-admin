@@ -380,6 +380,28 @@ func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code stri
 	return false, nil
 }
 
+// ListUserPermissionCodes returns all permission codes held by userID (or ["*"] for super_admin).
+func (s *Service) ListUserPermissionCodes(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, rc := range roles {
+		if rc == "super_admin" {
+			return []string{"*"}, nil
+		}
+	}
+	perms, err := s.repo.ListUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	codes := make([]string, len(perms))
+	for i := range perms {
+		codes[i] = perms[i].Code
+	}
+	return codes, nil
+}
+
 // GetSetupStatus reports whether at least one super_admin user exists.
 func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatusResponse, error) {
 	n, err := s.repo.CountSuperAdminUsers(ctx)

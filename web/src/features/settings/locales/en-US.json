@@ -1,4 +1,38 @@
 {
   "title": "Settings",
-  "subtitle": "Manage your account settings and set e-mail preferences."
+  "subtitle": "Manage your account settings and set e-mail preferences.",
+  "apiKeys": {
+    "navTitle": "API Keys",
+    "title": "API Keys",
+    "description": "Manage personal API keys for MCP and programmatic access.",
+    "createButton": "Create API Key",
+    "createTitle": "Create API Key",
+    "createDescription": "Issue a new API key with scoped read-only permissions.",
+    "nameLabel": "Name",
+    "namePlaceholder": "e.g. Cursor MCP",
+    "scopesLabel": "Permissions (Scopes)",
+    "expiresLabel": "Expires in (days)",
+    "submitCreate": "Generate Key",
+    "newKeyTitle": "API Key Generated",
+    "newKeyWarning": "Copy this key now. For security reasons, it will not be shown again.",
+    "copy": "Copy",
+    "copied": "API key copied to clipboard.",
+    "createSuccess": "API key created.",
+    "revokeSuccess": "API key revoked.",
+    "revoke": "Revoke API key",
+    "colName": "Name",
+    "colPrefix": "Prefix",
+    "colScopes": "Scopes",
+    "colExpires": "Expires",
+    "colActions": "Actions",
+    "neverExpires": "Never",
+    "loading": "Loading...",
+    "empty": "No API keys yet.",
+    "scopes": {
+      "itemRead": "Read Items",
+      "userRead": "Read Users",
+      "roleRead": "Read Roles",
+      "auditlogRead": "Read Audit Logs"
+    }
+  }
 }

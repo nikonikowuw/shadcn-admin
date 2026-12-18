@@ -14,9 +14,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/modules/apikey"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/item"
+	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
 	"tianshu/server/internal/modules/user"
@@ -50,6 +52,8 @@ type Dependencies struct {
 	Workers     []Worker
 	RateLimiter *middleware.RateLimiter
 	AuditMW     func(http.Handler) http.Handler
+	MCPHandler  http.Handler
+	MCPAuthMW   func(http.Handler) http.Handler
 }
 
 // App represents the assembled HTTP server and managed background workers.
@@ -135,6 +139,19 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	auditlogRecorder := auditlog.NewRecorder(auditlogRepo, log, 1024)
 	auditlogHandler := auditlog.NewHandler(auditlogSvc, res, authMW, permMW)
 
+	apikeyRepo := apikey.NewRepository(pool)
+	apikeySvc := apikey.NewService(apikeyRepo)
+	apikeyHandler := apikey.NewHandler(apikeySvc, authSvc, res, authMW)
+
+	mcpHandler := mcp.NewHTTPHandler(mcp.Deps{
+		Items:     itemSvc,
+		Users:     userSvc,
+		Roles:     roleSvc,
+		AuditLogs: auditlogSvc,
+		Perms:     authSvc,
+	})
+	mcpAuthMW := mcp.AuthenticateMCP(jwtMgr, apikeySvc, res)
+
 	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
 
 	return NewWithDependencies(&Dependencies{
@@ -151,6 +168,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			roleHandler,
 			userHandler,
 			auditlogHandler,
+			apikeyHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
@@ -158,6 +176,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		},
 		RateLimiter: rateLimiter,
 		AuditMW:     auditlog.Middleware(auditlogRecorder, ipResolver),
+		MCPHandler:  mcpHandler,
+		MCPAuthMW:   mcpAuthMW,
 	}), nil
 }
 
@@ -173,6 +193,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		name string
 		load func() ([]i18n.Bundle, error)
 	}{
+		{name: "apikey", load: apikey.LocaleBundles},
 		{name: "auditlog", load: auditlog.LocaleBundles},
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "item", load: item.LocaleBundles},

@@ -1,0 +1,60 @@
+-- name: CreateAPIKey :one
+INSERT INTO api_keys (
+    id,
+    user_id,
+    name,
+    key_prefix,
+    key_hash,
+    scopes,
+    expires_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING id, user_id, name, key_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at;
+
+-- name: ListAPIKeysByUser :many
+SELECT
+    id,
+    user_id,
+    name,
+    key_prefix,
+    scopes,
+    expires_at,
+    last_used_at,
+    revoked_at,
+    created_at,
+    updated_at
+FROM api_keys
+WHERE user_id = $1
+  AND revoked_at IS NULL
+ORDER BY created_at DESC;
+
+-- name: GetAPIKeyByHash :one
+SELECT
+    id,
+    user_id,
+    name,
+    key_prefix,
+    scopes,
+    expires_at,
+    last_used_at,
+    revoked_at,
+    created_at,
+    updated_at
+FROM api_keys
+WHERE key_hash = $1
+  AND revoked_at IS NULL
+LIMIT 1;
+
+-- name: RevokeAPIKey :execrows
+UPDATE api_keys
+SET revoked_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND user_id = $2
+  AND revoked_at IS NULL;
+
+-- name: TouchAPIKeyLastUsed :exec
+UPDATE api_keys
+SET last_used_at = NOW()
+WHERE id = $1;
