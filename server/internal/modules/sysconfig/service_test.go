@@ -2,10 +2,12 @@ package sysconfig
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -183,6 +185,13 @@ func (m *memoryStore) UpdateDictType(_ context.Context, arg *sysconfigdb.UpdateD
 	dt.Name = arg.Name
 	dt.Description = arg.Description
 	dt.Status = arg.Status
+	var count int64
+	for _, item := range m.items {
+		if item.TypeID == dt.ID {
+			count++
+		}
+	}
+	dt.ItemCount = count
 	m.types[arg.ID] = dt
 	return dt, nil
 }
@@ -340,21 +349,30 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 		t.Fatalf("expected lowercase group 'security', got %q", numCfg.GroupName)
 	}
 
-	// Sensitive keys (including camelCase and joined variants) cannot be exposed publicly.
+	// Sensitive keys (including camelCase, plurals, and connection strings) cannot be exposed publicly.
 	for _, key := range []string{
 		"smtp.password",
 		"smtpPassword",
+		"user.passwords",
 		"auth.jwt_secret",
 		"jwtSecret",
 		"openai.api_key",
 		"openaiApiKey",
+		"openai.api_keys",
 		"HTTPAuthKey",
 		"webhook.token",
 		"accessToken",
 		"db.dsn",
+		"database.url",
+		"redis.url",
+		"db.connection_string",
 		"provider.secretkey",
+		"provider.secret_keys",
 		"cloud.accesskey",
+		"cloud.access_keys",
 		"git.sshkey",
+		"git.ssh_keys",
+		"auth.client_secrets",
 	} {
 		if !IsSensitiveKey(key) {
 			t.Fatalf("expected %q to be classified sensitive", key)
@@ -467,11 +485,11 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	}
 
 	// Disabling dict type hides it from lookup.
-	if _, err := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "Order Status", Status: StatusDisabled}); err != nil {
-		t.Fatalf("disable dict type: %v", err)
+	if _, disableErr := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "Order Status", Status: StatusDisabled}); disableErr != nil {
+		t.Fatalf("disable dict type: %v", disableErr)
 	}
-	if _, err := svc.LookupActiveDictItems(ctx, "order_status"); !isAppErrCode(err, CodeDictTypeNotFound) {
-		t.Fatalf("expected not found for disabled dict type lookup, got %v", err)
+	if _, lookupErr := svc.LookupActiveDictItems(ctx, "order_status"); !isAppErrCode(lookupErr, CodeDictTypeNotFound) {
+		t.Fatalf("expected not found for disabled dict type lookup, got %v", lookupErr)
 	}
 
 	// System dict type and item cannot be deleted or disabled.
@@ -480,16 +498,73 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	store.types[sysTypeID] = DictTypeDTO{ID: sysTypeID, Code: "common_status", Name: "Common", Status: StatusActive, IsSystem: true}
 	store.items[sysItemID] = DictItemDTO{ID: sysItemID, TypeID: sysTypeID, Label: "Enabled", Value: "active", Status: StatusActive, IsSystem: true}
 
-	if _, err := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common", Status: StatusDisabled}); !isAppErrCode(err, CodeDictTypeSystemImmutable) {
-		t.Fatalf("expected system dict type immutable on disable, got %v", err)
+	if _, immErr := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common", Status: StatusDisabled}); !isAppErrCode(immErr, CodeDictTypeSystemImmutable) {
+		t.Fatalf("expected system dict type immutable on disable, got %v", immErr)
 	}
-	if err := svc.DeleteDictType(ctx, sysTypeID); !isAppErrCode(err, CodeDictTypeSystemImmutable) {
-		t.Fatalf("expected system dict type immutable on delete, got %v", err)
+	updatedSysType, err := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common Updated", Status: StatusActive})
+	if err != nil || updatedSysType.ItemCount != 1 {
+		t.Fatalf("expected UpdateDictType to preserve item_count=1, got %+v err=%v", updatedSysType, err)
 	}
-	if _, err := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "renamed", Status: StatusActive}); !isAppErrCode(err, CodeDictItemSystemImmutable) {
-		t.Fatalf("expected system dict item immutable on value rename, got %v", err)
+	if delErr := svc.DeleteDictType(ctx, sysTypeID); !isAppErrCode(delErr, CodeDictTypeSystemImmutable) {
+		t.Fatalf("expected system dict type immutable on delete, got %v", delErr)
 	}
-	if err := svc.DeleteDictItem(ctx, sysItemID); !isAppErrCode(err, CodeDictItemSystemImmutable) {
-		t.Fatalf("expected system dict item immutable on delete, got %v", err)
+	if _, updErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "renamed", Status: StatusActive}); !isAppErrCode(updErr, CodeDictItemSystemImmutable) {
+		t.Fatalf("expected system dict item immutable on value rename, got %v", updErr)
+	}
+	if delErr := svc.DeleteDictItem(ctx, sysItemID); !isAppErrCode(delErr, CodeDictItemSystemImmutable) {
+		t.Fatalf("expected system dict item immutable on delete, got %v", delErr)
+	}
+}
+
+func TestConfigCacheTTLExpiryAndBounds(t *testing.T) {
+	store := newMemoryStore()
+	svc := NewService(store)
+	now := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	svc.cacheTTL = 10 * time.Second
+	ctx := context.Background()
+
+	id := uuid.Must(uuid.NewV7())
+	store.configs[id] = ConfigDTO{ID: id, Key: "site.name", Value: "v1", ValueType: ValueTypeString, GroupName: "general", IsPublic: true}
+
+	val, found, err := svc.LookupString(ctx, "site.name")
+	if err != nil || !found || val != "v1" {
+		t.Fatalf("initial LookupString: val=%q found=%v err=%v", val, found, err)
+	}
+	if _, _, pubErr := svc.ListPublicConfigsCached(ctx); pubErr != nil {
+		t.Fatalf("initial ListPublicConfigsCached: %v", pubErr)
+	}
+
+	// Simulate an out-of-band update on another instance.
+	store.mu.Lock()
+	cfg := store.configs[id]
+	cfg.Value = "v2"
+	store.configs[id] = cfg
+	store.mu.Unlock()
+
+	// Still cached before TTL expires.
+	if cachedVal, _, _ := svc.LookupString(ctx, "site.name"); cachedVal != "v1" {
+		t.Fatalf("expected cached v1 before TTL, got %q", cachedVal)
+	}
+
+	// Advance past TTL: both lookup and public config caches refresh.
+	now = now.Add(11 * time.Second)
+	if refreshedVal, _, refreshErr := svc.LookupString(ctx, "site.name"); refreshErr != nil || refreshedVal != "v2" {
+		t.Fatalf("expected refreshed v2 after TTL, got %q err=%v", refreshedVal, refreshErr)
+	}
+	pub, _, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil || len(pub) != 1 || pub[0].Value != "v2" {
+		t.Fatalf("expected refreshed public config v2 after TTL, got %+v err=%v", pub, err)
+	}
+
+	// Negative lookups must stay bounded by maxCachedKeyCounts.
+	for i := range maxCachedKeyCounts + 40 {
+		_, _, _ = svc.LookupString(ctx, fmt.Sprintf("missing.key.%d", i))
+	}
+	svc.cacheMu.RLock()
+	size := len(svc.cache.byKey)
+	svc.cacheMu.RUnlock()
+	if size > maxCachedKeyCounts {
+		t.Fatalf("expected byKey cache bounded to %d, got %d", maxCachedKeyCounts, size)
 	}
 }

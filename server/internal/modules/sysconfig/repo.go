@@ -161,13 +161,23 @@ func (r *Repo) CreateDictType(ctx context.Context, arg *sysconfigdb.CreateDictTy
 	return mapDictType(&row), nil
 }
 
-// UpdateDictType updates an existing dictionary type.
+// UpdateDictType updates an existing dictionary type and returns its current item count.
 func (r *Repo) UpdateDictType(ctx context.Context, arg *sysconfigdb.UpdateDictTypeParams) (DictTypeDTO, error) {
 	row, err := r.queries.UpdateDictType(ctx, *arg)
 	if err != nil {
 		return DictTypeDTO{}, database.MapError(err)
 	}
-	return mapDictType(&row), nil
+	return DictTypeDTO{
+		ID:          row.ID,
+		Code:        row.Code,
+		Name:        row.Name,
+		Description: row.Description,
+		IsSystem:    row.IsSystem,
+		Status:      row.Status,
+		ItemCount:   row.ItemCount,
+		CreatedAt:   row.CreatedAt,
+		UpdatedAt:   row.UpdatedAt,
+	}, nil
 }
 
 // DeleteDictType deletes a dictionary type (cascades to its items).

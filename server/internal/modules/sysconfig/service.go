@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/google/uuid"
@@ -27,45 +28,78 @@ var (
 	strictNumberPattern = regexp.MustCompile(`^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`)
 
 	sensitiveSingleSegments = map[string]struct{}{
-		"secret":        {},
-		"secrets":       {},
-		"token":         {},
-		"tokens":        {},
-		"apikey":        {},
-		"secretkey":     {},
-		"accesskey":     {},
-		"signingkey":    {},
-		"masterkey":     {},
-		"encryptionkey": {},
-		"authkey":       {},
-		"webhooksecret": {},
-		"sshkey":        {},
-		"bearer":        {},
-		"passphrase":    {},
-		"dsn":           {},
-		"credential":    {},
-		"credentials":   {},
-		"jwt":           {},
-		"privatekey":    {},
-		"clientsecret":  {},
+		"secret":           {},
+		"secrets":          {},
+		"token":            {},
+		"tokens":           {},
+		"apikey":           {},
+		"apikeys":          {},
+		"secretkey":        {},
+		"secretkeys":       {},
+		"accesskey":        {},
+		"accesskeys":       {},
+		"signingkey":       {},
+		"signingkeys":      {},
+		"masterkey":        {},
+		"masterkeys":       {},
+		"encryptionkey":    {},
+		"encryptionkeys":   {},
+		"authkey":          {},
+		"authkeys":         {},
+		"webhooksecret":    {},
+		"webhooksecrets":   {},
+		"sshkey":           {},
+		"sshkeys":          {},
+		"bearer":           {},
+		"passphrase":       {},
+		"dsn":              {},
+		"connstring":       {},
+		"connectionstring": {},
+		"databaseurl":      {},
+		"dburl":            {},
+		"redisurl":         {},
+		"credential":       {},
+		"credentials":      {},
+		"jwt":              {},
+		"privatekey":       {},
+		"privatekeys":      {},
+		"clientsecret":     {},
+		"clientsecrets":    {},
 	}
 	sensitivePairSegments = map[string]struct{}{
-		"api:key":        {},
-		"private:key":    {},
-		"access:key":     {},
-		"secret:key":     {},
-		"client:secret":  {},
-		"signing:key":    {},
-		"master:key":     {},
-		"encryption:key": {},
-		"auth:key":       {},
-		"webhook:secret": {},
-		"ssh:key":        {},
+		"api:key":           {},
+		"api:keys":          {},
+		"private:key":       {},
+		"private:keys":      {},
+		"access:key":        {},
+		"access:keys":       {},
+		"secret:key":        {},
+		"secret:keys":       {},
+		"client:secret":     {},
+		"client:secrets":    {},
+		"signing:key":       {},
+		"signing:keys":      {},
+		"master:key":        {},
+		"master:keys":       {},
+		"encryption:key":    {},
+		"encryption:keys":   {},
+		"auth:key":          {},
+		"auth:keys":         {},
+		"webhook:secret":    {},
+		"webhook:secrets":   {},
+		"ssh:key":           {},
+		"ssh:keys":          {},
+		"conn:string":       {},
+		"connection:string": {},
+		"database:url":      {},
+		"db:url":            {},
+		"redis:url":         {},
 	}
 	passwordSegments = map[string]struct{}{
-		"password": {},
-		"passwd":   {},
-		"pwd":      {},
+		"password":  {},
+		"passwords": {},
+		"passwd":    {},
+		"pwd":       {},
 	}
 	passwordPolicyQualifiers = map[string]struct{}{
 		"min":        {},
@@ -179,25 +213,34 @@ type Store interface {
 	DeleteDictItem(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
+const (
+	defaultCacheTTL    = 30 * time.Second
+	maxCachedKeyCounts = 256
+)
+
 type cachedConfigEntry struct {
-	found bool
-	value string
+	found     bool
+	value     string
+	expiresAt time.Time
 }
 
 type configCache struct {
-	pubLoaded bool
-	gen       uint64
-	pubItems  []PublicConfigDTO
-	pubETag   string
-	byKey     map[string]cachedConfigEntry
+	pubLoaded    bool
+	pubExpiresAt time.Time
+	gen          uint64
+	pubItems     []PublicConfigDTO
+	pubETag      string
+	byKey        map[string]cachedConfigEntry
 }
 
 // Service implements validation, system-entry protection, caching,
 // and CRUD for system configs and dictionaries.
 type Service struct {
-	repo    Store
-	cacheMu sync.RWMutex
-	cache   configCache
+	repo     Store
+	cacheMu  sync.RWMutex
+	cache    configCache
+	cacheTTL time.Duration
+	now      func() time.Time
 }
 
 // NewService constructs a sysconfig Service.
@@ -207,12 +250,15 @@ func NewService(repo Store) *Service {
 		cache: configCache{
 			byKey: make(map[string]cachedConfigEntry),
 		},
+		cacheTTL: defaultCacheTTL,
+		now:      time.Now,
 	}
 }
 
 func (s *Service) invalidateCache() {
 	s.cacheMu.Lock()
 	s.cache.pubLoaded = false
+	s.cache.pubExpiresAt = time.Time{}
 	s.cache.pubItems = nil
 	s.cache.pubETag = ""
 	s.cache.byKey = make(map[string]cachedConfigEntry)
@@ -238,10 +284,12 @@ func (s *Service) ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, err
 
 // ListPublicConfigsCached returns cached public parameters along with their ETag.
 // A generation counter prevents a stale in-flight database read from repopulating
-// the cache after a concurrent write invalidates it.
+// the cache after a concurrent write invalidates it, and a short TTL bounds drift
+// across horizontally scaled instances.
 func (s *Service) ListPublicConfigsCached(ctx context.Context) ([]PublicConfigDTO, string, error) {
+	now := s.now()
 	s.cacheMu.RLock()
-	if s.cache.pubLoaded {
+	if s.cache.pubLoaded && now.Before(s.cache.pubExpiresAt) {
 		items := slices.Clone(s.cache.pubItems)
 		etag := s.cache.pubETag
 		s.cacheMu.RUnlock()
@@ -262,6 +310,7 @@ func (s *Service) ListPublicConfigsCached(ctx context.Context) ([]PublicConfigDT
 	s.cacheMu.Lock()
 	if s.cache.gen == gen {
 		s.cache.pubLoaded = true
+		s.cache.pubExpiresAt = s.now().Add(s.cacheTTL)
 		s.cache.pubItems = slices.Clone(items)
 		s.cache.pubETag = etag
 	}
@@ -306,8 +355,9 @@ func (s *Service) GetConfigByKey(ctx context.Context, key string) (ConfigDTO, er
 
 func (s *Service) lookupRawCached(ctx context.Context, key string) (value string, found bool, err error) {
 	norm := strings.ToLower(strings.TrimSpace(key))
+	now := s.now()
 	s.cacheMu.RLock()
-	if entry, ok := s.cache.byKey[norm]; ok {
+	if entry, ok := s.cache.byKey[norm]; ok && now.Before(entry.expiresAt) {
 		s.cacheMu.RUnlock()
 		return entry.value, entry.found, nil
 	}
@@ -327,8 +377,21 @@ func (s *Service) lookupRawCached(ctx context.Context, key string) (value string
 
 	s.cacheMu.Lock()
 	if s.cache.gen == gen {
+		writeTime := s.now()
+		entry.expiresAt = writeTime.Add(s.cacheTTL)
 		if s.cache.byKey == nil {
 			s.cache.byKey = make(map[string]cachedConfigEntry)
+		}
+		// Bound memory even if callers pass dynamic or nonexistent keys.
+		if len(s.cache.byKey) >= maxCachedKeyCounts {
+			for k, v := range s.cache.byKey {
+				if !writeTime.Before(v.expiresAt) {
+					delete(s.cache.byKey, k)
+				}
+			}
+			if len(s.cache.byKey) >= maxCachedKeyCounts {
+				s.cache.byKey = make(map[string]cachedConfigEntry)
+			}
 		}
 		s.cache.byKey[norm] = entry
 	}
@@ -564,6 +627,10 @@ func (s *Service) UpdateDictType(ctx context.Context, id uuid.UUID, req UpdateDi
 	})
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
+			// Distinguish concurrent deletion from a concurrent is_system guard rejection.
+			if current, getErr := s.repo.GetDictTypeByID(ctx, id); getErr == nil && current.IsSystem && status != StatusActive {
+				return DictTypeDTO{}, errDictTypeSystemImmutable()
+			}
 			return DictTypeDTO{}, errDictTypeNotFound()
 		}
 		return DictTypeDTO{}, err
@@ -588,6 +655,10 @@ func (s *Service) DeleteDictType(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if n == 0 {
+		// Distinguish concurrent deletion from a concurrent is_system flip.
+		if current, getErr := s.repo.GetDictTypeByID(ctx, id); getErr == nil && current.IsSystem {
+			return errDictTypeSystemImmutable()
+		}
 		return errDictTypeNotFound()
 	}
 	return nil
@@ -684,6 +755,10 @@ func (s *Service) UpdateDictItem(ctx context.Context, id uuid.UUID, req *UpdateD
 			return DictItemDTO{}, errDictItemAlreadyExists()
 		}
 		if isAppErrCode(err, apperr.CodeNotFound) {
+			// Distinguish concurrent deletion from a concurrent is_system guard rejection.
+			if current, getErr := s.repo.GetDictItemByID(ctx, id); getErr == nil && current.IsSystem && (value != current.Value || status != StatusActive) {
+				return DictItemDTO{}, errDictItemSystemImmutable()
+			}
 			return DictItemDTO{}, errDictItemNotFound()
 		}
 		return DictItemDTO{}, err
@@ -708,6 +783,10 @@ func (s *Service) DeleteDictItem(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if n == 0 {
+		// Distinguish concurrent deletion from a concurrent is_system flip.
+		if current, getErr := s.repo.GetDictItemByID(ctx, id); getErr == nil && current.IsSystem {
+			return errDictItemSystemImmutable()
+		}
 		return errDictItemNotFound()
 	}
 	return nil

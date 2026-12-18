@@ -30,7 +30,7 @@ type Querier interface {
 	ListPublicConfigs(ctx context.Context) ([]ListPublicConfigsRow, error)
 	UpdateConfig(ctx context.Context, arg UpdateConfigParams) (SysConfig, error)
 	UpdateDictItem(ctx context.Context, arg UpdateDictItemParams) (DictItem, error)
-	UpdateDictType(ctx context.Context, arg UpdateDictTypeParams) (DictType, error)
+	UpdateDictType(ctx context.Context, arg UpdateDictTypeParams) (UpdateDictTypeRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -186,26 +186,29 @@ RETURNING
   updated_at;
 
 -- name: UpdateDictType :one
-UPDATE dict_types
+UPDATE dict_types AS dt
 SET
   name = $2,
   description = $3,
   status = $4,
   updated_at = NOW()
-WHERE id = $1
+WHERE dt.id = $1
+  AND (dt.is_system = FALSE OR $4 = 'active')
 RETURNING
-  id,
-  code,
-  name,
-  description,
-  is_system,
-  status,
-  created_at,
-  updated_at;
+  dt.id,
+  dt.code,
+  dt.name,
+  dt.description,
+  dt.is_system,
+  dt.status,
+  dt.created_at,
+  dt.updated_at,
+  (SELECT COUNT(*) FROM dict_items di WHERE di.type_id = dt.id)::bigint AS item_count;
 
 -- name: DeleteDictType :execrows
 DELETE FROM dict_types
-WHERE id = $1;
+WHERE id = $1
+  AND is_system = FALSE;
 
 -- name: ListDictItemsByType :many
 SELECT
@@ -298,6 +301,7 @@ SET
   remark = $7,
   updated_at = NOW()
 WHERE id = $1
+  AND (is_system = FALSE OR (value = $3 AND $6 = 'active'))
 RETURNING
   id,
   type_id,
@@ -313,4 +317,5 @@ RETURNING
 
 -- name: DeleteDictItem :execrows
 DELETE FROM dict_items
-WHERE id = $1;
+WHERE id = $1
+  AND is_system = FALSE;

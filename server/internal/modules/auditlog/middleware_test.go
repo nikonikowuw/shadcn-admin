@@ -282,6 +282,9 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+publicID.String(), strings.NewReader(`{"value":"Acme"}`)))
 	// PATCH unknown ID fails closed and redacts value.
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+uuid.New().String(), strings.NewReader(`{"value":"maybe-secret"}`)))
+	// Case-insensitive "Value" / "VALUE" variants must also be redacted.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/configs", strings.NewReader(`{"Key":"auth.jwt_secret","Value":"case-bypass-secret","VALUE":"upper-secret"}`)))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+secretID.String(), strings.NewReader(`{"Value":"patch-case-secret"}`)))
 
 	cancel()
 	<-done
@@ -289,8 +292,8 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	writer.mu.Lock()
 	defer writer.mu.Unlock()
 
-	if len(writer.ops) != 5 {
-		t.Fatalf("expected 5 operation logs, got %d", len(writer.ops))
+	if len(writer.ops) != 7 {
+		t.Fatalf("expected 7 operation logs, got %d", len(writer.ops))
 	}
 	if strings.Contains(writer.ops[0].RequestBody, "top-secret-123") || !strings.Contains(writer.ops[0].RequestBody, "[REDACTED]") {
 		t.Fatalf("POST sensitive config leaked value: %s", writer.ops[0].RequestBody)
@@ -306,6 +309,12 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	}
 	if strings.Contains(writer.ops[4].RequestBody, "maybe-secret") || !strings.Contains(writer.ops[4].RequestBody, "[REDACTED]") {
 		t.Fatalf("PATCH unknown config should fail closed: %s", writer.ops[4].RequestBody)
+	}
+	if strings.Contains(writer.ops[5].RequestBody, "case-bypass-secret") || strings.Contains(writer.ops[5].RequestBody, "upper-secret") || !strings.Contains(writer.ops[5].RequestBody, "[REDACTED]") {
+		t.Fatalf("POST sensitive config leaked case-variant value: %s", writer.ops[5].RequestBody)
+	}
+	if strings.Contains(writer.ops[6].RequestBody, "patch-case-secret") || !strings.Contains(writer.ops[6].RequestBody, "[REDACTED]") {
+		t.Fatalf("PATCH sensitive config leaked case-variant value: %s", writer.ops[6].RequestBody)
 	}
 }
 

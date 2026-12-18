@@ -376,8 +376,10 @@ func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
 		scrubSensitive(payload)
 		if redactConfigValue {
 			if m, ok := payload.(map[string]any); ok {
-				if _, exists := m["value"]; exists {
-					m["value"] = "[REDACTED]"
+				for k := range m {
+					if strings.EqualFold(k, "value") {
+						m[k] = "[REDACTED]"
+					}
 				}
 			}
 		}
