@@ -15,10 +15,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"tianshu/server/internal/app"
+	"tianshu/server/internal/modules/apikey"
+	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
+	"tianshu/server/internal/modules/permission"
+	"tianshu/server/internal/modules/role"
+	"tianshu/server/internal/modules/user"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
@@ -291,5 +298,328 @@ func TestIntegrationHTTPMethodAndPayloadContracts(t *testing.T) {
 	_ = json.Unmarshal(oversized.Body.Bytes(), &largeErr)
 	if largeErr.Code != apperr.CodePayloadTooLarge {
 		t.Fatalf("expected %s, got %+v", apperr.CodePayloadTooLarge, largeErr)
+	}
+}
+
+type bearerRoundTripper struct {
+	base  http.RoundTripper
+	token func() string
+}
+
+func (rt *bearerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	if tok := rt.token(); tok != "" {
+		clone.Header.Set("Authorization", "Bearer "+tok)
+	}
+	return rt.base.RoundTrip(clone)
+}
+
+func findPermissionIDs(nodes []*permission.Node, codes ...string) map[string]uuid.UUID {
+	want := make(map[string]struct{}, len(codes))
+	for _, c := range codes {
+		want[c] = struct{}{}
+	}
+	found := make(map[string]uuid.UUID, len(codes))
+	var walk func(list []*permission.Node)
+	walk = func(list []*permission.Node) {
+		for _, n := range list {
+			if _, ok := want[n.Code]; ok {
+				found[n.Code] = n.ID
+			}
+			walk(n.Children)
+		}
+	}
+	walk(nodes)
+	return found
+}
+
+func mcpToolText(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	if len(res.Content) == 0 {
+		t.Fatal("expected non-empty MCP tool result content")
+	}
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected *mcp.TextContent, got %T", res.Content[0])
+	}
+	return tc.Text
+}
+
+func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
+	application, pool := setupIntegrationApp(t)
+	h := application.Handler()
+	ctx := context.Background()
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM roles WHERE code = 'mcp_operator'")
+		_, _ = pool.Exec(context.Background(), "TRUNCATE TABLE operation_logs, login_logs")
+	})
+
+	// 1. Bootstrap super_admin and sign in.
+	setupRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/setup", map[string]string{
+		"email":        "root-mcp@example.com",
+		"password":     "Str0ngPass!123",
+		"display_name": "Root Admin",
+	}, nil)
+	if setupRec.Code != http.StatusCreated {
+		t.Fatalf("expected setup 201, got %d: %s", setupRec.Code, setupRec.Body.String())
+	}
+	adminLoginRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"email":    "root-mcp@example.com",
+		"password": "Str0ngPass!123",
+	}, nil)
+	if adminLoginRec.Code != http.StatusOK {
+		t.Fatalf("expected admin login 200, got %d: %s", adminLoginRec.Code, adminLoginRec.Body.String())
+	}
+	var adminAuth auth.Response
+	_ = json.Unmarshal(adminLoginRec.Body.Bytes(), &adminAuth)
+	adminHdr := map[string]string{"Authorization": "Bearer " + adminAuth.AccessToken}
+
+	// 2. Register an operator user.
+	opRegRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":        "mcp-op@example.com",
+		"password":     "Str0ngPass!123",
+		"display_name": "MCP Operator",
+	}, nil)
+	if opRegRec.Code != http.StatusCreated {
+		t.Fatalf("expected operator register 201, got %d: %s", opRegRec.Code, opRegRec.Body.String())
+	}
+	var opAuth auth.Response
+	_ = json.Unmarshal(opRegRec.Body.Bytes(), &opAuth)
+	opHdr := map[string]string{"Authorization": "Bearer " + opAuth.AccessToken}
+
+	// 3. Grant user:read and role:read (not audit_log:read) to operator via RBAC APIs.
+	treeRec := doJSON(t, h, http.MethodGet, "/api/v1/permissions/tree", nil, adminHdr)
+	if treeRec.Code != http.StatusOK {
+		t.Fatalf("expected permissions tree 200, got %d: %s", treeRec.Code, treeRec.Body.String())
+	}
+	var permTree []*permission.Node
+	if err := json.Unmarshal(treeRec.Body.Bytes(), &permTree); err != nil {
+		t.Fatalf("decode permission tree: %v", err)
+	}
+	permIDs := findPermissionIDs(permTree, "user:read", "role:read")
+	if len(permIDs) != 2 {
+		t.Fatalf("expected user:read and role:read in seeded permissions, got %+v", permIDs)
+	}
+
+	roleRec := doJSON(t, h, http.MethodPost, "/api/v1/roles", role.CreateRequest{
+		Code:   "mcp_operator",
+		Name:   "MCP Operator",
+		Status: "active",
+	}, adminHdr)
+	if roleRec.Code != http.StatusCreated {
+		t.Fatalf("expected create role 201, got %d: %s", roleRec.Code, roleRec.Body.String())
+	}
+	var createdRole role.DTO
+	_ = json.Unmarshal(roleRec.Body.Bytes(), &createdRole)
+
+	setPermsRec := doJSON(t, h, http.MethodPut, "/api/v1/roles/"+createdRole.ID.String()+"/permissions", role.SetPermissionsRequest{
+		PermissionIDs: []uuid.UUID{permIDs["user:read"], permIDs["role:read"]},
+	}, adminHdr)
+	if setPermsRec.Code != http.StatusNoContent {
+		t.Fatalf("expected set role permissions 204, got %d: %s", setPermsRec.Code, setPermsRec.Body.String())
+	}
+
+	assignRoleRec := doJSON(t, h, http.MethodPut, "/api/v1/users/"+opAuth.User.ID.String()+"/roles", user.SetRolesRequest{
+		RoleIDs: []uuid.UUID{createdRole.ID},
+	}, adminHdr)
+	if assignRoleRec.Code != http.StatusNoContent {
+		t.Fatalf("expected assign user roles 204, got %d: %s", assignRoleRec.Code, assignRoleRec.Body.String())
+	}
+
+	// 4. Operator cannot escalate scopes beyond RBAC when creating an API key.
+	escalateRec := doJSON(t, h, http.MethodPost, "/api/v1/api-keys", apikey.CreateRequest{
+		Name:   "Escalated Key",
+		Scopes: []string{"audit_log:read"},
+	}, opHdr)
+	if escalateRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 API_KEY_INVALID_SCOPE, got %d: %s", escalateRec.Code, escalateRec.Body.String())
+	}
+
+	// 5. Operator creates a scoped key holding only user:read.
+	key1Rec := doJSON(t, h, http.MethodPost, "/api/v1/api-keys", apikey.CreateRequest{
+		Name:   "Users Read Key",
+		Scopes: []string{"user:read"},
+	}, opHdr)
+	if key1Rec.Code != http.StatusCreated {
+		t.Fatalf("expected create API key 201, got %d: %s", key1Rec.Code, key1Rec.Body.String())
+	}
+	var key1 apikey.CreateResponse
+	_ = json.Unmarshal(key1Rec.Body.Bytes(), &key1)
+	if !strings.HasPrefix(key1.RawKey, apikey.KeyPrefix) || key1.LastUsedAt != nil {
+		t.Fatalf("unexpected created key1: %+v", key1)
+	}
+
+	// 6. Connect real StreamableClientTransport to /mcp on the full HTTP router.
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	activeToken := key1.RawKey
+	httpClient := &http.Client{
+		Transport: &bearerRoundTripper{
+			base:  http.DefaultTransport,
+			token: func() string { return activeToken },
+		},
+	}
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "integration-client", Version: "1.0.0"}, nil)
+	cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             srv.URL + "/mcp",
+		HTTPClient:           httpClient,
+		DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("MCP client.Connect with sk_ key failed: %v", err)
+	}
+	defer cs.Close()
+
+	// 6a. list_users succeeds against real PostgreSQL.
+	usersRes, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "list_users",
+		Arguments: map[string]any{"search": "mcp-op@example.com"},
+	})
+	if err != nil || usersRes.IsError {
+		t.Fatalf("MCP list_users failed: err=%v res=%+v", err, usersRes)
+	}
+	var usersOut user.ListResponse
+	if err := json.Unmarshal([]byte(mcpToolText(t, usersRes)), &usersOut); err != nil {
+		t.Fatalf("decode MCP list_users response: %v", err)
+	}
+	if len(usersOut.Items) != 1 || usersOut.Items[0].Email != "mcp-op@example.com" {
+		t.Fatalf("unexpected MCP list_users items: %+v", usersOut.Items)
+	}
+
+	// 6b. list_roles is blocked by key1 scope even though operator holds role:read in RBAC.
+	rolesBlocked, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_roles"})
+	if err != nil {
+		t.Fatalf("unexpected protocol error on blocked list_roles: %v", err)
+	}
+	if !rolesBlocked.IsError || !strings.Contains(mcpToolText(t, rolesBlocked), apperr.CodeForbidden) {
+		t.Fatalf("expected FORBIDDEN for list_roles outside key1 scopes, got IsError=%v text=%q",
+			rolesBlocked.IsError, mcpToolText(t, rolesBlocked))
+	}
+
+	// 6c. list_audit_logs is also blocked.
+	auditBlocked, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_audit_logs"})
+	if err != nil {
+		t.Fatalf("unexpected protocol error on blocked list_audit_logs: %v", err)
+	}
+	if !auditBlocked.IsError || !strings.Contains(mcpToolText(t, auditBlocked), apperr.CodeForbidden) {
+		t.Fatalf("expected FORBIDDEN for list_audit_logs, got IsError=%v text=%q",
+			auditBlocked.IsError, mcpToolText(t, auditBlocked))
+	}
+
+	// 7. Verify PostgreSQL last_used_at was updated via GET /api/v1/api-keys.
+	listKeysRec := doJSON(t, h, http.MethodGet, "/api/v1/api-keys", nil, opHdr)
+	if listKeysRec.Code != http.StatusOK {
+		t.Fatalf("expected list api-keys 200, got %d", listKeysRec.Code)
+	}
+	var listedKeys []apikey.Response
+	_ = json.Unmarshal(listKeysRec.Body.Bytes(), &listedKeys)
+	if len(listedKeys) != 1 || listedKeys[0].LastUsedAt == nil {
+		t.Fatalf("expected key1 last_used_at to be populated, got %+v", listedKeys)
+	}
+
+	// 8. Revoking key1 immediately rejects /mcp requests with 401.
+	revokeRec := doJSON(t, h, http.MethodDelete, "/api/v1/api-keys/"+key1.ID.String(), nil, opHdr)
+	if revokeRec.Code != http.StatusNoContent {
+		t.Fatalf("expected revoke api-key 204, got %d: %s", revokeRec.Code, revokeRec.Body.String())
+	}
+	revokedHTTPResp := doJSON(t, h, http.MethodPost, "/mcp", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/list",
+	}, map[string]string{
+		"Authorization": "Bearer " + key1.RawKey,
+		"Accept":        "application/json, text/event-stream",
+	})
+	if revokedHTTPResp.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for revoked API key on /mcp, got %d: %s", revokedHTTPResp.Code, revokedHTTPResp.Body.String())
+	}
+
+	// 9. Issue key2 with user:read + role:read, confirm list_roles passes, then disable user.
+	key2Rec := doJSON(t, h, http.MethodPost, "/api/v1/api-keys", apikey.CreateRequest{
+		Name:   "Roles Read Key",
+		Scopes: []string{"user:read", "role:read"},
+	}, opHdr)
+	if key2Rec.Code != http.StatusCreated {
+		t.Fatalf("expected create key2 201, got %d: %s", key2Rec.Code, key2Rec.Body.String())
+	}
+	var key2 apikey.CreateResponse
+	_ = json.Unmarshal(key2Rec.Body.Bytes(), &key2)
+
+	activeToken = key2.RawKey
+	rolesOK, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_roles"})
+	if err != nil || rolesOK.IsError {
+		t.Fatalf("expected list_roles to succeed with key2, err=%v res=%+v", err, rolesOK)
+	}
+	if !strings.Contains(mcpToolText(t, rolesOK), "mcp_operator") {
+		t.Fatalf("expected mcp_operator in list_roles output, got %s", mcpToolText(t, rolesOK))
+	}
+
+	// Disabling operator triggers DisableHook -> RevokeAllByUser in PostgreSQL.
+	disableRec := doJSON(t, h, http.MethodPatch, "/api/v1/users/"+opAuth.User.ID.String(), user.UpdateRequest{
+		DisplayName: "MCP Operator",
+		Status:      user.StatusDisabled,
+	}, adminHdr)
+	if disableRec.Code != http.StatusOK {
+		t.Fatalf("expected disable user 200, got %d: %s", disableRec.Code, disableRec.Body.String())
+	}
+
+	disabledHTTPResp := doJSON(t, h, http.MethodPost, "/mcp", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "tools/list",
+	}, map[string]string{
+		"Authorization": "Bearer " + key2.RawKey,
+		"Accept":        "application/json, text/event-stream",
+	})
+	if disabledHTTPResp.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after user disabled, got %d: %s", disabledHTTPResp.Code, disabledHTTPResp.Body.String())
+	}
+
+	// Re-enabling the user must NOT resurrect keys revoked by DisableHook.
+	reenableRec := doJSON(t, h, http.MethodPatch, "/api/v1/users/"+opAuth.User.ID.String(), user.UpdateRequest{
+		DisplayName: "MCP Operator",
+		Status:      user.StatusActive,
+	}, adminHdr)
+	if reenableRec.Code != http.StatusOK {
+		t.Fatalf("expected re-enable user 200, got %d: %s", reenableRec.Code, reenableRec.Body.String())
+	}
+	afterReenableResp := doJSON(t, h, http.MethodPost, "/mcp", map[string]any{
+		"jsonrpc": "2.0",
+		"id":      3,
+		"method":  "tools/list",
+	}, map[string]string{
+		"Authorization": "Bearer " + key2.RawKey,
+		"Accept":        "application/json, text/event-stream",
+	})
+	if afterReenableResp.Code != http.StatusUnauthorized {
+		t.Fatalf("expected key2 to stay revoked after user re-enable, got %d", afterReenableResp.Code)
+	}
+
+	// 10. Super admin JWT can query operation audit logs via /mcp against real PostgreSQL.
+	seededLogID := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO operation_logs (id, request_id, user_id, user_role, module, action, method, path, status_code, latency_ms, client_ip, created_at)
+		VALUES ($1, 'req-mcp-int', $2, 'super_admin', 'api-keys', 'create', 'POST', '/api/v1/api-keys', 201, 5, '127.0.0.1', NOW())
+	`, seededLogID, opAuth.User.ID); err != nil {
+		t.Fatalf("seed operation_logs row: %v", err)
+	}
+
+	activeToken = adminAuth.AccessToken
+	auditOK, err := cs.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "list_audit_logs",
+		Arguments: map[string]any{"module": "api-keys", "method": "POST", "status": "success", "limit": 10},
+	})
+	if err != nil || auditOK.IsError {
+		t.Fatalf("expected admin JWT list_audit_logs to succeed, err=%v res=%+v", err, auditOK)
+	}
+	var auditOut auditlog.OperationLogListResponse
+	if err := json.Unmarshal([]byte(mcpToolText(t, auditOK)), &auditOut); err != nil {
+		t.Fatalf("decode MCP list_audit_logs response: %v", err)
+	}
+	if auditOut.Total != 1 || len(auditOut.Items) != 1 || auditOut.Items[0].ID != seededLogID {
+		t.Fatalf("expected seeded operation log %s, got total=%d items=%+v", seededLogID, auditOut.Total, auditOut.Items)
 	}
 }
