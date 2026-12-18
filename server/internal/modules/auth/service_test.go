@@ -75,6 +75,10 @@ func (s *stubAuthStore) RevokeRefreshTokenByHash(_ context.Context, tokenHash st
 	return nil
 }
 
+func (s *stubAuthStore) RevokeRefreshTokensByUser(_ context.Context, _ uuid.UUID) error {
+	return nil
+}
+
 func (s *stubAuthStore) RotateRefreshToken(
 	_ context.Context,
 	_ string,
@@ -313,5 +317,11 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 	}
 	if store.revokedHash != security.HashToken("my-raw-refresh") {
 		t.Fatalf("expected hashed token revoke, got %q", store.revokedHash)
+	}
+
+	// Disabled user must be rejected on GetMe even with a valid Access JWT.
+	store.userByID = authdb.User{ID: uuid.New(), Status: "disabled"}
+	if _, err := svc.GetMe(context.Background(), store.userByID.ID); err == nil {
+		t.Fatal("expected GetMe to reject disabled user")
 	}
 }

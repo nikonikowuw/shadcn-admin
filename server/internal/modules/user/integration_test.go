@@ -64,7 +64,12 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		t.Fatalf("unexpected pagination: %+v", listResp.Pagination)
 	}
 
-	// Update user.
+	// Update user to disabled must trigger registered disable hooks.
+	var disabledHookCalledWith uuid.UUID
+	svc.WithDisableHooks(func(_ context.Context, userID uuid.UUID) error {
+		disabledHookCalledWith = userID
+		return nil
+	})
 	updated, err := svc.Update(ctx, created.ID, UpdateRequest{
 		DisplayName: "Updated User",
 		Status:      StatusDisabled,
@@ -74,6 +79,9 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 	}
 	if updated.DisplayName != "Updated User" || updated.Status != StatusDisabled {
 		t.Fatalf("unexpected updated user: %+v", updated)
+	}
+	if disabledHookCalledWith != created.ID {
+		t.Fatalf("expected disable hook called with %s, got %s", created.ID, disabledHookCalledWith)
 	}
 
 	// Delete user and verify subsequent delete returns USER_NOT_FOUND.
