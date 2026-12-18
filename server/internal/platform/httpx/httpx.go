@@ -111,7 +111,9 @@ func (res *Responder) WriteError(w http.ResponseWriter, r *http.Request, err err
 			Code:    code,
 			Message: res.catalog.Translate(locale, code, fallback),
 		}
-		JSON(w, outStatus, payload)
+		writeJSONWithLogger(w, outStatus, payload, func(encodeErr error) {
+			res.log.WarnContext(ctx, "write json response failed", slog.Any("error", encodeErr))
+		})
 		return
 	}
 
@@ -127,18 +129,26 @@ func (res *Responder) WriteError(w http.ResponseWriter, r *http.Request, err err
 		Message: res.catalog.Translate(locale, appErr.Code, appErr.Message),
 		Details: appErr.Details,
 	}
-	JSON(w, status, payload)
+	writeJSONWithLogger(w, status, payload, func(encodeErr error) {
+		res.log.WarnContext(ctx, "write json response failed", slog.Any("error", encodeErr))
+	})
 }
 
 // JSON writes a JSON response body with status.
 func JSON(w http.ResponseWriter, status int, payload any) {
+	writeJSONWithLogger(w, status, payload, func(encodeErr error) {
+		slog.Warn("write json response failed", slog.Any("error", encodeErr))
+	})
+}
+
+func writeJSONWithLogger(w http.ResponseWriter, status int, payload any, onErr func(error)) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if payload == nil {
 		return
 	}
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		slog.Warn("write json response failed", slog.Any("error", err))
+	if err := json.NewEncoder(w).Encode(payload); err != nil && onErr != nil {
+		onErr(err)
 	}
 }
 

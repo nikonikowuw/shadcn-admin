@@ -3,6 +3,7 @@ package auditlog
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -63,7 +64,7 @@ func (r *Repo) GetOperationLogByID(ctx context.Context, id uuid.UUID) (Operation
 func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]OperationLogDTO, int64, error) {
 	wb := database.NewWhereBuilder()
 	if f.Search != "" {
-		wb.And("(path ILIKE @search OR request_id ILIKE @search OR client_ip ILIKE @search OR error_message ILIKE @search)", "search", "%"+f.Search+"%")
+		wb.And(`(path ILIKE @search ESCAPE '\' OR request_id ILIKE @search ESCAPE '\' OR client_ip ILIKE @search ESCAPE '\' OR error_message ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
 	}
 	if f.Module != "" {
 		wb.And("module = @module", "module", f.Module)
@@ -96,7 +97,7 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 			error_message, created_at
 		FROM operation_logs
 		%s
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT @limit OFFSET @offset
 	`, whereSQL)
 
@@ -158,7 +159,7 @@ func (r *Repo) GetLoginLogByID(ctx context.Context, id uuid.UUID) (LoginLogDTO, 
 func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogDTO, int64, error) {
 	wb := database.NewWhereBuilder()
 	if f.Search != "" {
-		wb.And("(email ILIKE @search OR client_ip ILIKE @search OR request_id ILIKE @search OR fail_reason ILIKE @search)", "search", "%"+f.Search+"%")
+		wb.And(`(email ILIKE @search ESCAPE '\' OR client_ip ILIKE @search ESCAPE '\' OR request_id ILIKE @search ESCAPE '\' OR fail_reason ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
 	}
 	if f.Event != "" {
 		wb.And("event = @event", "event", f.Event)
@@ -184,7 +185,7 @@ func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogD
 			client_ip, user_agent, fail_reason, created_at
 		FROM login_logs
 		%s
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT @limit OFFSET @offset
 	`, whereSQL)
 
@@ -211,4 +212,17 @@ func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogD
 	}
 
 	return items, total, nil
+}
+
+// PurgeBefore deletes operation and login audit logs created strictly before cutoff.
+func (r *Repo) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error) {
+	opCount, err := r.queries.DeleteOperationLogsBefore(ctx, cutoff)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	loginCount, err := r.queries.DeleteLoginLogsBefore(ctx, cutoff)
+	if err != nil {
+		return opCount, database.MapError(err)
+	}
+	return opCount + loginCount, nil
 }

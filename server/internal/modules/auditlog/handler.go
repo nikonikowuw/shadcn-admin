@@ -2,7 +2,6 @@ package auditlog
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -31,23 +30,18 @@ func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) ht
 
 // ListOperations handles GET /api/v1/audit-logs/operations.
 func (h *Handler) ListOperations(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	page, err := strconv.Atoi(q.Get("page"))
+	q, err := httpx.BindQuery[OperationLogQuery](r)
 	if err != nil {
-		page = 1
-	}
-	limit, err := strconv.Atoi(q.Get("limit"))
-	if err != nil {
-		limit = 20
+		return err
 	}
 
 	resp, err := h.svc.ListOperationLogs(r.Context(), &OperationLogFilter{
-		Search: q.Get("search"),
-		Module: q.Get("module"),
-		Method: q.Get("method"),
-		Status: q.Get("status"),
-		Page:   page,
-		Limit:  limit,
+		Search: q.Search,
+		Module: q.Module,
+		Method: q.Method,
+		Status: q.Status,
+		Page:   q.Page,
+		Limit:  q.Limit,
 	})
 	if err != nil {
 		return err
@@ -72,23 +66,12 @@ func (h *Handler) GetOperation(w http.ResponseWriter, r *http.Request) error {
 
 // ListLogins handles GET /api/v1/audit-logs/logins.
 func (h *Handler) ListLogins(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	page, err := strconv.Atoi(q.Get("page"))
+	q, err := httpx.BindQuery[LoginLogQuery](r)
 	if err != nil {
-		page = 1
-	}
-	limit, err := strconv.Atoi(q.Get("limit"))
-	if err != nil {
-		limit = 20
+		return err
 	}
 
-	resp, err := h.svc.ListLoginLogs(r.Context(), LoginLogFilter{
-		Search: q.Get("search"),
-		Event:  q.Get("event"),
-		Status: q.Get("status"),
-		Page:   page,
-		Limit:  limit,
-	})
+	resp, err := h.svc.ListLoginLogs(r.Context(), LoginLogFilter(q))
 	if err != nil {
 		return err
 	}

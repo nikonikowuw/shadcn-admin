@@ -27,10 +27,14 @@ func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
+const maxAuditPage = 10000
+
 // ListOperationLogs returns a paginated slice of operation logs.
 func (s *Service) ListOperationLogs(ctx context.Context, f *OperationLogFilter) (OperationLogListResponse, error) {
 	if f.Page < 1 {
 		f.Page = 1
+	} else if f.Page > maxAuditPage {
+		f.Page = maxAuditPage
 	}
 	if f.Limit < 1 || f.Limit > 100 {
 		f.Limit = 20
@@ -68,6 +72,8 @@ func (s *Service) GetOperationLog(ctx context.Context, id uuid.UUID) (OperationL
 func (s *Service) ListLoginLogs(ctx context.Context, f LoginLogFilter) (LoginLogListResponse, error) {
 	if f.Page < 1 {
 		f.Page = 1
+	} else if f.Page > maxAuditPage {
+		f.Page = maxAuditPage
 	}
 	if f.Limit < 1 || f.Limit > 100 {
 		f.Limit = 20

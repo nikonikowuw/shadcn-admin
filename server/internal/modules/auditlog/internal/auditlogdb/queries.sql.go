@@ -12,6 +12,32 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteLoginLogsBefore = `-- name: DeleteLoginLogsBefore :execrows
+DELETE FROM login_logs
+WHERE created_at < $1
+`
+
+func (q *Queries) DeleteLoginLogsBefore(ctx context.Context, createdAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLoginLogsBefore, createdAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOperationLogsBefore = `-- name: DeleteOperationLogsBefore :execrows
+DELETE FROM operation_logs
+WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOperationLogsBefore(ctx context.Context, createdAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOperationLogsBefore, createdAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getLoginLogByID = `-- name: GetLoginLogByID :one
 SELECT
   id,

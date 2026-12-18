@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -17,19 +18,45 @@ import (
 )
 
 const (
-	maxCapturedRequestBytes  = 8 * 1024
-	maxStoredRequestBytes    = 4 * 1024
-	maxCapturedResponseBytes = 4 * 1024
+	maxCapturedRequestBytes    = 8 * 1024
+	maxStoredRequestBytes      = 4 * 1024
+	maxCapturedResponseBytes   = 4 * 1024
+	redactedUnparsableBodyText = "[UNPARSABLE_OR_TRUNCATED_BODY_REDACTED]"
 )
 
 var sensitiveKeys = map[string]struct{}{
-	"password":      {},
-	"old_password":  {},
-	"new_password":  {},
-	"token":         {},
-	"access_token":  {},
-	"refresh_token": {},
-	"secret":        {},
+	"password":         {},
+	"old_password":     {},
+	"oldpassword":      {},
+	"new_password":     {},
+	"newpassword":      {},
+	"confirm_password": {},
+	"confirmpassword":  {},
+	"current_password": {},
+	"currentpassword":  {},
+	"token":            {},
+	"access_token":     {},
+	"accesstoken":      {},
+	"refresh_token":    {},
+	"refreshtoken":     {},
+	"id_token":         {},
+	"secret":           {},
+	"secret_key":       {},
+	"secretkey":        {},
+	"client_secret":    {},
+	"clientsecret":     {},
+	"private_key":      {},
+	"privatekey":       {},
+	"api_key":          {},
+	"apikey":           {},
+	"raw_key":          {},
+	"rawkey":           {},
+	"passphrase":       {},
+	"authorization":    {},
+	"cookie":           {},
+	"jwt_secret":       {},
+	"jwtsecret":        {},
+	"dsn":              {},
 }
 
 // Middleware automatically captures both authentication events (login_logs) and
@@ -53,7 +80,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 			ctx, principalSlot := security.WithPrincipalSlot(r.Context())
 			r = r.WithContext(ctx)
 
-			rawBody := readAndRestoreBody(r)
+			rawBody, bodyTruncated := readAndRestoreBody(r)
 			rec := &responseCapture{
 				ResponseWriter: w,
 				statusCode:     http.StatusOK,
@@ -66,7 +93,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 				clientIP = ipResolver.ClientIP(r)
 			}
 			reqID := logger.RequestIDFromContext(ctx)
-			userAgent := truncateString(r.UserAgent(), 512)
+			userAgent := truncateUTF8(r.UserAgent(), 512)
 
 			var userID *uuid.UUID
 			var userRole string
@@ -94,12 +121,12 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 				recorder.RecordLogin(&auditlogdb.InsertLoginLogParams{
 					RequestID:  reqID,
 					UserID:     userID,
-					Email:      email,
+					Email:      truncateUTF8(email, 254),
 					Event:      authEvent,
 					Status:     status,
 					ClientIp:   clientIP,
 					UserAgent:  userAgent,
-					FailReason: truncateString(failReason, 512),
+					FailReason: truncateUTF8(failReason, 512),
 					CreatedAt:  time.Now().UTC(),
 				})
 				return
@@ -115,16 +142,16 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 				UserID:       userID,
 				UserRole:     userRole,
 				Module:       deriveModule(r.URL.Path),
-				Action:       deriveAction(r.Method),
+				Action:       deriveAction(r.Method, r.URL.Path),
 				Method:       r.Method,
 				Path:         r.URL.Path,
-				Query:        truncateString(r.URL.RawQuery, 512),
+				Query:        truncateUTF8(r.URL.RawQuery, 512),
 				StatusCode:   safeStatusCode(rec.statusCode),
 				LatencyMs:    time.Since(start).Milliseconds(),
 				ClientIp:     clientIP,
 				UserAgent:    userAgent,
-				RequestBody:  sanitizeRequestBody(rawBody),
-				ErrorMessage: truncateString(errMsg, 512),
+				RequestBody:  sanitizeRequestBody(rawBody, bodyTruncated),
+				ErrorMessage: truncateUTF8(errMsg, 512),
 				CreatedAt:    time.Now().UTC(),
 			})
 		})
@@ -133,16 +160,24 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 
 type responseCapture struct {
 	http.ResponseWriter
-	statusCode int
-	body       bytes.Buffer
+	statusCode  int
+	wroteHeader bool
+	body        bytes.Buffer
 }
 
 func (w *responseCapture) WriteHeader(code int) {
-	w.statusCode = code
+	if !w.wroteHeader {
+		w.statusCode = code
+		w.wroteHeader = true
+	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *responseCapture) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.statusCode = http.StatusOK
+		w.wroteHeader = true
+	}
 	if w.body.Len() < maxCapturedResponseBytes {
 		remain := maxCapturedResponseBytes - w.body.Len()
 		if len(b) <= remain {
@@ -194,7 +229,16 @@ func deriveModule(path string) string {
 	return seg
 }
 
-func deriveAction(method string) string {
+func deriveAction(method, path string) string {
+	trimmed := strings.TrimSuffix(path, "/")
+	switch {
+	case strings.HasSuffix(trimmed, "/batch-delete"):
+		return "delete"
+	case strings.HasSuffix(trimmed, "/batch-status"):
+		return "update"
+	case strings.HasSuffix(trimmed, "/revoke"):
+		return "revoke"
+	}
 	switch method {
 	case http.MethodPost:
 		return "create"
@@ -207,35 +251,58 @@ func deriveAction(method string) string {
 	}
 }
 
-func readAndRestoreBody(r *http.Request) []byte {
-	if r.Body == nil {
-		return nil
-	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxCapturedRequestBytes+1))
-	if err != nil {
-		return nil
-	}
-	// Restore the full unread remainder so downstream handlers see the exact original stream.
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(data), r.Body))
-	if len(data) > maxCapturedRequestBytes {
-		return data[:maxCapturedRequestBytes]
-	}
-	return data
+type restoredReadCloser struct {
+	io.Reader
+	closer io.Closer
 }
 
-func sanitizeRequestBody(raw []byte) string {
+func (rc *restoredReadCloser) Close() error {
+	return rc.closer.Close()
+}
+
+func readAndRestoreBody(r *http.Request) ([]byte, bool) {
+	if r.Body == nil {
+		return nil, false
+	}
+	origBody := r.Body
+	data, err := io.ReadAll(io.LimitReader(origBody, maxCapturedRequestBytes+1))
+	if err != nil {
+		// Restore whatever bytes were already read before the error.
+		r.Body = &restoredReadCloser{
+			Reader: io.MultiReader(bytes.NewReader(data), origBody),
+			closer: origBody,
+		}
+		return nil, true
+	}
+	// Restore the full unread remainder and preserve Close() semantics for downstream handlers.
+	r.Body = &restoredReadCloser{
+		Reader: io.MultiReader(bytes.NewReader(data), origBody),
+		closer: origBody,
+	}
+	if len(data) > maxCapturedRequestBytes {
+		return data[:maxCapturedRequestBytes], true
+	}
+	return data, false
+}
+
+func sanitizeRequestBody(raw []byte, truncated bool) string {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return ""
+	}
+	if truncated {
+		return redactedUnparsableBodyText
 	}
 	var payload any
 	if err := json.Unmarshal(trimmed, &payload); err == nil {
 		scrubSensitive(payload)
 		if encoded, err := json.Marshal(payload); err == nil {
-			return truncateString(string(encoded), maxStoredRequestBytes)
+			return truncateUTF8(string(encoded), maxStoredRequestBytes)
 		}
 	}
-	return truncateString(string(trimmed), maxStoredRequestBytes)
+	// Never persist raw unparsable payloads (e.g. form-urlencoded or malformed JSON)
+	// because sensitive fields cannot be reliably scrubbed.
+	return redactedUnparsableBodyText
 }
 
 func scrubSensitive(v any) {
@@ -281,25 +348,43 @@ func extractErrorMessage(raw []byte) string {
 
 func extractUserIDFromResponse(raw []byte) *uuid.UUID {
 	var body struct {
+		ID   string `json:"id"`
 		User *struct {
 			ID string `json:"id"`
 		} `json:"user"`
 	}
-	if err := json.Unmarshal(raw, &body); err != nil || body.User == nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return nil
 	}
-	id, err := uuid.Parse(body.User.ID)
+	rawID := body.ID
+	if body.User != nil && body.User.ID != "" {
+		rawID = body.User.ID
+	}
+	if rawID == "" {
+		return nil
+	}
+	id, err := uuid.Parse(rawID)
 	if err != nil {
 		return nil
 	}
 	return &id
 }
 
-func truncateString(s string, maxLen int) string {
-	if len(s) <= maxLen {
+func truncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\ufffd")
+	}
+	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:maxLen]
+	i := maxBytes
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i]
 }
 
 func safeStatusCode(code int) int32 {

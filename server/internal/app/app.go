@@ -50,6 +50,7 @@ type Dependencies struct {
 	WebHandler  http.Handler
 	Modules     []RouteRegistrar
 	Workers     []Worker
+	IPResolver  *middleware.IPResolver
 	RateLimiter *middleware.RateLimiter
 	AuditMW     func(http.Handler) http.Handler
 	MCPHandler  http.Handler
@@ -173,7 +174,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
 			auditlogRecorder.Worker(),
+			auditlog.NewCleanupWorker(auditlogRepo, log, 24*time.Hour, 90*24*time.Hour),
 		},
+		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,
 		AuditMW:     auditlog.Middleware(auditlogRecorder, ipResolver),
 		MCPHandler:  mcpHandler,

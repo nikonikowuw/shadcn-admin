@@ -6,11 +6,14 @@ package auditlogdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 type Querier interface {
+	DeleteLoginLogsBefore(ctx context.Context, createdAt time.Time) (int64, error)
+	DeleteOperationLogsBefore(ctx context.Context, createdAt time.Time) (int64, error)
 	GetLoginLogByID(ctx context.Context, id uuid.UUID) (LoginLog, error)
 	GetOperationLogByID(ctx context.Context, id uuid.UUID) (OperationLog, error)
 	InsertLoginLog(ctx context.Context, arg InsertLoginLogParams) error

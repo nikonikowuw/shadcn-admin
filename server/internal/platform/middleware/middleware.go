@@ -70,26 +70,42 @@ func Locale(next http.Handler) http.Handler {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
-	bytes  int
+	status      int
+	bytes       int
+	wroteHeader bool
 }
 
 func (sr *statusRecorder) WriteHeader(status int) {
-	sr.status = status
+	if !sr.wroteHeader {
+		sr.status = status
+		sr.wroteHeader = true
+	}
 	sr.ResponseWriter.WriteHeader(status)
 }
 
 func (sr *statusRecorder) Write(p []byte) (int, error) {
-	if sr.status == 0 {
+	if !sr.wroteHeader {
 		sr.status = http.StatusOK
+		sr.wroteHeader = true
 	}
 	n, err := sr.ResponseWriter.Write(p)
 	sr.bytes += n
 	return n, err
 }
 
-// AccessLog records structured HTTP access logs including status, bytes, latency, and request_id.
+// Unwrap exposes the underlying ResponseWriter so http.ResponseController works through AccessLog.
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
+// AccessLog records structured HTTP access logs using direct peer addresses.
 func AccessLog(log *slog.Logger) func(http.Handler) http.Handler {
+	return AccessLogWithIP(log, nil)
+}
+
+// AccessLogWithIP records structured HTTP access logs including status, bytes, latency,
+// resolved client IP, and request_id.
+func AccessLogWithIP(log *slog.Logger, resolver *IPResolver) func(http.Handler) http.Handler {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -99,16 +115,31 @@ func AccessLog(log *slog.Logger) func(http.Handler) http.Handler {
 			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
 
-			log.InfoContext(r.Context(), "http request",
+			clientIP := remoteIP(r.RemoteAddr)
+			if resolver != nil {
+				clientIP = resolver.ClientIP(r)
+			}
+
+			attrs := []slog.Attr{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", rec.status),
 				slog.Int("bytes", rec.bytes),
 				slog.Duration("duration", time.Since(start)),
-				slog.String("remote_ip", remoteIP(r.RemoteAddr)),
-			)
+				slog.String("remote_ip", clientIP),
+			}
+
+			if rec.status < http.StatusBadRequest && isProbePath(r.URL.Path) {
+				log.LogAttrs(r.Context(), slog.LevelDebug, "http request", attrs...)
+				return
+			}
+			log.LogAttrs(r.Context(), slog.LevelInfo, "http request", attrs...)
 		})
 	}
+}
+
+func isProbePath(path string) bool {
+	return path == "/healthz" || path == "/readyz"
 }
 
 // Recover catches panics, logs stack traces, and writes a redacted localized 500 error response.

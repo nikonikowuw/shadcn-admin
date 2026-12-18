@@ -68,7 +68,7 @@ type listAuditLogsInput struct {
 	Search string `json:"search,omitempty" jsonschema:"Search keyword in path, action, or error message"`
 	Module string `json:"module,omitempty" jsonschema:"Filter by module name"`
 	Method string `json:"method,omitempty" jsonschema:"Filter by HTTP method (GET, POST, PUT, PATCH, DELETE)"`
-	Status string `json:"status,omitempty" jsonschema:"Filter by status (e.g. 2xx, 4xx, 5xx)"`
+	Status string `json:"status,omitempty" jsonschema:"Filter by status: success or failed"`
 }
 
 func registerItemTools(srv *mcp.Server, deps Deps) {
@@ -153,7 +153,7 @@ func registerAuditLogTools(srv *mcp.Server, deps Deps) {
 		Name:        "list_audit_logs",
 		Description: "List operation audit logs with optional pagination, username, HTTP method, and status filters.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listAuditLogsInput) (*mcp.CallToolResult, any, error) {
-		if err := checkToolPermission(ctx, deps.Perms, "auditlog:read"); err != nil {
+		if err := checkToolPermission(ctx, deps.Perms, "audit_log:read"); err != nil {
 			return nil, nil, err
 		}
 		resp, err := deps.AuditLogs.ListOperationLogs(ctx, &auditlog.OperationLogFilter{

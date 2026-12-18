@@ -75,3 +75,14 @@ func NormalizePagination(page, pageSize int) (normPage, normSize, offset int) {
 	}
 	return page, pageSize, (page - 1) * pageSize
 }
+
+var likeEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	`%`, `\%`,
+	`_`, `\_`,
+)
+
+// EscapeLikePattern escapes LIKE/ILIKE metacharacters so user keywords match literally under ESCAPE '\'.
+func EscapeLikePattern(keyword string) string {
+	return likeEscaper.Replace(keyword)
+}

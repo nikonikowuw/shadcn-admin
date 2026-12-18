@@ -71,3 +71,11 @@ SELECT
   created_at
 FROM login_logs
 WHERE id = $1;
+
+-- name: DeleteOperationLogsBefore :execrows
+DELETE FROM operation_logs
+WHERE created_at < $1;
+
+-- name: DeleteLoginLogsBefore :execrows
+DELETE FROM login_logs
+WHERE created_at < $1;

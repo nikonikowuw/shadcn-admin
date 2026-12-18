@@ -34,6 +34,16 @@ type OperationLogListResponse struct {
 	Limit int               `json:"limit"`
 }
 
+// OperationLogQuery binds and validates query parameters for listing operation logs.
+type OperationLogQuery struct {
+	Search string `form:"search" validate:"omitempty,max=100"`
+	Module string `form:"module" validate:"omitempty,max=64"`
+	Method string `form:"method" validate:"omitempty,oneof=GET POST PUT PATCH DELETE get post put patch delete"`
+	Status string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	Page   int    `form:"page" validate:"omitempty,min=1,max=10000"`
+	Limit  int    `form:"limit" validate:"omitempty,min=1,max=100"`
+}
+
 // OperationLogFilter defines query filters for listing operation logs.
 type OperationLogFilter struct {
 	Search string
@@ -64,6 +74,15 @@ type LoginLogListResponse struct {
 	Total int64         `json:"total"`
 	Page  int           `json:"page"`
 	Limit int           `json:"limit"`
+}
+
+// LoginLogQuery binds and validates query parameters for listing login logs.
+type LoginLogQuery struct {
+	Search string `form:"search" validate:"omitempty,max=100"`
+	Event  string `form:"event" validate:"omitempty,oneof=login logout register setup refresh_failed LOGIN LOGOUT REGISTER SETUP REFRESH_FAILED"`
+	Status string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	Page   int    `form:"page" validate:"omitempty,min=1,max=10000"`
+	Limit  int    `form:"limit" validate:"omitempty,min=1,max=100"`
 }
 
 // LoginLogFilter defines query filters for listing login logs.

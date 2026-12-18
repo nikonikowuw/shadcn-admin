@@ -23,7 +23,7 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Locale)
 	// AccessLog must wrap Recover so panic responses are still recorded with status 500.
-	r.Use(middleware.AccessLog(log))
+	r.Use(middleware.AccessLogWithIP(log, deps.IPResolver))
 	r.Use(middleware.Recover(log, res))
 	r.Use(middleware.CORS(deps.Config.Server.CORSAllowedOrigins))
 
