@@ -11,12 +11,10 @@ import (
 )
 
 type Querier interface {
-	CountChildPermissions(ctx context.Context, parentID *uuid.UUID) (int64, error)
 	CreatePermission(ctx context.Context, arg CreatePermissionParams) (Permission, error)
 	DeletePermission(ctx context.Context, id uuid.UUID) (int64, error)
-	GetPermissionByCode(ctx context.Context, lower string) (Permission, error)
-	GetPermissionByID(ctx context.Context, id uuid.UUID) (Permission, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
+	ListPermissionsForUpdate(ctx context.Context) ([]ListPermissionsForUpdateRow, error)
 	UpdatePermission(ctx context.Context, arg UpdatePermissionParams) (Permission, error)
 }
 

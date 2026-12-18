@@ -63,7 +63,7 @@ func toDTO(p *permissiondb.Permission) DTO {
 		Icon:      p.Icon,
 		SortOrder: p.SortOrder,
 		Status:    p.Status,
-		CreatedAt: p.CreatedAt,
-		UpdatedAt: p.UpdatedAt,
+		CreatedAt: p.CreatedAt.UTC(),
+		UpdatedAt: p.UpdatedAt.UTC(),
 	}
 }

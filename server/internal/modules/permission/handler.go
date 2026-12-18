@@ -79,6 +79,6 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err := h.svc.Delete(r.Context(), id); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpx.NoContent(w)
 	return nil
 }

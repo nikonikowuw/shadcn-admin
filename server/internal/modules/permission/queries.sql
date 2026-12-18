@@ -3,20 +3,16 @@ INSERT INTO permissions (id, parent_id, code, name, type, path, icon, sort_order
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at;
 
--- name: GetPermissionByID :one
-SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
-FROM permissions
-WHERE id = $1;
-
--- name: GetPermissionByCode :one
-SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
-FROM permissions
-WHERE lower(code) = lower($1);
-
 -- name: ListPermissions :many
 SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
 FROM permissions
-ORDER BY sort_order ASC, created_at ASC;
+ORDER BY sort_order ASC, created_at ASC, id ASC;
+
+-- name: ListPermissionsForUpdate :many
+SELECT id, parent_id
+FROM permissions
+ORDER BY id ASC
+FOR UPDATE;
 
 -- name: UpdatePermission :one
 UPDATE permissions
@@ -30,11 +26,6 @@ SET parent_id = $2,
     updated_at = NOW()
 WHERE id = $1
 RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at;
-
--- name: CountChildPermissions :one
-SELECT COUNT(*) AS count
-FROM permissions
-WHERE parent_id = $1;
 
 -- name: DeletePermission :execrows
 DELETE FROM permissions

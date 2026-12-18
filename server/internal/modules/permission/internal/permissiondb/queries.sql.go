@@ -11,19 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countChildPermissions = `-- name: CountChildPermissions :one
-SELECT COUNT(*) AS count
-FROM permissions
-WHERE parent_id = $1
-`
-
-func (q *Queries) CountChildPermissions(ctx context.Context, parentID *uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countChildPermissions, parentID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createPermission = `-- name: CreatePermission :one
 INSERT INTO permissions (id, parent_id, code, name, type, path, icon, sort_order, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -84,60 +71,10 @@ func (q *Queries) DeletePermission(ctx context.Context, id uuid.UUID) (int64, er
 	return result.RowsAffected(), nil
 }
 
-const getPermissionByCode = `-- name: GetPermissionByCode :one
-SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
-FROM permissions
-WHERE lower(code) = lower($1)
-`
-
-func (q *Queries) GetPermissionByCode(ctx context.Context, lower string) (Permission, error) {
-	row := q.db.QueryRow(ctx, getPermissionByCode, lower)
-	var i Permission
-	err := row.Scan(
-		&i.ID,
-		&i.ParentID,
-		&i.Code,
-		&i.Name,
-		&i.Type,
-		&i.Path,
-		&i.Icon,
-		&i.SortOrder,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getPermissionByID = `-- name: GetPermissionByID :one
-SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
-FROM permissions
-WHERE id = $1
-`
-
-func (q *Queries) GetPermissionByID(ctx context.Context, id uuid.UUID) (Permission, error) {
-	row := q.db.QueryRow(ctx, getPermissionByID, id)
-	var i Permission
-	err := row.Scan(
-		&i.ID,
-		&i.ParentID,
-		&i.Code,
-		&i.Name,
-		&i.Type,
-		&i.Path,
-		&i.Icon,
-		&i.SortOrder,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const listPermissions = `-- name: ListPermissions :many
 SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
 FROM permissions
-ORDER BY sort_order ASC, created_at ASC
+ORDER BY sort_order ASC, created_at ASC, id ASC
 `
 
 func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
@@ -162,6 +99,38 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPermissionsForUpdate = `-- name: ListPermissionsForUpdate :many
+SELECT id, parent_id
+FROM permissions
+ORDER BY id ASC
+FOR UPDATE
+`
+
+type ListPermissionsForUpdateRow struct {
+	ID       uuid.UUID  `json:"id"`
+	ParentID *uuid.UUID `json:"parent_id"`
+}
+
+func (q *Queries) ListPermissionsForUpdate(ctx context.Context) ([]ListPermissionsForUpdateRow, error) {
+	rows, err := q.db.Query(ctx, listPermissionsForUpdate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPermissionsForUpdateRow{}
+	for rows.Next() {
+		var i ListPermissionsForUpdateRow
+		if err := rows.Scan(&i.ID, &i.ParentID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

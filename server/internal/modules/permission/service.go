@@ -10,13 +10,21 @@ import (
 	"tianshu/server/internal/platform/apperr"
 )
 
+// Store defines the narrow persistence contract required by Service.
+type Store interface {
+	Create(ctx context.Context, arg *permissiondb.CreatePermissionParams) (permissiondb.Permission, error)
+	ListAll(ctx context.Context) ([]permissiondb.Permission, error)
+	Update(ctx context.Context, arg *permissiondb.UpdatePermissionParams) (permissiondb.Permission, error)
+	Delete(ctx context.Context, id uuid.UUID) error
+}
+
 // Service implements permission tree business logic.
 type Service struct {
-	repo *Repo
+	repo Store
 }
 
 // NewService constructs a permission service.
-func NewService(repo *Repo) *Service {
+func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
@@ -55,16 +63,24 @@ func (s *Service) ListTree(ctx context.Context) ([]*Node, error) {
 
 // Create creates a new permission node.
 func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
-	if req.ParentID != nil {
-		if _, err := s.repo.GetByID(ctx, *req.ParentID); err != nil {
-			if isAppErrCode(err, apperr.CodeNotFound) {
-				return DTO{}, errParentNotFound()
-			}
-			return DTO{}, err
-		}
+	if req == nil {
+		return DTO{}, apperr.BadRequest(apperr.CodeBadRequest, "request payload is required")
+	}
+	code := strings.TrimSpace(req.Code)
+	if err := validatePermissionCode(code); err != nil {
+		return DTO{}, err
 	}
 
-	status := req.Status
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+	}
+
+	if req.ParentID != nil && *req.ParentID == uuid.Nil {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "parent_id", Tag: "uuid"}})
+	}
+
+	status := strings.TrimSpace(req.Status)
 	if status == "" {
 		status = StatusActive
 	}
@@ -77,8 +93,8 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 	p, err := s.repo.Create(ctx, &permissiondb.CreatePermissionParams{
 		ID:        id,
 		ParentID:  req.ParentID,
-		Code:      strings.TrimSpace(req.Code),
-		Name:      strings.TrimSpace(req.Name),
+		Code:      code,
+		Name:      name,
 		Type:      req.Type,
 		Path:      strings.TrimSpace(req.Path),
 		Icon:      strings.TrimSpace(req.Icon),
@@ -86,9 +102,6 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 		Status:    status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
-			return DTO{}, errAlreadyExists()
-		}
 		return DTO{}, err
 	}
 
@@ -97,26 +110,26 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 
 // Update updates an existing permission node.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req *UpdateRequest) (DTO, error) {
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
-			return DTO{}, errNotFound()
-		}
-		return DTO{}, err
+	if req == nil {
+		return DTO{}, apperr.BadRequest(apperr.CodeBadRequest, "request payload is required")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
 	}
 
-	if req.ParentID != nil {
-		if *req.ParentID == id {
-			return DTO{}, errCyclicHierarchy()
-		}
-		if err := s.ensureNoCycle(ctx, id, *req.ParentID); err != nil {
-			return DTO{}, err
-		}
+	if req.ParentID != nil && *req.ParentID == uuid.Nil {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "parent_id", Tag: "uuid"}})
+	}
+
+	if req.ParentID != nil && *req.ParentID == id {
+		return DTO{}, errCyclicHierarchy()
 	}
 
 	p, err := s.repo.Update(ctx, &permissiondb.UpdatePermissionParams{
 		ID:        id,
 		ParentID:  req.ParentID,
-		Name:      strings.TrimSpace(req.Name),
+		Name:      name,
 		Type:      req.Type,
 		Path:      strings.TrimSpace(req.Path),
 		Icon:      strings.TrimSpace(req.Icon),
@@ -132,52 +145,56 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req *UpdateRequest) 
 
 // Delete removes a leaf permission node.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
-	// 显式拦截存在子节点的删除请求，返回语义化业务错误而非直接暴露数据库外键约束异常。
-	count, err := s.repo.CountChildren(ctx, id)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return errHasChildren()
-	}
-
-	n, err := s.repo.Delete(ctx, id)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return errNotFound()
-	}
-	return nil
+	return s.repo.Delete(ctx, id)
 }
 
-// ensureNoCycle walks up from targetParentID to root to ensure id is not an ancestor.
-// 防止将当前节点挂载到自身或任意子孙节点下，避免权限树出现环路导致前端渲染死循环。
-func (s *Service) ensureNoCycle(ctx context.Context, id, targetParentID uuid.UUID) error {
-	rows, err := s.repo.ListAll(ctx)
-	if err != nil {
-		return err
+// validateHierarchy walks up from targetParentID to root to ensure id is not an ancestor
+// and guards against pre-existing cycles via a visited set.
+func validateHierarchy(id uuid.UUID, targetParentID *uuid.UUID, parentMap map[uuid.UUID]*uuid.UUID) error {
+	if targetParentID == nil {
+		return nil
 	}
-
-	parentMap := make(map[uuid.UUID]*uuid.UUID, len(rows))
-	exists := false
-	for i := range rows {
-		r := &rows[i]
-		parentMap[r.ID] = r.ParentID
-		if r.ID == targetParentID {
-			exists = true
-		}
+	if *targetParentID == id {
+		return errCyclicHierarchy()
 	}
-	if !exists {
+	if _, ok := parentMap[*targetParentID]; !ok {
 		return errParentNotFound()
 	}
 
-	curr := &targetParentID
+	visited := make(map[uuid.UUID]struct{}, len(parentMap))
+	curr := targetParentID
 	for curr != nil {
 		if *curr == id {
 			return errCyclicHierarchy()
 		}
+		if _, seen := visited[*curr]; seen {
+			return errCyclicHierarchy()
+		}
+		visited[*curr] = struct{}{}
 		curr = parentMap[*curr]
+	}
+	return nil
+}
+
+func validatePermissionCode(code string) error {
+	if code == "" {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "required"}})
+	}
+	if len(code) < 2 {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "min", Param: "2"}})
+	}
+	if len(code) > 100 {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "max", Param: "100"}})
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		isValid := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '_' || c == '-' || c == ':' || c == '.'
+		if !isValid {
+			return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "permission_code"}})
+		}
 	}
 	return nil
 }

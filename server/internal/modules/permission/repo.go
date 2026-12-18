@@ -2,22 +2,32 @@ package permission
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tianshu/server/internal/modules/permission/internal/permissiondb"
 	"tianshu/server/internal/platform/database"
 )
 
+const (
+	pgCodeUniqueViolation     = "23505"
+	pgCodeForeignKeyViolation = "23503"
+)
+
 // Repo provides PostgreSQL persistence for permissions.
 type Repo struct {
+	pool    *pgxpool.Pool
 	queries *permissiondb.Queries
 }
 
 // NewRepo constructs a permission repository.
 func NewRepo(pool *pgxpool.Pool) *Repo {
 	return &Repo{
+		pool:    pool,
 		queries: permissiondb.New(pool),
 	}
 }
@@ -26,24 +36,15 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 func (r *Repo) Create(ctx context.Context, arg *permissiondb.CreatePermissionParams) (permissiondb.Permission, error) {
 	p, err := r.queries.CreatePermission(ctx, *arg)
 	if err != nil {
-		return permissiondb.Permission{}, database.MapError(err)
-	}
-	return p, nil
-}
-
-// GetByID fetches a permission by primary key.
-func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (permissiondb.Permission, error) {
-	p, err := r.queries.GetPermissionByID(ctx, id)
-	if err != nil {
-		return permissiondb.Permission{}, database.MapError(err)
-	}
-	return p, nil
-}
-
-// GetByCode fetches a permission by its unique code.
-func (r *Repo) GetByCode(ctx context.Context, code string) (permissiondb.Permission, error) {
-	p, err := r.queries.GetPermissionByCode(ctx, code)
-	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case pgCodeUniqueViolation:
+				return permissiondb.Permission{}, errAlreadyExists()
+			case pgCodeForeignKeyViolation:
+				return permissiondb.Permission{}, errParentNotFound()
+			}
+		}
 		return permissiondb.Permission{}, database.MapError(err)
 	}
 	return p, nil
@@ -58,29 +59,59 @@ func (r *Repo) ListAll(ctx context.Context) ([]permissiondb.Permission, error) {
 	return rows, nil
 }
 
-// Update updates an existing permission record.
+// Update atomically validates parent hierarchy under row locks and updates a permission record.
 func (r *Repo) Update(ctx context.Context, arg *permissiondb.UpdatePermissionParams) (permissiondb.Permission, error) {
-	p, err := r.queries.UpdatePermission(ctx, *arg)
+	var updated permissiondb.Permission
+
+	// 在同一事务内按主键升序锁定权限树拓扑，消除并发换父节点产生环路或删除父节点的 TOCTOU 竞态。
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		rows, err := q.ListPermissionsForUpdate(ctx)
+		if err != nil {
+			return database.MapError(err)
+		}
+
+		parentMap := make(map[uuid.UUID]*uuid.UUID, len(rows))
+		for i := range rows {
+			parentMap[rows[i].ID] = rows[i].ParentID
+		}
+		if _, ok := parentMap[arg.ID]; !ok {
+			return errNotFound()
+		}
+		if hierErr := validateHierarchy(arg.ID, arg.ParentID, parentMap); hierErr != nil {
+			return hierErr
+		}
+
+		p, err := q.UpdatePermission(ctx, *arg)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == pgCodeForeignKeyViolation {
+				return errParentNotFound()
+			}
+			return database.MapError(err)
+		}
+		updated = p
+		return nil
+	})
 	if err != nil {
-		return permissiondb.Permission{}, database.MapError(err)
+		return permissiondb.Permission{}, err
 	}
-	return p, nil
+	return updated, nil
 }
 
-// CountChildren returns the number of direct child permissions.
-func (r *Repo) CountChildren(ctx context.Context, parentID uuid.UUID) (int64, error) {
-	n, err := r.queries.CountChildPermissions(ctx, &parentID)
-	if err != nil {
-		return 0, database.MapError(err)
-	}
-	return n, nil
-}
-
-// Delete removes a permission by ID.
-func (r *Repo) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
+// Delete removes a leaf permission by ID.
+func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
+	// 依赖外键 ON DELETE RESTRICT 原子拦截含子节点删除，避免先查 CountChildren 再删除的 TOCTOU 竞态。
 	n, err := r.queries.DeletePermission(ctx, id)
 	if err != nil {
-		return 0, database.MapError(err)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgCodeForeignKeyViolation {
+			return errHasChildren()
+		}
+		return database.MapError(err)
 	}
-	return n, nil
+	if n == 0 {
+		return errNotFound()
+	}
+	return nil
 }
