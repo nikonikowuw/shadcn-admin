@@ -1,6 +1,16 @@
 {
   "title": "系统设置",
-  "subtitle": "管理你的账号设置与邮件偏好。",
+  "subtitle": "管理个人资料、外观主题与访问密钥。",
+  "profile": {
+    "title": "个人资料",
+    "description": "查看账号邮箱并更新当前工作区显示名称。",
+    "emailLabel": "邮箱",
+    "emailDesc": "登录邮箱暂不支持在此处修改。",
+    "displayNameLabel": "显示名称",
+    "displayNamePlaceholder": "请输入显示名称",
+    "displayNameDesc": "该名称将展示在右上角头像与工作区菜单中。",
+    "saveSuccess": "个人资料已更新。"
+  },
   "apiKeys": {
     "navTitle": "访问密钥",
     "title": "访问密钥 (API Keys)",
@@ -34,7 +44,6 @@
     "loading": "加载中...",
     "empty": "暂无访问密钥。",
     "scopes": {
-      "itemRead": "读取物品 (item:read)",
       "userRead": "读取用户 (user:read)",
       "roleRead": "读取角色 (role:read)",
       "auditlogRead": "读取审计日志 (audit_log:read)"

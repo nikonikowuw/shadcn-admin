@@ -1,6 +1,16 @@
 {
   "title": "Settings",
-  "subtitle": "Manage your account settings and set e-mail preferences.",
+  "subtitle": "Manage your profile, appearance, and personal API keys.",
+  "profile": {
+    "title": "Profile",
+    "description": "Manage your public display name and account identity.",
+    "emailLabel": "Email",
+    "emailDesc": "Your sign-in email address cannot be changed here.",
+    "displayNameLabel": "Display Name",
+    "displayNamePlaceholder": "Enter your display name",
+    "displayNameDesc": "This name is shown in the header and workspace.",
+    "saveSuccess": "Profile updated."
+  },
   "apiKeys": {
     "navTitle": "API Keys",
     "title": "API Keys",
@@ -34,7 +44,6 @@
     "loading": "Loading...",
     "empty": "No API keys yet.",
     "scopes": {
-      "itemRead": "Read Items",
       "userRead": "Read Users",
       "roleRead": "Read Roles",
       "auditlogRead": "Read Audit Logs"

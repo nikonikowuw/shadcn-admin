@@ -31,7 +31,6 @@ import { ContentSection } from '../components/content-section'
 import { type APIKeyItem, apiKeysApi } from './api'
 
 const AVAILABLE_SCOPES = [
-  { code: 'item:read', labelKey: 'settings.apiKeys.scopes.itemRead' },
   { code: 'user:read', labelKey: 'settings.apiKeys.scopes.userRead' },
   { code: 'role:read', labelKey: 'settings.apiKeys.scopes.roleRead' },
   { code: 'audit_log:read', labelKey: 'settings.apiKeys.scopes.auditlogRead' },
@@ -43,7 +42,7 @@ export function SettingsAPIKeys() {
 
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [scopes, setScopes] = useState<string[]>(['item:read'])
+  const [scopes, setScopes] = useState<string[]>(['user:read'])
   const [expiresInDays, setExpiresInDays] = useState<string>('90')
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -60,7 +59,7 @@ export function SettingsAPIKeys() {
       setCopied(false)
       setCreatedRawKey(res.raw_key)
       setName('')
-      setScopes(['item:read'])
+      setScopes(['user:read'])
       setExpiresInDays('90')
       setOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
