@@ -1,0 +1,197 @@
+//go:build integration
+
+package permission
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tianshu/server/internal/platform/database"
+	"tianshu/server/migrations"
+)
+
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set; skipping real PostgreSQL integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect test db: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	if err := database.MigrateUp(ctx, pool, migrations.FS); err != nil {
+		t.Fatalf("migrate test db: %v", err)
+	}
+	return pool
+}
+
+func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	svc := NewService(NewRepo(pool))
+
+	prefix := "int_perm_" + uuid.NewString()[:8]
+	root, err := svc.Create(ctx, &CreateRequest{
+		Code:      prefix + ":root",
+		Name:      "Integration Root",
+		Type:      TypeMenu,
+		SortOrder: 1,
+		Status:    StatusActive,
+	})
+	if err != nil {
+		t.Fatalf("create root: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM permissions WHERE code LIKE $1", prefix+"%")
+	})
+
+	// Case-insensitive duplicate code must map to PERMISSION_ALREADY_EXISTS.
+	upperCode := string(rune(root.Code[0]-32)) + root.Code[1:]
+	if _, dupErr := svc.Create(ctx, &CreateRequest{
+		Code: upperCode,
+		Name: "Dup",
+		Type: TypeMenu,
+	}); !isAppErrCode(dupErr, CodeAlreadyExists) {
+		t.Fatalf("expected %s on case-insensitive duplicate code, got %v", CodeAlreadyExists, dupErr)
+	}
+
+	// Non-existent parent_id must map FK violation to PERMISSION_PARENT_NOT_FOUND.
+	missingParent := uuid.Must(uuid.NewV7())
+	if _, pErr := svc.Create(ctx, &CreateRequest{
+		ParentID: &missingParent,
+		Code:     prefix + ":orphan",
+		Name:     "Orphan",
+		Type:     TypeButton,
+	}); !isAppErrCode(pErr, CodeParentNotFound) {
+		t.Fatalf("expected %s on missing parent_id, got %v", CodeParentNotFound, pErr)
+	}
+
+	child, err := svc.Create(ctx, &CreateRequest{
+		ParentID:  &root.ID,
+		Code:      prefix + ":child",
+		Name:      "Integration Child",
+		Type:      TypeButton,
+		SortOrder: 2,
+	})
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+
+	// Deleting parent with child must map ON DELETE RESTRICT (23503) to PERMISSION_HAS_CHILDREN.
+	if delErr := svc.Delete(ctx, root.ID); !isAppErrCode(delErr, CodeHasChildren) {
+		t.Fatalf("expected %s on deleting parent with child, got %v", CodeHasChildren, delErr)
+	}
+
+	// Setting parent to descendant must map to PERMISSION_CYCLIC_HIERARCHY.
+	if _, cycErr := svc.Update(ctx, root.ID, &UpdateRequest{
+		ParentID:  &child.ID,
+		Name:      "Integration Root",
+		Type:      TypeMenu,
+		SortOrder: 1,
+		Status:    StatusActive,
+	}); !isAppErrCode(cycErr, CodeCyclicHierarchy) {
+		t.Fatalf("expected %s on cycle update, got %v", CodeCyclicHierarchy, cycErr)
+	}
+
+	// Updating missing ID -> PERMISSION_NOT_FOUND; updating to missing parent -> PERMISSION_PARENT_NOT_FOUND.
+	if _, missErr := svc.Update(ctx, uuid.Must(uuid.NewV7()), &UpdateRequest{
+		Name:   "Missing",
+		Type:   TypeMenu,
+		Status: StatusActive,
+	}); !isAppErrCode(missErr, CodeNotFound) {
+		t.Fatalf("expected %s on missing update target, got %v", CodeNotFound, missErr)
+	}
+	if _, missParentErr := svc.Update(ctx, child.ID, &UpdateRequest{
+		ParentID: &missingParent,
+		Name:     "Child",
+		Type:     TypeButton,
+		Status:   StatusActive,
+	}); !isAppErrCode(missParentErr, CodeParentNotFound) {
+		t.Fatalf("expected %s on missing update parent, got %v", CodeParentNotFound, missParentErr)
+	}
+
+	// Clean leaf then parent delete.
+	if err := svc.Delete(ctx, child.ID); err != nil {
+		t.Fatalf("delete child: %v", err)
+	}
+	if err := svc.Delete(ctx, root.ID); err != nil {
+		t.Fatalf("delete root: %v", err)
+	}
+	if err := svc.Delete(ctx, root.ID); !isAppErrCode(err, CodeNotFound) {
+		t.Fatalf("expected %s on second delete, got %v", CodeNotFound, err)
+	}
+}
+
+func TestPermissionConcurrentCyclePrevention(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	svc := NewService(NewRepo(pool))
+
+	prefix := "int_cyc_" + uuid.NewString()[:8]
+	nodeA, err := svc.Create(ctx, &CreateRequest{Code: prefix + ":a", Name: "Node A", Type: TypeMenu})
+	if err != nil {
+		t.Fatalf("create A: %v", err)
+	}
+	nodeB, err := svc.Create(ctx, &CreateRequest{Code: prefix + ":b", Name: "Node B", Type: TypeMenu})
+	if err != nil {
+		t.Fatalf("create B: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "UPDATE permissions SET parent_id = NULL WHERE code LIKE $1", prefix+"%")
+		_, _ = pool.Exec(context.Background(), "DELETE FROM permissions WHERE code LIKE $1", prefix+"%")
+	})
+
+	// Race A.parent = B against B.parent = A; row locking must reject the second move with PERMISSION_CYCLIC_HIERARCHY.
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		_, errs[0] = svc.Update(ctx, nodeA.ID, &UpdateRequest{
+			ParentID: &nodeB.ID,
+			Name:     "Node A",
+			Type:     TypeMenu,
+			Status:   StatusActive,
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		_, errs[1] = svc.Update(ctx, nodeB.ID, &UpdateRequest{
+			ParentID: &nodeA.ID,
+			Name:     "Node B",
+			Type:     TypeMenu,
+			Status:   StatusActive,
+		})
+	}()
+
+	close(start)
+	wg.Wait()
+
+	successes := 0
+	cycleErrors := 0
+	for _, e := range errs {
+		if e == nil {
+			successes++
+		} else if isAppErrCode(e, CodeCyclicHierarchy) {
+			cycleErrors++
+		} else {
+			t.Fatalf("unexpected error in concurrent cycle race: %v", e)
+		}
+	}
+	if successes != 1 || cycleErrors != 1 {
+		t.Fatalf("expected 1 success and 1 %s, got successes=%d cycleErrors=%d errs=%v", CodeCyclicHierarchy, successes, cycleErrors, errs)
+	}
+}
