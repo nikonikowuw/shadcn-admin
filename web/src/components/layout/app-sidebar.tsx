@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import type { MenuNode } from '@/lib/api-client'
 import { MENU_ICON_MAP } from '@/lib/menu-icons'
 import { useLayout } from '@/context/layout-provider'
+import { usePublicConfigs } from '@/hooks/use-public-configs'
 import {
   Sidebar,
   SidebarContent,
@@ -51,6 +52,7 @@ export function AppSidebar() {
   const { t } = useTranslation()
   const { collapsible, variant } = useLayout()
   const user = useAuthStore((state) => state.auth.user)
+  const { siteName } = usePublicConfigs()
 
   const currentUser = {
     name: user?.display_name || user?.email || sidebarData.user.name,
@@ -59,9 +61,7 @@ export function AppSidebar() {
   }
 
   const localizedTeams = sidebarData.teams.map((team, idx) =>
-    idx === 0
-      ? { ...team, name: t('app.name'), plan: t('app.workspace') }
-      : team
+    idx === 0 ? { ...team, name: siteName, plan: t('app.workspace') } : team
   )
 
   return (

@@ -19,14 +19,21 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import type { ConfigValueType, SysConfigItem } from '../../sysconfig-api'
+import {
+  type ConfigValueType,
+  STRICT_NUMBER_PATTERN,
+  type SysConfigItem,
+  isSensitiveConfigKey,
+} from '../../sysconfig-api'
 
 const KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,99}$/
+const MAX_VALUE_LENGTH = 4096
 
 interface ConfigDialogProps {
   open: boolean
   mode: 'create' | 'edit'
   initial?: SysConfigItem | null
+  existingGroups?: string[]
   isPending: boolean
   onClose: () => void
   onCreate: (body: {
@@ -53,6 +60,7 @@ export function ConfigDialog({
   open,
   mode,
   initial,
+  existingGroups = [],
   isPending,
   onClose,
   onCreate,
@@ -71,6 +79,15 @@ export function ConfigDialog({
   const [description, setDescription] = useState(initial?.description ?? '')
   const [isPublic, setIsPublic] = useState(initial?.is_public ?? false)
   const [error, setError] = useState<string | null>(null)
+
+  const isSensitive = isSensitiveConfigKey(isEdit ? (initial?.key ?? '') : key)
+
+  const handleKeyChange = (nextKey: string) => {
+    setKey(nextKey)
+    if (isSensitiveConfigKey(nextKey) && isPublic) {
+      setIsPublic(false)
+    }
+  }
 
   const handleTypeChange = (next: ConfigValueType) => {
     setValueType(next)
@@ -102,12 +119,16 @@ export function ConfigDialog({
     if (valueType === 'boolean') {
       normalizedValue = value === 'true' ? 'true' : 'false'
     } else if (valueType === 'number') {
-      const parsed = Number(value.trim())
-      if (!value.trim() || !Number.isFinite(parsed)) {
+      const trimmedVal = value.trim()
+      if (
+        !trimmedVal ||
+        !STRICT_NUMBER_PATTERN.test(trimmedVal) ||
+        !Number.isFinite(Number(trimmedVal))
+      ) {
         setError(t('system.configs.validation.numberInvalid'))
         return
       }
-      normalizedValue = value.trim()
+      normalizedValue = trimmedVal
     } else if (valueType === 'json') {
       try {
         JSON.parse(value.trim())
@@ -121,9 +142,9 @@ export function ConfigDialog({
     const common = {
       value: normalizedValue,
       value_type: valueType,
-      group_name: groupName.trim() || 'general',
+      group_name: groupName.trim().toLowerCase() || 'general',
       description: description.trim(),
-      is_public: isPublic,
+      is_public: isSensitive ? false : isPublic,
     }
 
     if (isEdit && initial) {
@@ -151,9 +172,10 @@ export function ConfigDialog({
               <Input
                 id='cfg-key'
                 value={key}
-                onChange={(e) => setKey(e.target.value)}
+                onChange={(e) => handleKeyChange(e.target.value)}
                 placeholder={t('system.configs.keyPlaceholder')}
                 disabled={isEdit}
+                maxLength={100}
                 className='font-mono'
               />
             </div>
@@ -189,10 +211,19 @@ export function ConfigDialog({
                 <Label htmlFor='cfg-group'>{t('system.configs.group')}</Label>
                 <Input
                   id='cfg-group'
+                  list='cfg-group-options'
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
                   placeholder={t('system.configs.groupPlaceholder')}
+                  maxLength={64}
                 />
+                {existingGroups.length > 0 && (
+                  <datalist id='cfg-group-options'>
+                    {existingGroups.map((g) => (
+                      <option key={g} value={g} />
+                    ))}
+                  </datalist>
+                )}
               </div>
             </div>
 
@@ -226,6 +257,7 @@ export function ConfigDialog({
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
                     rows={4}
+                    maxLength={MAX_VALUE_LENGTH}
                     className='font-mono text-xs'
                   />
                   <p className='text-xs text-muted-foreground'>
@@ -237,6 +269,9 @@ export function ConfigDialog({
                   id='cfg-value'
                   type={valueType === 'number' ? 'number' : 'text'}
                   step={valueType === 'number' ? 'any' : undefined}
+                  maxLength={
+                    valueType === 'string' ? MAX_VALUE_LENGTH : undefined
+                  }
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                 />
@@ -251,13 +286,25 @@ export function ConfigDialog({
                 id='cfg-desc'
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                maxLength={255}
               />
             </div>
 
-            <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
-              <span>{t('system.configs.isPublicLabel')}</span>
-              <Switch checked={isPublic} onCheckedChange={setIsPublic} />
-            </label>
+            <div className='space-y-1.5'>
+              <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
+                <span>{t('system.configs.isPublicLabel')}</span>
+                <Switch
+                  checked={isSensitive ? false : isPublic}
+                  disabled={isSensitive}
+                  onCheckedChange={setIsPublic}
+                />
+              </label>
+              {isSensitive && (
+                <p className='text-xs text-amber-600 dark:text-amber-400'>
+                  {t('system.configs.sensitivePublicBlocked')}
+                </p>
+              )}
+            </div>
 
             {error && <p className='text-xs text-destructive'>{error}</p>}
           </div>

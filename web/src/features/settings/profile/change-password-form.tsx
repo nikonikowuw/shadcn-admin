@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/form'
 import { PasswordInput } from '@/components/password-input'
 
-function createChangePasswordSchema(t: TFunction) {
+function createChangePasswordSchema(t: TFunction, passwordMinLength: number) {
   return z
     .object({
       current_password: z
@@ -30,7 +30,12 @@ function createChangePasswordSchema(t: TFunction) {
       new_password: z
         .string()
         .min(1, t('settings.security.validation.newPasswordRequired'))
-        .min(8, t('settings.security.validation.newPasswordMin', { min: 8 }))
+        .min(
+          passwordMinLength,
+          t('settings.security.validation.newPasswordMin', {
+            min: passwordMinLength,
+          })
+        )
         .max(
           128,
           t('settings.security.validation.newPasswordMax', { max: 128 })
@@ -53,12 +58,21 @@ type ChangePasswordValues = z.infer<
   ReturnType<typeof createChangePasswordSchema>
 >
 
-export function ChangePasswordForm() {
+interface ChangePasswordFormProps {
+  passwordMinLength?: number
+}
+
+export function ChangePasswordForm({
+  passwordMinLength = 8,
+}: ChangePasswordFormProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const resetAuth = useAuthStore((state) => state.auth.reset)
 
-  const formSchema = useMemo(() => createChangePasswordSchema(t), [t])
+  const formSchema = useMemo(
+    () => createChangePasswordSchema(t, passwordMinLength),
+    [t, passwordMinLength]
+  )
 
   const form = useForm<ChangePasswordValues>({
     resolver: zodResolver(formSchema),

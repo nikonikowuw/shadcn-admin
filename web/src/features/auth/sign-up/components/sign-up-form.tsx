@@ -22,7 +22,7 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/password-input'
 import { handleAuthFormError } from '../../api'
 
-function createSignUpSchema(t: TFunction) {
+function createSignUpSchema(t: TFunction, passwordMinLength: number) {
   return z
     .object({
       email: z.email({
@@ -39,7 +39,10 @@ function createSignUpSchema(t: TFunction) {
       password: z
         .string()
         .min(1, t('auth.validation.passwordRequired'))
-        .min(8, t('auth.validation.passwordMin', { min: 8 }))
+        .min(
+          passwordMinLength,
+          t('auth.validation.passwordMin', { min: passwordMinLength })
+        )
         .max(128, t('auth.validation.passwordMax', { max: 128 })),
       confirmPassword: z
         .string()
@@ -53,16 +56,24 @@ function createSignUpSchema(t: TFunction) {
 
 type SignUpFormValues = z.infer<ReturnType<typeof createSignUpSchema>>
 
+interface SignUpFormProps extends React.HTMLAttributes<HTMLFormElement> {
+  passwordMinLength?: number
+}
+
 export function SignUpForm({
   className,
+  passwordMinLength = 8,
   ...props
-}: React.HTMLAttributes<HTMLFormElement>) {
+}: SignUpFormProps) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const navigate = useNavigate()
   const { auth } = useAuthStore()
 
-  const formSchema = useMemo(() => createSignUpSchema(t), [t])
+  const formSchema = useMemo(
+    () => createSignUpSchema(t, passwordMinLength),
+    [t, passwordMinLength]
+  )
 
   const form = useForm<SignUpFormValues>({
     resolver: zodResolver(formSchema),

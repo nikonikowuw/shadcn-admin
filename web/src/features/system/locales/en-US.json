@@ -234,6 +234,7 @@
     "keyPlaceholder": "e.g. feature.export_enabled",
     "groupPlaceholder": "general",
     "isPublicLabel": "Expose via public endpoint (/configs/public)",
+    "sensitivePublicBlocked": "Sensitive keys cannot be exposed publicly and their values are redacted in audit logs.",
     "systemTypeLocked": "System parameters cannot be deleted or change type.",
     "boolTrue": "Enabled (true)",
     "boolFalse": "Disabled (false)",
@@ -251,7 +252,7 @@
     "validation": {
       "keyRequired": "Please enter a parameter key.",
       "keyInvalid": "Use letters, numbers, '.', '_', or '-' only (2-100 chars).",
-      "numberInvalid": "Please enter a valid finite number.",
+      "numberInvalid": "Please enter a valid finite decimal number.",
       "jsonInvalid": "Please enter valid JSON."
     }
   },

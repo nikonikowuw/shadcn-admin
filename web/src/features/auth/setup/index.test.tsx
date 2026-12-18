@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { setAppLocale } from '@/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -47,11 +48,28 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
+vi.mock('@/features/system/sysconfig-api', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/system/sysconfig-api')>()
+  return {
+    ...actual,
+    sysconfigApi: {
+      ...actual.sysconfigApi,
+      listPublicConfigs: vi.fn().mockResolvedValue([]),
+    },
+  }
+})
+
 function renderSetup() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   return render(
-    <ThemeProvider>
-      <Setup />
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <Setup />
+      </ThemeProvider>
+    </QueryClientProvider>
   )
 }
 

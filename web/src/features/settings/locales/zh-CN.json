@@ -82,6 +82,7 @@
     "unknownIp": "未知 IP",
     "lastActiveAt": "最近活跃",
     "expiresAt": "过期时间",
+    "ttlLabel": "有效期 {{ttl}}",
     "activeCount": "共 {{count}} 个活跃会话",
     "noOtherSessionsTitle": "暂无其他活跃设备",
     "noOtherSessionsDesc": "您的账号目前仅在当前设备保持登录状态。",

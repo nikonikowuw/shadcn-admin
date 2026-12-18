@@ -82,6 +82,7 @@
     "unknownIp": "Unknown IP",
     "lastActiveAt": "Last active",
     "expiresAt": "Expires",
+    "ttlLabel": "TTL {{ttl}}",
     "activeCount": "{{count}} active session(s)",
     "noOtherSessionsTitle": "No other active sessions",
     "noOtherSessionsDesc": "Your account is currently signed in only on this device.",

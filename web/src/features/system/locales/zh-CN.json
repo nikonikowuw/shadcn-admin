@@ -234,6 +234,7 @@
     "keyPlaceholder": "例如 feature.export_enabled",
     "groupPlaceholder": "general",
     "isPublicLabel": "允许未登录接口读取（/configs/public）",
+    "sensitivePublicBlocked": "敏感参数键禁止设置为公开可见，且其值在审计日志中自动脱敏。",
     "systemTypeLocked": "系统内置参数不可更改数据类型或删除。",
     "boolTrue": "开启 (true)",
     "boolFalse": "关闭 (false)",
@@ -251,7 +252,7 @@
     "validation": {
       "keyRequired": "请输入参数键。",
       "keyInvalid": "仅支持字母、数字及 . _ -，长度 2–100。",
-      "numberInvalid": "请输入合法的有限数字。",
+      "numberInvalid": "请输入合法的有限十进制数字。",
       "jsonInvalid": "请输入合法的 JSON。"
     }
   },

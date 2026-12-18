@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { usePublicConfigs } from '@/hooks/use-public-configs'
 import { Separator } from '@/components/ui/separator'
 import { ContentSection } from '../components/content-section'
 import { ChangePasswordForm } from './change-password-form'
@@ -6,6 +7,7 @@ import { ProfileForm } from './profile-form'
 
 export function SettingsProfile() {
   const { t } = useTranslation()
+  const { passwordMinLength } = usePublicConfigs()
 
   return (
     <ContentSection
@@ -24,7 +26,7 @@ export function SettingsProfile() {
               {t('settings.security.description')}
             </p>
           </div>
-          <ChangePasswordForm />
+          <ChangePasswordForm passwordMinLength={passwordMinLength} />
         </div>
       </div>
     </ContentSection>

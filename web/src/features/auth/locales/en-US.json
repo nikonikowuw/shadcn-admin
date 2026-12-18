@@ -5,6 +5,8 @@
   "signUpLink": "Sign Up",
   "signUpTitle": "Create an account",
   "signUpDesc": "Enter your details below to create an account.",
+  "registrationDisabledTitle": "Registration Closed",
+  "registrationDisabledDesc": "Self-service registration is currently disabled. Please sign in or contact an administrator.",
   "hasAccount": "Already have an account?",
   "signInLink": "Sign In",
   "setupTitle": "System Initialization",

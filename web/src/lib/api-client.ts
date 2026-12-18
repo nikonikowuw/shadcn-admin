@@ -32,6 +32,7 @@ export interface ApiUser {
   roles?: string[]
   permissions?: string[]
   menus?: MenuNode[]
+  session_ttl_display?: string
   created_at?: string
   updated_at?: string
 }

@@ -167,6 +167,9 @@ export function SettingsSessions() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const resetAuth = useAuthStore((state) => state.auth.reset)
+  const sessionTTLDisplay = useAuthStore(
+    (state) => state.auth.user?.session_ttl_display
+  )
 
   const [revokeTarget, setRevokeTarget] = useState<ActiveSessionItem | null>(
     null
@@ -250,11 +253,21 @@ export function SettingsSessions() {
                   <h4 className='text-xs font-semibold tracking-wider text-muted-foreground uppercase'>
                     {t('settings.sessions.currentSectionTitle')}
                   </h4>
-                  <span className='text-xs text-muted-foreground'>
-                    {t('settings.sessions.activeCount', {
-                      count: sessions.length,
-                    })}
-                  </span>
+                  <div className='flex items-center gap-2 text-xs text-muted-foreground'>
+                    {sessionTTLDisplay && (
+                      <span>
+                        {t('settings.sessions.ttlLabel', {
+                          ttl: sessionTTLDisplay,
+                        })}
+                      </span>
+                    )}
+                    {sessionTTLDisplay && <span aria-hidden='true'>·</span>}
+                    <span>
+                      {t('settings.sessions.activeCount', {
+                        count: sessions.length,
+                      })}
+                    </span>
+                  </div>
                 </div>
                 <SessionCard
                   session={currentSession}

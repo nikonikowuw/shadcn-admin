@@ -5,6 +5,8 @@
   "signUpLink": "立即注册",
   "signUpTitle": "创建账号",
   "signUpDesc": "输入以下信息以创建新账号。",
+  "registrationDisabledTitle": "暂未开放注册",
+  "registrationDisabledDesc": "管理员已关闭自助注册功能，请返回登录或联系管理员创建账号。",
   "hasAccount": "已有账号？",
   "signInLink": "直接登录",
   "setupTitle": "系统初始化",

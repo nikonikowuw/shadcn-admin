@@ -56,6 +56,96 @@ export interface DictItem {
   updated_at: string
 }
 
+export const STRICT_NUMBER_PATTERN =
+  /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
+
+const SENSITIVE_SINGLE_SEGMENTS = new Set([
+  'secret',
+  'secrets',
+  'token',
+  'tokens',
+  'apikey',
+  'secretkey',
+  'accesskey',
+  'signingkey',
+  'masterkey',
+  'encryptionkey',
+  'authkey',
+  'webhooksecret',
+  'sshkey',
+  'bearer',
+  'passphrase',
+  'dsn',
+  'credential',
+  'credentials',
+  'jwt',
+  'privatekey',
+  'clientsecret',
+])
+
+const SENSITIVE_PAIR_SEGMENTS = new Set([
+  'api:key',
+  'private:key',
+  'access:key',
+  'secret:key',
+  'client:secret',
+  'signing:key',
+  'master:key',
+  'encryption:key',
+  'auth:key',
+  'webhook:secret',
+  'ssh:key',
+])
+
+const PASSWORD_SEGMENTS = new Set(['password', 'passwd', 'pwd'])
+const PASSWORD_POLICY_QUALIFIERS = new Set([
+  'min',
+  'max',
+  'length',
+  'policy',
+  'ttl',
+  'expire',
+  'expiry',
+  'age',
+  'history',
+  'complexity',
+  'rules',
+])
+const PASSWORD_VALUE_QUALIFIERS = new Set([
+  'default',
+  'value',
+  'raw',
+  'hash',
+  'plain',
+])
+
+// Mirrors server/internal/modules/sysconfig.IsSensitiveKey so UI warnings match backend enforcement.
+export function isSensitiveConfigKey(key: string): boolean {
+  const trimmed = key.trim()
+  if (!trimmed) return false
+  const parts = trimmed
+    .replace(/([a-z0-9])([A-Z])/g, '$1.$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1.$2')
+    .toLowerCase()
+    .split(/[._\-:]+/)
+    .filter(Boolean)
+  if (parts.length === 0) return false
+  let hasPassword = false
+  let hasPolicyQualifier = false
+  let hasValueQualifier = false
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (SENSITIVE_SINGLE_SEGMENTS.has(part)) return true
+    if (i + 1 < parts.length) {
+      if (SENSITIVE_PAIR_SEGMENTS.has(`${part}:${parts[i + 1]}`)) return true
+    }
+    if (PASSWORD_SEGMENTS.has(part)) hasPassword = true
+    if (PASSWORD_POLICY_QUALIFIERS.has(part)) hasPolicyQualifier = true
+    if (PASSWORD_VALUE_QUALIFIERS.has(part)) hasValueQualifier = true
+  }
+  return hasPassword && (!hasPolicyQualifier || hasValueQualifier)
+}
+
 export const sysconfigApi = {
   // System Parameters
   listConfigs: (params?: { group?: string; search?: string }) => {
@@ -65,6 +155,7 @@ export const sysconfigApi = {
     const qs = sp.toString()
     return apiRequest<SysConfigItem[]>(`/configs${qs ? `?${qs}` : ''}`)
   },
+  listConfigGroups: () => apiRequest<string[]>('/configs/groups'),
   listPublicConfigs: () =>
     apiRequest<PublicSysConfigItem[]>('/configs/public', {
       skipAuthRefresh: true,

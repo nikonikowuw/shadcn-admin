@@ -1,5 +1,6 @@
 import { Link, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { usePublicConfigs } from '@/hooks/use-public-configs'
 import {
   Card,
   CardContent,
@@ -14,6 +15,7 @@ import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
   const { t } = useTranslation()
+  const { registrationEnabled } = usePublicConfigs()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
   const safeRedirect = sanitizeRedirectPath(redirect)
 
@@ -31,13 +33,19 @@ export function SignIn() {
             {t('auth.signInTitle')}
           </CardTitle>
           <CardDescription>
-            {t('auth.signInDesc')} {t('auth.noAccount')}{' '}
-            <Link
-              to='/sign-up'
-              className='text-nowrap underline underline-offset-4 hover:text-primary'
-            >
-              {t('auth.signUpLink')}
-            </Link>
+            {t('auth.signInDesc')}
+            {registrationEnabled && (
+              <>
+                {' '}
+                {t('auth.noAccount')}{' '}
+                <Link
+                  to='/sign-up'
+                  className='text-nowrap underline underline-offset-4 hover:text-primary'
+                >
+                  {t('auth.signUpLink')}
+                </Link>
+              </>
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent>

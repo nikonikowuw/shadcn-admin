@@ -1,5 +1,5 @@
-import { useTranslation } from 'react-i18next'
 import { Logo } from '@/assets/logo'
+import { usePublicConfigs } from '@/hooks/use-public-configs'
 import { LanguageSwitch } from '@/components/language-switch'
 import { ThemeSwitch } from '@/components/theme-switch'
 
@@ -8,7 +8,7 @@ type AuthLayoutProps = {
 }
 
 export function AuthLayout({ children }: AuthLayoutProps) {
-  const { t } = useTranslation()
+  const { siteName } = usePublicConfigs()
 
   return (
     <div className='relative grid min-h-svh w-full items-center justify-center overflow-hidden bg-muted/30 px-4 py-8'>
@@ -31,9 +31,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           <span className='flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-amber-300 shadow-md shadow-slate-900/15'>
             <Logo className='size-5' />
           </span>
-          <h1 className='text-xl font-semibold tracking-tight'>
-            {t('app.name')}
-          </h1>
+          <h1 className='text-xl font-semibold tracking-tight'>{siteName}</h1>
         </div>
         {children}
       </div>

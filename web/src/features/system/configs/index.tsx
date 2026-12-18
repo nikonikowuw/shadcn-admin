@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { PUBLIC_CONFIGS_QUERY_KEY } from '@/hooks/use-public-configs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,42 +39,58 @@ export function SystemConfigsPage() {
 
   const [group, setGroup] = useState<string>(ALL_GROUPS)
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<SysConfigItem | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SysConfigItem | null>(null)
 
-  const configsQuery = useQuery({
-    queryKey: ['system-configs'],
-    queryFn: () => sysconfigApi.listConfigs(),
+  useEffect(() => {
+    const trimmed = search.trim()
+    if (trimmed === debouncedSearch) return
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [search, debouncedSearch])
+
+  const groupsQuery = useQuery({
+    queryKey: ['system-configs', 'groups'],
+    queryFn: () => sysconfigApi.listConfigGroups(),
     enabled: canRead,
   })
 
-  const groups = useMemo(() => {
-    const set = new Set<string>()
-    for (const item of configsQuery.data ?? []) {
-      if (item.group_name) set.add(item.group_name)
-    }
-    return [...set].sort()
-  }, [configsQuery.data])
+  const groups = groupsQuery.data ?? []
+  const effectiveGroup =
+    group !== ALL_GROUPS && groupsQuery.isSuccess && !groups.includes(group)
+      ? ALL_GROUPS
+      : group
+  const activeGroup = effectiveGroup === ALL_GROUPS ? undefined : effectiveGroup
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return (configsQuery.data ?? []).filter((item) => {
-      if (group !== ALL_GROUPS && item.group_name !== group) return false
-      if (!q) return true
-      return (
-        item.key.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q)
-      )
-    })
-  }, [configsQuery.data, group, search])
+  const configsQuery = useQuery({
+    queryKey: ['system-configs', 'list', activeGroup ?? '', debouncedSearch],
+    queryFn: () =>
+      sysconfigApi.listConfigs({
+        group: activeGroup,
+        search: debouncedSearch || undefined,
+      }),
+    enabled: canRead,
+  })
+
+  const items = configsQuery.data ?? []
+  const showActions = canUpdate || canDelete
+  const colCount = 6 + (showActions ? 1 : 0)
+
+  const invalidateConfigs = () => {
+    void queryClient.invalidateQueries({ queryKey: ['system-configs'] })
+    void queryClient.invalidateQueries({ queryKey: PUBLIC_CONFIGS_QUERY_KEY })
+  }
 
   const createMutation = useMutation({
     mutationFn: sysconfigApi.createConfig,
     onSuccess: () => {
       toast.success(t('system.configs.created'))
       setCreateOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['system-configs'] })
+      invalidateConfigs()
     },
   })
 
@@ -88,7 +105,7 @@ export function SystemConfigsPage() {
     onSuccess: () => {
       toast.success(t('system.configs.updated'))
       setEditTarget(null)
-      void queryClient.invalidateQueries({ queryKey: ['system-configs'] })
+      invalidateConfigs()
     },
   })
 
@@ -97,7 +114,7 @@ export function SystemConfigsPage() {
     onSuccess: () => {
       toast.success(t('system.configs.deleted'))
       setDeleteTarget(null)
-      void queryClient.invalidateQueries({ queryKey: ['system-configs'] })
+      invalidateConfigs()
     },
   })
 
@@ -135,7 +152,7 @@ export function SystemConfigsPage() {
         </div>
 
         <div className='flex flex-wrap items-center justify-between gap-3'>
-          <Tabs value={group} onValueChange={setGroup}>
+          <Tabs value={effectiveGroup} onValueChange={setGroup}>
             <TabsList>
               <TabsTrigger value={ALL_GROUPS}>
                 {t('system.configs.allGroups')}
@@ -175,21 +192,21 @@ export function SystemConfigsPage() {
             <TableBody>
               {configsQuery.isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className='h-24 text-center'>
+                  <TableCell colSpan={colCount} className='h-24 text-center'>
                     {t('system.common.loading')}
                   </TableCell>
                 </TableRow>
-              ) : filtered.length === 0 ? (
+              ) : items.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={colCount}
                     className='h-24 text-center text-muted-foreground'
                   >
                     {t('system.configs.empty')}
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((item) => (
+                items.map((item) => (
                   <TableRow key={item.id}>
                     <TableCell>
                       <div className='flex items-center gap-1.5'>
@@ -269,26 +286,31 @@ export function SystemConfigsPage() {
           </Table>
         </div>
 
-        <ConfigDialog
-          key='create-config'
-          open={createOpen}
-          mode='create'
-          isPending={createMutation.isPending}
-          onClose={() => setCreateOpen(false)}
-          onCreate={(body) => createMutation.mutate(body)}
-          onUpdate={() => undefined}
-        />
+        {createOpen && (
+          <ConfigDialog
+            open
+            mode='create'
+            existingGroups={groups}
+            isPending={createMutation.isPending}
+            onClose={() => setCreateOpen(false)}
+            onCreate={(body) => createMutation.mutate(body)}
+            onUpdate={() => undefined}
+          />
+        )}
 
-        <ConfigDialog
-          key={editTarget?.id ?? 'edit-none'}
-          open={!!editTarget}
-          mode='edit'
-          initial={editTarget}
-          isPending={updateMutation.isPending}
-          onClose={() => setEditTarget(null)}
-          onCreate={() => undefined}
-          onUpdate={(id, body) => updateMutation.mutate({ id, body })}
-        />
+        {editTarget && (
+          <ConfigDialog
+            key={editTarget.id}
+            open
+            mode='edit'
+            initial={editTarget}
+            existingGroups={groups}
+            isPending={updateMutation.isPending}
+            onClose={() => setEditTarget(null)}
+            onCreate={() => undefined}
+            onUpdate={(id, body) => updateMutation.mutate({ id, body })}
+          />
+        )}
 
         <ConfirmDialog
           open={!!deleteTarget}
