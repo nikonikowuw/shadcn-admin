@@ -1,17 +1,73 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { z } from 'zod'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { PasswordInput } from '@/components/password-input'
 import type { RoleItem, UserItem } from '../../api'
+
+function createUserSchema(t: TFunction) {
+  return z.object({
+    email: z
+      .string()
+      .trim()
+      .min(1, t('system.users.validation.emailRequired'))
+      .max(255, t('system.users.validation.emailMax', { max: 255 }))
+      .pipe(z.email(t('system.users.validation.emailInvalid'))),
+    display_name: z
+      .string()
+      .trim()
+      .min(1, t('system.users.validation.displayNameRequired'))
+      .max(100, t('system.users.validation.displayNameMax', { max: 100 })),
+    password: z
+      .string()
+      .min(1, t('system.users.validation.passwordRequired'))
+      .min(8, t('system.users.validation.passwordMin', { min: 8 }))
+      .max(72, t('system.users.validation.passwordMax', { max: 72 })),
+  })
+}
+
+type CreateUserFormValues = z.infer<ReturnType<typeof createUserSchema>>
+
+function editUserSchema(t: TFunction) {
+  return z.object({
+    display_name: z
+      .string()
+      .trim()
+      .min(1, t('system.users.validation.displayNameRequired'))
+      .max(100, t('system.users.validation.displayNameMax', { max: 100 })),
+    status: z.enum(['active', 'disabled']),
+  })
+}
+
+type EditUserFormValues = z.infer<ReturnType<typeof editUserSchema>>
 
 export function CreateUserDialog({
   open,
@@ -29,49 +85,101 @@ export function CreateUserDialog({
   }) => void
 }) {
   const { t } = useTranslation()
-  const [email, setEmail] = useState('')
-  const [name, setName] = useState('')
-  const [password, setPassword] = useState('')
+  const formSchema = useMemo(() => createUserSchema(t), [t])
+
+  const form = useForm<CreateUserFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      email: '',
+      display_name: '',
+      password: '',
+    },
+  })
+
+  // 关闭或创建完成后立即清空表单状态，避免残留明文密码或上次输入
+  useEffect(() => {
+    if (!open) {
+      form.reset({
+        email: '',
+        display_name: '',
+        password: '',
+      })
+    }
+  }, [open, form])
+
+  const handleSubmit = (values: CreateUserFormValues) => {
+    onSubmit({
+      email: values.email.trim(),
+      display_name: values.display_name.trim(),
+      password: values.password,
+    })
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t('system.users.createTitle')}</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-4 py-2'>
-          <div className='grid gap-2'>
-            <Label>{t('system.users.email')}</Label>
-            <Input
-              type='email'
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.users.displayName')}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.users.password')}</Label>
-            <Input
-              type='password'
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant='outline' onClick={() => onOpenChange(false)}>
-            {t('system.common.cancel')}
-          </Button>
-          <Button
-            disabled={isPending}
-            onClick={() => onSubmit({ email, password, display_name: name })}
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className='grid gap-4 py-2'
+            noValidate
           >
-            {t('system.common.create')}
-          </Button>
-        </DialogFooter>
+            <FormField
+              control={form.control}
+              name='email'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.email')}</FormLabel>
+                  <FormControl>
+                    <Input type='email' autoComplete='off' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='display_name'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.displayName')}</FormLabel>
+                  <FormControl>
+                    <Input autoComplete='off' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='password'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.password')}</FormLabel>
+                  <FormControl>
+                    <PasswordInput autoComplete='new-password' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button
+                type='button'
+                variant='outline'
+                onClick={() => onOpenChange(false)}
+              >
+                {t('system.common.cancel')}
+              </Button>
+              <Button type='submit' disabled={isPending}>
+                {t('system.common.create')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   )
@@ -89,49 +197,84 @@ export function EditUserDialog({
   onSubmit: (id: string, body: { display_name: string; status: string }) => void
 }) {
   const { t } = useTranslation()
-  const [name, setName] = useState(user?.display_name ?? '')
-  const [status, setStatus] = useState<'active' | 'disabled'>(
-    user?.status ?? 'active'
-  )
+  const formSchema = useMemo(() => editUserSchema(t), [t])
+
+  const form = useForm<EditUserFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      display_name: user?.display_name ?? '',
+      status: user?.status ?? 'active',
+    },
+  })
+
+  const handleSubmit = (values: EditUserFormValues) => {
+    if (!user) return
+    onSubmit(user.id, {
+      display_name: values.display_name.trim(),
+      status: values.status,
+    })
+  }
 
   return (
     <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t('system.users.editTitle')}</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-4 py-2'>
-          <div className='grid gap-2'>
-            <Label>{t('system.users.displayName')}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.common.status')}</Label>
-            <select
-              className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as 'active' | 'disabled')
-              }
-            >
-              <option value='active'>{t('system.common.active')}</option>
-              <option value='disabled'>{t('system.common.disabled')}</option>
-            </select>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant='outline' onClick={onClose}>
-            {t('system.common.cancel')}
-          </Button>
-          <Button
-            disabled={isPending}
-            onClick={() =>
-              user && onSubmit(user.id, { display_name: name, status })
-            }
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className='grid gap-4 py-2'
+            noValidate
           >
-            {t('system.common.save')}
-          </Button>
-        </DialogFooter>
+            <FormField
+              control={form.control}
+              name='display_name'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.displayName')}</FormLabel>
+                  <FormControl>
+                    <Input {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='status'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.common.status')}</FormLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger className='w-full'>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value='active'>
+                        {t('system.common.active')}
+                      </SelectItem>
+                      <SelectItem value='disabled'>
+                        {t('system.common.disabled')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={onClose}>
+                {t('system.common.cancel')}
+              </Button>
+              <Button type='submit' disabled={isPending}>
+                {t('system.common.save')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   )
@@ -140,69 +283,202 @@ export function EditUserDialog({
 export function AssignUserRolesDialog({
   user,
   roles,
-  selectedRoleIds,
-  onChangeSelected,
+  initialRoleIds,
+  isLoading,
+  isError,
   onClose,
   isPending,
   onSave,
 }: {
   user: UserItem | null
   roles: RoleItem[]
-  selectedRoleIds: string[]
-  onChangeSelected: (ids: string[]) => void
+  initialRoleIds?: string[]
+  isLoading: boolean
+  isError: boolean
   onClose: () => void
   isPending: boolean
   onSave: (userId: string, roleIds: string[]) => void
 }) {
   const { t } = useTranslation()
+  // 使用局部草稿态隔离用户切换前的未加载状态，避免将上一个用户的角色或空数组误写入当前用户
+  const [draftRoleIds, setDraftRoleIds] = useState<string[] | null>(null)
+  const selectedRoleIds = draftRoleIds ?? initialRoleIds ?? []
+  const canSave =
+    !isPending && !isLoading && !isError && initialRoleIds !== undefined
 
   return (
     <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
             {t('system.users.assignRoles')} — {user?.email}
           </DialogTitle>
         </DialogHeader>
         <div className='grid max-h-72 gap-2 overflow-y-auto py-2'>
-          {roles.map((role) => {
-            const checked = selectedRoleIds.includes(role.id)
-            return (
-              <label
-                key={role.id}
-                className='flex cursor-pointer items-center gap-2 rounded-md border p-2'
-              >
-                <Checkbox
-                  checked={checked}
-                  onCheckedChange={(val) =>
-                    onChangeSelected(
-                      val
-                        ? [...selectedRoleIds, role.id]
-                        : selectedRoleIds.filter((id) => id !== role.id)
-                    )
-                  }
-                />
-                <div>
-                  <div className='text-sm font-medium'>{role.name}</div>
-                  <div className='text-xs text-muted-foreground'>
-                    {role.code}
+          {isLoading ? (
+            <p className='py-6 text-center text-sm text-muted-foreground'>
+              {t('system.common.loading')}
+            </p>
+          ) : isError ? (
+            <p className='py-6 text-center text-sm text-destructive'>
+              {t('system.users.loadRolesError')}
+            </p>
+          ) : roles.length === 0 ? (
+            <p className='py-6 text-center text-sm text-muted-foreground'>
+              {t('system.users.noRoles')}
+            </p>
+          ) : (
+            roles.map((role) => {
+              const checked = selectedRoleIds.includes(role.id)
+              return (
+                <label
+                  key={role.id}
+                  className='flex cursor-pointer items-center gap-2 rounded-md border p-2'
+                >
+                  <Checkbox
+                    checked={checked}
+                    onCheckedChange={(val) =>
+                      setDraftRoleIds(
+                        val
+                          ? [...selectedRoleIds, role.id]
+                          : selectedRoleIds.filter((id) => id !== role.id)
+                      )
+                    }
+                  />
+                  <div>
+                    <div className='text-sm font-medium'>{role.name}</div>
+                    <div className='text-xs text-muted-foreground'>
+                      {role.code}
+                    </div>
                   </div>
-                </div>
-              </label>
-            )
-          })}
+                </label>
+              )
+            })
+          )}
         </div>
         <DialogFooter>
-          <Button variant='outline' onClick={onClose}>
+          <Button type='button' variant='outline' onClick={onClose}>
             {t('system.common.cancel')}
           </Button>
           <Button
-            disabled={isPending}
+            type='button'
+            disabled={!canSave}
             onClick={() => user && onSave(user.id, selectedRoleIds)}
           >
             {t('system.users.saveRoles')}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function resetPasswordSchema(t: TFunction) {
+  return z
+    .object({
+      new_password: z
+        .string()
+        .min(1, t('system.users.validation.passwordRequired'))
+        .min(8, t('system.users.validation.passwordMin', { min: 8 }))
+        .max(72, t('system.users.validation.passwordMax', { max: 72 })),
+      confirm_password: z
+        .string()
+        .min(1, t('system.users.validation.confirmPasswordRequired')),
+    })
+    .refine((data) => data.new_password === data.confirm_password, {
+      message: t('system.users.validation.passwordMismatch'),
+      path: ['confirm_password'],
+    })
+}
+
+type ResetPasswordFormValues = z.infer<ReturnType<typeof resetPasswordSchema>>
+
+export function ResetPasswordDialog({
+  user,
+  onClose,
+  isPending,
+  onSubmit,
+}: {
+  user: UserItem | null
+  onClose: () => void
+  isPending: boolean
+  onSubmit: (id: string, body: { new_password: string }) => void
+}) {
+  const { t } = useTranslation()
+  const schema = useMemo(() => resetPasswordSchema(t), [t])
+
+  const form = useForm<ResetPasswordFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      new_password: '',
+      confirm_password: '',
+    },
+  })
+
+  return (
+    <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('system.users.resetPasswordTitle')}</DialogTitle>
+          <DialogDescription>
+            {t('system.users.resetPasswordDesc', {
+              email: user?.email ?? '',
+            })}
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit((data) => {
+              if (!user) return
+              onSubmit(user.id, { new_password: data.new_password })
+            })}
+            className='grid gap-4 py-2'
+            noValidate
+          >
+            <FormField
+              control={form.control}
+              name='new_password'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.newPassword')}</FormLabel>
+                  <FormControl>
+                    <PasswordInput
+                      autoComplete='new-password'
+                      placeholder='********'
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='confirm_password'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.users.confirmPassword')}</FormLabel>
+                  <FormControl>
+                    <PasswordInput
+                      autoComplete='new-password'
+                      placeholder='********'
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={onClose}>
+                {t('system.common.cancel')}
+              </Button>
+              <Button type='submit' disabled={isPending}>
+                {t('system.users.resetPasswordBtn')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   )

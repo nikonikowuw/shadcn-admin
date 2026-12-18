@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
@@ -7,13 +7,21 @@ import {
 } from '@tanstack/react-query'
 import {
   type ColumnDef,
+  type ColumnFiltersState,
   type PaginationState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { MoreHorizontal, Pencil, Plus, Shield, Trash2 } from 'lucide-react'
+import {
+  KeyRound,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Shield,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatDateTime } from '@/lib/datetime'
@@ -43,7 +51,7 @@ import {
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
+import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -52,12 +60,27 @@ import {
   AssignUserRolesDialog,
   CreateUserDialog,
   EditUserDialog,
+  ResetPasswordDialog,
 } from './components/user-dialogs'
+
+function extractSingleStatusFilter(
+  filters: ColumnFiltersState
+): string | undefined {
+  const entry = filters.find((f) => f.id === 'status')
+  if (!entry || !Array.isArray(entry.value)) return undefined
+  const values = entry.value.filter(
+    (v): v is string => typeof v === 'string' && v.length > 0
+  )
+  // 同时勾选 active 与 disabled 等价于不限状态
+  return values.length === 1 ? values[0] : undefined
+}
 
 export function SystemUsersPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [globalFilter, setGlobalFilter] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -65,29 +88,58 @@ export function SystemUsersPage() {
   })
   const [createOpen, setCreateOpen] = useState(false)
   const [editUser, setEditUser] = useState<UserItem | null>(null)
+  const [resetUser, setResetUser] = useState<UserItem | null>(null)
   const [deleteUser, setDeleteUser] = useState<UserItem | null>(null)
   const [assignUser, setAssignUser] = useState<UserItem | null>(null)
-  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([])
+
+  const canAssignRoles = usePermission('user:assign')
+  const canUpdateUser = usePermission('user:update')
+  const canDeleteUser = usePermission('user:delete')
+  const hasRowActions = canAssignRoles || canUpdateUser || canDeleteUser
+
+  useEffect(() => {
+    const trimmed = globalFilter.trim()
+    if (!trimmed) {
+      setDebouncedSearch('')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [globalFilter])
+
+  const statusFilter = extractSingleStatusFilter(columnFilters)
 
   const usersQuery = useQuery({
     queryKey: [
       'system-users',
-      globalFilter,
+      debouncedSearch,
+      statusFilter,
       pagination.pageIndex,
       pagination.pageSize,
     ],
     queryFn: () =>
       systemApi.listUsers({
-        search: globalFilter,
+        search: debouncedSearch || undefined,
+        status: statusFilter,
         page: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
       }),
     placeholderData: keepPreviousData,
   })
 
-  const { data: roles = [] } = useQuery({
+  // 仅在具备分配权限且打开分配弹窗时按需加载，避免无 role:read 权限的查看者页面加载即触发 403
+  const rolesQuery = useQuery({
     queryKey: ['system-roles'],
     queryFn: () => systemApi.listRoles(),
+    enabled: canAssignRoles && !!assignUser,
+  })
+
+  const userRolesQuery = useQuery({
+    queryKey: ['system-user-roles', assignUser?.id],
+    queryFn: () => systemApi.getUserRoles(assignUser!.id),
+    enabled: canAssignRoles && !!assignUser,
   })
 
   const createMutation = useMutation({
@@ -97,7 +149,6 @@ export function SystemUsersPage() {
       setCreateOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const updateMutation = useMutation({
@@ -113,7 +164,6 @@ export function SystemUsersPage() {
       setEditUser(null)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const deleteMutation = useMutation({
@@ -123,30 +173,33 @@ export function SystemUsersPage() {
       setDeleteUser(null)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const assignRolesMutation = useMutation({
     mutationFn: ({ id, roleIds }: { id: string; roleIds: string[] }) =>
       systemApi.setUserRoles(id, roleIds),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       toast.success(t('system.users.rolesAssigned'))
+      void queryClient.invalidateQueries({
+        queryKey: ['system-user-roles', variables.id],
+      })
       setAssignUser(null)
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
-  const openAssignRoles = async (user: UserItem) => {
-    setAssignUser(user)
-    try {
-      const res = await systemApi.getUserRoles(user.id)
-      setSelectedRoleIds(res.role_ids)
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to load user roles'
-      )
-    }
-  }
+  const resetPasswordMutation = useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string
+      body: { new_password: string }
+    }) => systemApi.resetUserPassword(id, body),
+    onSuccess: () => {
+      toast.success(t('system.users.passwordResetSuccess'))
+      setResetUser(null)
+    },
+  })
 
   const columns: ColumnDef<UserItem>[] = [
     {
@@ -204,58 +257,76 @@ export function SystemUsersPage() {
         </span>
       ),
     },
-    {
-      id: 'actions',
-      cell: ({ row }) => {
-        const u = row.original
-        return (
-          <div className='flex justify-end'>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant='ghost' className='h-8 w-8 p-0'>
-                  <MoreHorizontal className='h-4 w-4' />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align='end' className='w-[160px]'>
-                <PermissionGuard code='user:assign'>
-                  <DropdownMenuItem onClick={() => void openAssignRoles(u)}>
-                    <Shield className='mr-2 h-4 w-4' />
-                    {t('system.users.assignRoles')}
-                  </DropdownMenuItem>
-                </PermissionGuard>
-                <PermissionGuard code='user:update'>
-                  <DropdownMenuItem onClick={() => setEditUser(u)}>
-                    <Pencil className='mr-2 h-4 w-4' />
-                    {t('system.common.edit')}
-                  </DropdownMenuItem>
-                </PermissionGuard>
-                <PermissionGuard code='user:delete'>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className='text-destructive focus:text-destructive'
-                    onClick={() => setDeleteUser(u)}
-                  >
-                    <Trash2 className='mr-2 h-4 w-4' />
-                    {t('system.common.delete')}
-                  </DropdownMenuItem>
-                </PermissionGuard>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )
-      },
-    },
+    ...(hasRowActions
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }) => {
+              const u = row.original
+              return (
+                <div className='flex justify-end'>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant='ghost' className='h-8 w-8 p-0'>
+                        <MoreHorizontal className='h-4 w-4' />
+                        <span className='sr-only'>
+                          {t('system.common.actions')}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align='end' className='w-[160px]'>
+                      <PermissionGuard code='user:assign'>
+                        <DropdownMenuItem onClick={() => setAssignUser(u)}>
+                          <Shield className='mr-2 h-4 w-4' />
+                          {t('system.users.assignRoles')}
+                        </DropdownMenuItem>
+                      </PermissionGuard>
+                      <PermissionGuard code='user:update'>
+                        <DropdownMenuItem onClick={() => setEditUser(u)}>
+                          <Pencil className='mr-2 h-4 w-4' />
+                          {t('system.common.edit')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setResetUser(u)}>
+                          <KeyRound className='mr-2 h-4 w-4' />
+                          {t('system.users.resetPassword')}
+                        </DropdownMenuItem>
+                      </PermissionGuard>
+                      <PermissionGuard code='user:delete'>
+                        {(canAssignRoles || canUpdateUser) && (
+                          <DropdownMenuSeparator />
+                        )}
+                        <DropdownMenuItem
+                          className='text-destructive focus:text-destructive'
+                          onClick={() => setDeleteUser(u)}
+                        >
+                          <Trash2 className='mr-2 h-4 w-4' />
+                          {t('system.common.delete')}
+                        </DropdownMenuItem>
+                      </PermissionGuard>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<UserItem>,
+        ]
+      : []),
   ]
 
   const table = useReactTable({
     data: usersQuery.data?.items ?? [],
     columns,
+    defaultColumn: { enableSorting: false },
     rowCount: usersQuery.data?.pagination.total ?? 0,
-    state: { pagination, globalFilter, columnVisibility },
+    state: { pagination, globalFilter, columnFilters, columnVisibility },
     manualPagination: true,
     manualFiltering: true,
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
     onGlobalFilterChange: (updater) => {
       setGlobalFilter(updater)
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
@@ -296,6 +367,16 @@ export function SystemUsersPage() {
           <DataTableToolbar
             table={table}
             searchPlaceholder={t('system.users.searchPlaceholder')}
+            filters={[
+              {
+                columnId: 'status',
+                title: t('system.common.status'),
+                options: [
+                  { label: t('system.common.active'), value: 'active' },
+                  { label: t('system.common.disabled'), value: 'disabled' },
+                ],
+              },
+            ]}
           />
 
           <div className='overflow-hidden rounded-md border'>
@@ -304,7 +385,11 @@ export function SystemUsersPage() {
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header) => (
-                      <TableHead key={header.id} colSpan={header.colSpan}>
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
                         {header.isPlaceholder
                           ? null
                           : flexRender(
@@ -330,7 +415,7 @@ export function SystemUsersPage() {
                   table.getRowModel().rows.map((row) => (
                     <TableRow key={row.id}>
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
+                        <TableCell key={cell.id} className='first:ps-2.5'>
                           {flexRender(
                             cell.column.columnDef.cell,
                             cell.getContext()
@@ -372,13 +457,23 @@ export function SystemUsersPage() {
         />
 
         <AssignUserRolesDialog
+          key={assignUser?.id ?? 'assign-none'}
           user={assignUser}
-          roles={roles}
-          selectedRoleIds={selectedRoleIds}
-          onChangeSelected={setSelectedRoleIds}
+          roles={rolesQuery.data ?? []}
+          initialRoleIds={userRolesQuery.data?.role_ids}
+          isLoading={rolesQuery.isPending || userRolesQuery.isPending}
+          isError={rolesQuery.isError || userRolesQuery.isError}
           onClose={() => setAssignUser(null)}
           isPending={assignRolesMutation.isPending}
           onSave={(id, roleIds) => assignRolesMutation.mutate({ id, roleIds })}
+        />
+
+        <ResetPasswordDialog
+          key={resetUser?.id ?? 'reset-none'}
+          user={resetUser}
+          onClose={() => setResetUser(null)}
+          isPending={resetPasswordMutation.isPending}
+          onSubmit={(id, body) => resetPasswordMutation.mutate({ id, body })}
         />
 
         <ConfirmDialog
@@ -388,6 +483,8 @@ export function SystemUsersPage() {
           desc={t('system.users.confirmDelete', {
             email: deleteUser?.email ?? '',
           })}
+          cancelBtnText={t('system.common.cancel')}
+          confirmText={t('system.common.delete')}
           destructive
           isLoading={deleteMutation.isPending}
           handleConfirm={() => {

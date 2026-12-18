@@ -123,6 +123,11 @@ export const systemApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  resetUserPassword: (id: string, body: { new_password: string }) =>
+    apiRequest<void>(`/users/${id}/password`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
   deleteUser: (id: string) =>
     apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
   getUserRoles: (id: string) =>
