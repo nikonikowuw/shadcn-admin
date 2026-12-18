@@ -25,6 +25,31 @@ type ApiKey struct {
 	KeySuffix  string     `json:"key_suffix"`
 }
 
+type DictItem struct {
+	ID        uuid.UUID `json:"id"`
+	TypeID    uuid.UUID `json:"type_id"`
+	Label     string    `json:"label"`
+	Value     string    `json:"value"`
+	Color     string    `json:"color"`
+	SortOrder int32     `json:"sort_order"`
+	IsSystem  bool      `json:"is_system"`
+	Status    string    `json:"status"`
+	Remark    string    `json:"remark"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type DictType struct {
+	ID          uuid.UUID `json:"id"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	IsSystem    bool      `json:"is_system"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type LoginLog struct {
 	ID         uuid.UUID  `json:"id"`
 	RequestID  string     `json:"request_id"`
@@ -100,6 +125,19 @@ type RolePermission struct {
 	RoleID       uuid.UUID `json:"role_id"`
 	PermissionID uuid.UUID `json:"permission_id"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+type SysConfig struct {
+	ID          uuid.UUID `json:"id"`
+	ConfigKey   string    `json:"config_key"`
+	ConfigValue string    `json:"config_value"`
+	ValueType   string    `json:"value_type"`
+	GroupName   string    `json:"group_name"`
+	Description string    `json:"description"`
+	IsPublic    bool      `json:"is_public"`
+	IsSystem    bool      `json:"is_system"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type User struct {
