@@ -11,19 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
-const addRolePermission = `-- name: AddRolePermission :exec
+const addRolePermissions = `-- name: AddRolePermissions :exec
 INSERT INTO role_permissions (role_id, permission_id)
-VALUES ($1, $2)
+SELECT $1, unnest($2::uuid[])
 ON CONFLICT (role_id, permission_id) DO NOTHING
 `
 
-type AddRolePermissionParams struct {
-	RoleID       uuid.UUID `json:"role_id"`
-	PermissionID uuid.UUID `json:"permission_id"`
+type AddRolePermissionsParams struct {
+	RoleID        uuid.UUID   `json:"role_id"`
+	PermissionIds []uuid.UUID `json:"permission_ids"`
 }
 
-func (q *Queries) AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error {
-	_, err := q.db.Exec(ctx, addRolePermission, arg.RoleID, arg.PermissionID)
+func (q *Queries) AddRolePermissions(ctx context.Context, arg AddRolePermissionsParams) error {
+	_, err := q.db.Exec(ctx, addRolePermissions, arg.RoleID, arg.PermissionIds)
 	return err
 }
 
@@ -88,28 +88,6 @@ func (q *Queries) DeleteRolePermissions(ctx context.Context, roleID uuid.UUID) e
 	return err
 }
 
-const getRoleByCode = `-- name: GetRoleByCode :one
-SELECT id, code, name, description, is_system, status, created_at, updated_at
-FROM roles
-WHERE lower(code) = lower($1)
-`
-
-func (q *Queries) GetRoleByCode(ctx context.Context, lower string) (Role, error) {
-	row := q.db.QueryRow(ctx, getRoleByCode, lower)
-	var i Role
-	err := row.Scan(
-		&i.ID,
-		&i.Code,
-		&i.Name,
-		&i.Description,
-		&i.IsSystem,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getRoleByID = `-- name: GetRoleByID :one
 SELECT id, code, name, description, is_system, status, created_at, updated_at
 FROM roles
@@ -162,6 +140,7 @@ const listRoles = `-- name: ListRoles :many
 SELECT id, code, name, description, is_system, status, created_at, updated_at
 FROM roles
 ORDER BY created_at DESC
+LIMIT 1000
 `
 
 func (q *Queries) ListRoles(ctx context.Context) ([]Role, error) {
@@ -191,6 +170,25 @@ func (q *Queries) ListRoles(ctx context.Context) ([]Role, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRoleByID = `-- name: LockRoleByID :one
+SELECT id, is_system
+FROM roles
+WHERE id = $1
+FOR UPDATE
+`
+
+type LockRoleByIDRow struct {
+	ID       uuid.UUID `json:"id"`
+	IsSystem bool      `json:"is_system"`
+}
+
+func (q *Queries) LockRoleByID(ctx context.Context, id uuid.UUID) (LockRoleByIDRow, error) {
+	row := q.db.QueryRow(ctx, lockRoleByID, id)
+	var i LockRoleByIDRow
+	err := row.Scan(&i.ID, &i.IsSystem)
+	return i, err
 }
 
 const updateRole = `-- name: UpdateRole :one

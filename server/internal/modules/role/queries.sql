@@ -8,15 +8,17 @@ SELECT id, code, name, description, is_system, status, created_at, updated_at
 FROM roles
 WHERE id = $1;
 
--- name: GetRoleByCode :one
-SELECT id, code, name, description, is_system, status, created_at, updated_at
+-- name: LockRoleByID :one
+SELECT id, is_system
 FROM roles
-WHERE lower(code) = lower($1);
+WHERE id = $1
+FOR UPDATE;
 
 -- name: ListRoles :many
 SELECT id, code, name, description, is_system, status, created_at, updated_at
 FROM roles
-ORDER BY created_at DESC;
+ORDER BY created_at DESC
+LIMIT 1000;
 
 -- name: UpdateRole :one
 UPDATE roles
@@ -40,7 +42,7 @@ WHERE role_id = $1;
 DELETE FROM role_permissions
 WHERE role_id = $1;
 
--- name: AddRolePermission :exec
+-- name: AddRolePermissions :exec
 INSERT INTO role_permissions (role_id, permission_id)
-VALUES ($1, $2)
+SELECT @role_id, unnest(@permission_ids::uuid[])
 ON CONFLICT (role_id, permission_id) DO NOTHING;

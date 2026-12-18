@@ -8,9 +8,10 @@ import (
 
 // Role module semantic error codes.
 const (
-	CodeNotFound        = "ROLE_NOT_FOUND"
-	CodeAlreadyExists   = "ROLE_ALREADY_EXISTS"
-	CodeSystemImmutable = "ROLE_SYSTEM_IMMUTABLE"
+	CodeNotFound           = "ROLE_NOT_FOUND"
+	CodeAlreadyExists      = "ROLE_ALREADY_EXISTS"
+	CodeSystemImmutable    = "ROLE_SYSTEM_IMMUTABLE"
+	CodePermissionNotFound = "ROLE_PERMISSION_NOT_FOUND"
 )
 
 // Allowed role statuses.
@@ -28,7 +29,11 @@ func errAlreadyExists() *apperr.AppError {
 }
 
 func errSystemImmutable() *apperr.AppError {
-	return apperr.Forbidden(CodeSystemImmutable, "system role cannot be deleted or disabled")
+	return apperr.Forbidden(CodeSystemImmutable, "system role cannot be deleted, disabled, or have its permissions modified")
+}
+
+func errPermissionNotFound() *apperr.AppError {
+	return apperr.BadRequest(CodePermissionNotFound, "one or more referenced permissions were not found")
 }
 
 func isAppErrCode(err error, code string) bool {

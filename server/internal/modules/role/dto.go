@@ -37,7 +37,7 @@ type UpdateRequest struct {
 
 // SetPermissionsRequest is the payload for replacing a role's permissions.
 type SetPermissionsRequest struct {
-	PermissionIDs []uuid.UUID `json:"permission_ids" validate:"required"`
+	PermissionIDs []uuid.UUID `json:"permission_ids" validate:"required,max=500,dive,required"`
 }
 
 func toDTO(r *roledb.Role) DTO {
@@ -48,7 +48,7 @@ func toDTO(r *roledb.Role) DTO {
 		Description: r.Description,
 		IsSystem:    r.IsSystem,
 		Status:      r.Status,
-		CreatedAt:   r.CreatedAt,
-		UpdatedAt:   r.UpdatedAt,
+		CreatedAt:   r.CreatedAt.UTC(),
+		UpdatedAt:   r.UpdatedAt.UTC(),
 	}
 }

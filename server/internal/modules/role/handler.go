@@ -79,7 +79,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err := h.svc.Delete(r.Context(), id); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpx.NoContent(w)
 	return nil
 }
 
@@ -92,6 +92,9 @@ func (h *Handler) GetPermissions(w http.ResponseWriter, r *http.Request) error {
 	ids, err := h.svc.GetPermissions(r.Context(), id)
 	if err != nil {
 		return err
+	}
+	if ids == nil {
+		ids = []uuid.UUID{}
 	}
 	httpx.OK(w, ids)
 	return nil
@@ -110,6 +113,6 @@ func (h *Handler) SetPermissions(w http.ResponseWriter, r *http.Request) error {
 	if err := h.svc.SetPermissions(r.Context(), id, req.PermissionIDs); err != nil {
 		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpx.NoContent(w)
 	return nil
 }

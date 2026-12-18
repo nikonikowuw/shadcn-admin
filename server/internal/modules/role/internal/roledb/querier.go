@@ -11,14 +11,14 @@ import (
 )
 
 type Querier interface {
-	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	AddRolePermissions(ctx context.Context, arg AddRolePermissionsParams) error
 	CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error)
 	DeleteRole(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteRolePermissions(ctx context.Context, roleID uuid.UUID) error
-	GetRoleByCode(ctx context.Context, lower string) (Role, error)
 	GetRoleByID(ctx context.Context, id uuid.UUID) (Role, error)
 	ListRolePermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
 	ListRoles(ctx context.Context) ([]Role, error)
+	LockRoleByID(ctx context.Context, id uuid.UUID) (LockRoleByIDRow, error)
 	UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, error)
 }
 

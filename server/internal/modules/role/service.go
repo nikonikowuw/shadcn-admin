@@ -10,13 +10,24 @@ import (
 	"tianshu/server/internal/platform/apperr"
 )
 
+// Store defines the narrow persistence contract required by Service.
+type Store interface {
+	Create(ctx context.Context, arg *roledb.CreateRoleParams) (roledb.Role, error)
+	GetByID(ctx context.Context, id uuid.UUID) (roledb.Role, error)
+	List(ctx context.Context) ([]roledb.Role, error)
+	Update(ctx context.Context, arg roledb.UpdateRoleParams) (roledb.Role, error)
+	Delete(ctx context.Context, id uuid.UUID) (int64, error)
+	ListPermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
+	SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error
+}
+
 // Service implements role business logic.
 type Service struct {
-	repo *Repo
+	repo Store
 }
 
 // NewService constructs a role service.
-func NewService(repo *Repo) *Service {
+func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
@@ -35,6 +46,16 @@ func (s *Service) List(ctx context.Context) ([]DTO, error) {
 
 // Create creates a new role.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
+	code := strings.TrimSpace(req.Code)
+	if err := validateRoleCode(code); err != nil {
+		return DTO{}, err
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+	}
+
 	status := req.Status
 	if status == "" {
 		status = StatusActive
@@ -47,8 +68,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 
 	row, err := s.repo.Create(ctx, &roledb.CreateRoleParams{
 		ID:          id,
-		Code:        strings.TrimSpace(req.Code),
-		Name:        strings.TrimSpace(req.Name),
+		Code:        code,
+		Name:        name,
 		Description: strings.TrimSpace(req.Description),
 		IsSystem:    false,
 		Status:      status,
@@ -64,6 +85,11 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 
 // Update updates an existing role.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (DTO, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+	}
+
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
@@ -79,11 +105,14 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 
 	row, err := s.repo.Update(ctx, roledb.UpdateRoleParams{
 		ID:          id,
-		Name:        strings.TrimSpace(req.Name),
+		Name:        name,
 		Description: strings.TrimSpace(req.Description),
 		Status:      req.Status,
 	})
 	if err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return DTO{}, errNotFound()
+		}
 		return DTO{}, err
 	}
 	return toDTO(&row), nil
@@ -123,13 +152,27 @@ func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID
 	return s.repo.ListPermissionIDs(ctx, id)
 }
 
-// SetPermissions replaces permission IDs assigned to a role.
+// SetPermissions replaces permission IDs assigned to a non-system role.
 func (s *Service) SetPermissions(ctx context.Context, id uuid.UUID, permissionIDs []uuid.UUID) error {
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
-			return errNotFound()
-		}
-		return err
-	}
 	return s.repo.SetPermissions(ctx, id, permissionIDs)
+}
+
+func validateRoleCode(code string) error {
+	if code == "" {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "required"}})
+	}
+	if len(code) < 2 {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "min", Param: "2"}})
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		isValid := (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') ||
+			c == '_' || c == '-' || c == ':'
+		if !isValid {
+			return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "code", Tag: "role_code"}})
+		}
+	}
+	return nil
 }
