@@ -93,15 +93,37 @@
       "api": "API"
     },
     "path": "Path",
+    "icon": "Icon",
+    "parent": "Parent Node",
+    "rootNode": "Root Node",
     "sort": "Sort",
+    "systemBadge": "system",
+    "codePlaceholder": "e.g. user:export",
+    "pathPlaceholder": "/system/users",
+    "iconPlaceholder": "Users",
+    "expand": "Expand",
+    "collapse": "Collapse",
     "empty": "No permissions found.",
     "addChild": "Add Child",
     "createTitle": "Create Permission",
+    "createChildTitle": "Add Child to {{parent}}",
     "editTitle": "Edit {{name}}",
+    "systemStatusLocked": "System permission status cannot be changed.",
     "confirmDelete": "Delete permission \"{{name}}\"?",
     "created": "Permission created",
     "updated": "Permission updated",
-    "deleted": "Permission deleted"
+    "deleted": "Permission deleted",
+    "validation": {
+      "codeRequired": "Please enter a permission code.",
+      "codeMin": "Code must be at least {{min}} characters.",
+      "codeMax": "Code must be at most {{max}} characters.",
+      "codePattern": "Use letters, numbers, '_', '-', ':', or '.' only.",
+      "nameRequired": "Please enter a permission name.",
+      "nameMax": "Name must be at most {{max}} characters.",
+      "pathMax": "Path must be at most {{max}} characters.",
+      "iconMax": "Icon must be at most {{max}} characters.",
+      "sortInvalid": "Sort order must be an integer."
+    }
   },
   "auditLogs": {
     "title": "Audit Logs",

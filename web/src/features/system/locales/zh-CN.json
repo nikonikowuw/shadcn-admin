@@ -93,15 +93,37 @@
       "api": "接口"
     },
     "path": "路由路径",
+    "icon": "图标",
+    "parent": "父级节点",
+    "rootNode": "根节点",
     "sort": "排序",
+    "systemBadge": "系统内置",
+    "codePlaceholder": "例如 user:export",
+    "pathPlaceholder": "/system/users",
+    "iconPlaceholder": "Users",
+    "expand": "展开",
+    "collapse": "收起",
     "empty": "暂无权限节点。",
     "addChild": "新增子节点",
     "createTitle": "创建权限节点",
+    "createChildTitle": "为「{{parent}}」新增子节点",
     "editTitle": "编辑 {{name}}",
+    "systemStatusLocked": "系统内置权限状态不可修改。",
     "confirmDelete": "确定删除权限节点「{{name}}」吗？",
     "created": "权限节点已创建",
     "updated": "权限节点已更新",
-    "deleted": "权限节点已删除"
+    "deleted": "权限节点已删除",
+    "validation": {
+      "codeRequired": "请输入权限编码。",
+      "codeMin": "权限编码长度不能少于 {{min}} 个字符。",
+      "codeMax": "权限编码长度不能超过 {{max}} 个字符。",
+      "codePattern": "仅支持字母、数字及 _ - : . 符号。",
+      "nameRequired": "请输入权限名称。",
+      "nameMax": "权限名称长度不能超过 {{max}} 个字符。",
+      "pathMax": "路由路径长度不能超过 {{max}} 个字符。",
+      "iconMax": "图标名称长度不能超过 {{max}} 个字符。",
+      "sortInvalid": "排序值必须为整数。"
+    }
   },
   "auditLogs": {
     "title": "审计日志",

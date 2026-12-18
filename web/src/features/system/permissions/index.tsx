@@ -16,7 +16,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
+import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -33,6 +33,11 @@ export function SystemPermissionsPage() {
   const [deleting, setDeleting] = useState<PermissionNode | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
 
+  const canCreate = usePermission('permission:create')
+  const canUpdate = usePermission('permission:update')
+  const canDelete = usePermission('permission:delete')
+  const hasRowActions = canCreate || canUpdate || canDelete
+
   const { data: tree = [], isLoading } = useQuery({
     queryKey: ['system-permissions-tree'],
     queryFn: () => systemApi.listPermissionTree(),
@@ -40,14 +45,17 @@ export function SystemPermissionsPage() {
 
   const createMutation = useMutation({
     mutationFn: systemApi.createPermission,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       toast.success(t('system.permissions.created'))
+      if (variables.parent_id) {
+        const targetParentId = variables.parent_id
+        setExpanded((prev) => ({ ...prev, [targetParentId]: true }))
+      }
       setDialogOpen(false)
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
       })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const updateMutation = useMutation({
@@ -65,18 +73,17 @@ export function SystemPermissionsPage() {
         queryKey: ['system-permissions-tree'],
       })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const deleteMutation = useMutation({
     mutationFn: systemApi.deletePermission,
     onSuccess: () => {
       toast.success(t('system.permissions.deleted'))
+      setDeleting(null)
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
       })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const openCreate = (parent: PermissionNode | null) => {
@@ -90,6 +97,8 @@ export function SystemPermissionsPage() {
     setParentId(node.parent_id)
     setDialogOpen(true)
   }
+
+  const colCount = hasRowActions ? 7 : 6
 
   return (
     <>
@@ -130,21 +139,23 @@ export function SystemPermissionsPage() {
                 <TableHead>{t('system.permissions.path')}</TableHead>
                 <TableHead>{t('system.permissions.sort')}</TableHead>
                 <TableHead>{t('system.common.status')}</TableHead>
-                <TableHead className='text-right'>
-                  {t('system.common.actions')}
-                </TableHead>
+                {hasRowActions && (
+                  <TableHead className='text-end'>
+                    {t('system.common.actions')}
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className='h-24 text-center'>
+                  <TableCell colSpan={colCount} className='h-24 text-center'>
                     {t('system.common.loading')}
                   </TableCell>
                 </TableRow>
               ) : tree.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className='h-24 text-center'>
+                  <TableCell colSpan={colCount} className='h-24 text-center'>
                     {t('system.permissions.empty')}
                   </TableCell>
                 </TableRow>
@@ -152,6 +163,7 @@ export function SystemPermissionsPage() {
                 <PermissionTreeRows
                   nodes={tree}
                   expanded={expanded}
+                  hasRowActions={hasRowActions}
                   onToggleExpand={(id) =>
                     setExpanded((prev) => ({
                       ...prev,
@@ -168,11 +180,12 @@ export function SystemPermissionsPage() {
         </div>
 
         <PermissionFormDialog
-          key={`${editing?.id ?? 'new'}-${parentId ?? 'root'}-${dialogOpen}`}
+          key={`${editing?.id ?? 'new'}-${parentId ?? 'root'}`}
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           editing={editing}
           parentId={parentId}
+          tree={tree}
           isPending={createMutation.isPending || updateMutation.isPending}
           onCreate={(body) => createMutation.mutate(body)}
           onUpdate={(id, body) => updateMutation.mutate({ id, body })}
@@ -185,13 +198,13 @@ export function SystemPermissionsPage() {
           desc={t('system.permissions.confirmDelete', {
             name: deleting?.name ?? '',
           })}
+          cancelBtnText={t('system.common.cancel')}
+          confirmText={t('system.common.delete')}
           destructive
           isLoading={deleteMutation.isPending}
           handleConfirm={() => {
             if (deleting) {
-              deleteMutation.mutate(deleting.id, {
-                onSuccess: () => setDeleting(null),
-              })
+              deleteMutation.mutate(deleting.id)
             }
           }}
         />

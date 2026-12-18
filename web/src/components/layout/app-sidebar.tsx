@@ -1,7 +1,8 @@
-import { KeyRound, ScrollText, Settings, Shield, Users } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
 import type { MenuNode } from '@/lib/api-client'
+import { MENU_ICON_MAP } from '@/lib/menu-icons'
 import { useLayout } from '@/context/layout-provider'
 import {
   Sidebar,
@@ -17,20 +18,12 @@ import { SidebarSponsors } from './sidebar-sponsors'
 import { TeamSwitcher } from './team-switcher'
 import type { NavItem } from './types'
 
-const ICON_MAP: Record<string, React.ElementType> = {
-  Settings,
-  Users,
-  Shield,
-  KeyRound,
-  ScrollText,
-}
-
 function mapMenuNodes(
   nodes: MenuNode[],
   t: (key: string, opts: { defaultValue: string }) => string
 ): NavItem[] {
   return nodes.map((node) => {
-    const icon = ICON_MAP[node.icon] ?? Settings
+    const icon = MENU_ICON_MAP[node.icon] ?? Settings
     const codeKey = node.code.replace(/:/g, '_')
     const title = t(`system.menu.${codeKey}`, { defaultValue: node.name })
     if (node.children && node.children.length > 0) {
@@ -42,7 +35,7 @@ function mapMenuNodes(
             defaultValue: child.name,
           }),
           url: child.path as NavItem['url'],
-          icon: ICON_MAP[child.icon] ?? Settings,
+          icon: MENU_ICON_MAP[child.icon] ?? Settings,
         })),
       }
     }
