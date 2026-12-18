@@ -5,7 +5,9 @@
     "system_users": "用户管理",
     "system_roles": "角色管理",
     "system_permissions": "权限树管理",
-    "system_audit-logs": "审计日志"
+    "system_audit-logs": "审计日志",
+    "system_configs": "系统参数",
+    "system_dicts": "数据字典"
   },
   "common": {
     "loading": "加载中...",
@@ -204,6 +206,98 @@
     "statuses": {
       "success": "成功",
       "failed": "失败"
+    }
+  },
+  "configs": {
+    "title": "系统参数",
+    "description": "维护动态 KV 运行参数、功能开关与公开站点配置。",
+    "newConfig": "新增参数",
+    "allGroups": "全部分组",
+    "searchPlaceholder": "按参数键或描述搜索...",
+    "empty": "暂无系统参数。",
+    "key": "参数键",
+    "value": "参数值",
+    "type": "数据类型",
+    "group": "分组",
+    "configDescription": "描述",
+    "visibility": "可见性",
+    "public": "公开",
+    "internal": "内部",
+    "systemBadge": "系统内置",
+    "createTitle": "新增系统参数",
+    "editTitle": "编辑系统参数",
+    "keyPlaceholder": "例如 feature.export_enabled",
+    "groupPlaceholder": "general",
+    "isPublicLabel": "允许未登录接口读取（/configs/public）",
+    "systemTypeLocked": "系统内置参数不可更改数据类型或删除。",
+    "boolTrue": "开启 (true)",
+    "boolFalse": "关闭 (false)",
+    "jsonHint": "请输入合法 JSON 字符串。",
+    "confirmDelete": "确定删除参数 {{key}} 吗？",
+    "created": "系统参数已创建",
+    "updated": "系统参数已更新",
+    "deleted": "系统参数已删除",
+    "types": {
+      "string": "文本",
+      "number": "数值",
+      "boolean": "布尔",
+      "json": "JSON"
+    },
+    "validation": {
+      "keyRequired": "请输入参数键。",
+      "keyInvalid": "仅支持字母、数字及 . _ -，长度 2–100。",
+      "numberInvalid": "请输入合法的有限数字。",
+      "jsonInvalid": "请输入合法的 JSON。"
+    }
+  },
+  "dicts": {
+    "title": "数据字典",
+    "description": "集中维护通用枚举分类与选项值，避免业务代码硬编码映射。",
+    "newType": "新增字典",
+    "newItem": "新增字典项",
+    "searchTypePlaceholder": "按编码或名称搜索...",
+    "emptyTypes": "暂无字典类型。",
+    "emptyItems": "当前字典下暂无选项。",
+    "selectTypeHint": "请在左侧选择一个字典类型以管理其选项。",
+    "itemCount": "{{count}} 项",
+    "code": "字典编码",
+    "name": "字典名称",
+    "typeDescription": "描述",
+    "label": "显示文本",
+    "value": "字典值",
+    "color": "标签色",
+    "sortOrder": "排序",
+    "remark": "备注",
+    "systemBadge": "系统内置",
+    "noColor": "默认",
+    "createTypeTitle": "新增字典类型",
+    "editTypeTitle": "编辑字典类型",
+    "createItemTitle": "新增字典项",
+    "editItemTitle": "编辑字典项",
+    "confirmDeleteType": "确定删除字典「{{name}}」及其全部选项吗？",
+    "confirmDeleteItem": "确定删除字典项「{{label}}」吗？",
+    "typeCreated": "字典类型已创建",
+    "typeUpdated": "字典类型已更新",
+    "typeDeleted": "字典类型已删除",
+    "itemCreated": "字典项已创建",
+    "itemUpdated": "字典项已更新",
+    "itemDeleted": "字典项已删除",
+    "systemTypeLocked": "系统内置字典不可删除或禁用。",
+    "systemItemLocked": "系统内置字典项不可删除、禁用或修改字典值。",
+    "colors": {
+      "slate": "灰岩",
+      "blue": "天蓝",
+      "emerald": "翠绿",
+      "amber": "琥珀",
+      "rose": "玫红",
+      "violet": "紫罗兰"
+    },
+    "validation": {
+      "codeRequired": "请输入字典编码。",
+      "codeInvalid": "仅支持字母、数字及 . _ : -，长度 2–64。",
+      "nameRequired": "请输入字典名称。",
+      "labelRequired": "请输入显示文本。",
+      "valueRequired": "请输入字典值。"
     }
   }
 }

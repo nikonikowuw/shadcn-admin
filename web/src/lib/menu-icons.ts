@@ -1,5 +1,13 @@
 import type { ElementType } from 'react'
-import { KeyRound, ScrollText, Settings, Shield, Users } from 'lucide-react'
+import {
+  BookText,
+  KeyRound,
+  ScrollText,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react'
 
 export const MENU_ICON_MAP: Record<string, ElementType> = {
   Settings,
@@ -7,4 +15,6 @@ export const MENU_ICON_MAP: Record<string, ElementType> = {
   Shield,
   KeyRound,
   ScrollText,
+  SlidersHorizontal,
+  BookText,
 }

@@ -5,7 +5,9 @@
     "system_users": "User Management",
     "system_roles": "Role Management",
     "system_permissions": "Permission Management",
-    "system_audit-logs": "Audit Logs"
+    "system_audit-logs": "Audit Logs",
+    "system_configs": "System Parameters",
+    "system_dicts": "Data Dictionaries"
   },
   "common": {
     "loading": "Loading...",
@@ -204,6 +206,98 @@
     "statuses": {
       "success": "Success",
       "failed": "Failed"
+    }
+  },
+  "configs": {
+    "title": "System Parameters",
+    "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
+    "newConfig": "New Parameter",
+    "allGroups": "All Groups",
+    "searchPlaceholder": "Search by key or description...",
+    "empty": "No system parameters found.",
+    "key": "Key",
+    "value": "Value",
+    "type": "Type",
+    "group": "Group",
+    "configDescription": "Description",
+    "visibility": "Visibility",
+    "public": "Public",
+    "internal": "Internal",
+    "systemBadge": "system",
+    "createTitle": "Create Parameter",
+    "editTitle": "Edit Parameter",
+    "keyPlaceholder": "e.g. feature.export_enabled",
+    "groupPlaceholder": "general",
+    "isPublicLabel": "Expose via public endpoint (/configs/public)",
+    "systemTypeLocked": "System parameters cannot be deleted or change type.",
+    "boolTrue": "Enabled (true)",
+    "boolFalse": "Disabled (false)",
+    "jsonHint": "Enter valid JSON text.",
+    "confirmDelete": "Delete parameter {{key}}?",
+    "created": "Parameter created",
+    "updated": "Parameter updated",
+    "deleted": "Parameter deleted",
+    "types": {
+      "string": "String",
+      "number": "Number",
+      "boolean": "Boolean",
+      "json": "JSON"
+    },
+    "validation": {
+      "keyRequired": "Please enter a parameter key.",
+      "keyInvalid": "Use letters, numbers, '.', '_', or '-' only (2-100 chars).",
+      "numberInvalid": "Please enter a valid finite number.",
+      "jsonInvalid": "Please enter valid JSON."
+    }
+  },
+  "dicts": {
+    "title": "Data Dictionaries",
+    "description": "Centralize reusable enum categories and options instead of hardcoding mappings.",
+    "newType": "New Dictionary",
+    "newItem": "New Option",
+    "searchTypePlaceholder": "Search by code or name...",
+    "emptyTypes": "No dictionary types found.",
+    "emptyItems": "No options in this dictionary yet.",
+    "selectTypeHint": "Select a dictionary type on the left to manage its options.",
+    "itemCount": "{{count}} items",
+    "code": "Code",
+    "name": "Name",
+    "typeDescription": "Description",
+    "label": "Label",
+    "value": "Value",
+    "color": "Color",
+    "sortOrder": "Sort",
+    "remark": "Remark",
+    "systemBadge": "system",
+    "noColor": "Default",
+    "createTypeTitle": "Create Dictionary Type",
+    "editTypeTitle": "Edit Dictionary Type",
+    "createItemTitle": "Create Option",
+    "editItemTitle": "Edit Option",
+    "confirmDeleteType": "Delete dictionary \"{{name}}\" and all its options?",
+    "confirmDeleteItem": "Delete option \"{{label}}\"?",
+    "typeCreated": "Dictionary type created",
+    "typeUpdated": "Dictionary type updated",
+    "typeDeleted": "Dictionary type deleted",
+    "itemCreated": "Dictionary option created",
+    "itemUpdated": "Dictionary option updated",
+    "itemDeleted": "Dictionary option deleted",
+    "systemTypeLocked": "System dictionaries cannot be deleted or disabled.",
+    "systemItemLocked": "System options cannot be deleted, disabled, or have their value changed.",
+    "colors": {
+      "slate": "Slate",
+      "blue": "Blue",
+      "emerald": "Emerald",
+      "amber": "Amber",
+      "rose": "Rose",
+      "violet": "Violet"
+    },
+    "validation": {
+      "codeRequired": "Please enter a dictionary code.",
+      "codeInvalid": "Use letters, numbers, '.', '_', ':', or '-' only (2-64 chars).",
+      "nameRequired": "Please enter a dictionary name.",
+      "labelRequired": "Please enter a label.",
+      "valueRequired": "Please enter a value."
     }
   }
 }

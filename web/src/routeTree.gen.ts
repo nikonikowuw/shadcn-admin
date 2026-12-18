@@ -24,6 +24,8 @@ import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedSystemUsersRouteImport } from './routes/_authenticated/system/users'
 import { Route as AuthenticatedSystemRolesRouteImport } from './routes/_authenticated/system/roles'
 import { Route as AuthenticatedSystemPermissionsRouteImport } from './routes/_authenticated/system/permissions'
+import { Route as AuthenticatedSystemDictsRouteImport } from './routes/_authenticated/system/dicts'
+import { Route as AuthenticatedSystemConfigsRouteImport } from './routes/_authenticated/system/configs'
 import { Route as AuthenticatedSystemAuditLogsRouteImport } from './routes/_authenticated/system/audit-logs'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
 import { Route as AuthenticatedSettingsApiKeysRouteImport } from './routes/_authenticated/settings/api-keys'
@@ -107,6 +109,18 @@ const AuthenticatedSystemPermissionsRoute =
     path: '/system/permissions',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSystemDictsRoute =
+  AuthenticatedSystemDictsRouteImport.update({
+    id: '/system/dicts',
+    path: '/system/dicts',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigsRoute =
+  AuthenticatedSystemConfigsRouteImport.update({
+    id: '/system/configs',
+    path: '/system/configs',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSystemAuditLogsRoute =
   AuthenticatedSystemAuditLogsRouteImport.update({
     id: '/system/audit-logs',
@@ -140,6 +154,8 @@ export interface FileRoutesByFullPath {
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
+  '/system/configs': typeof AuthenticatedSystemConfigsRoute
+  '/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
   '/system/users': typeof AuthenticatedSystemUsersRoute
@@ -158,6 +174,8 @@ export interface FileRoutesByTo {
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
+  '/system/configs': typeof AuthenticatedSystemConfigsRoute
+  '/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
   '/system/users': typeof AuthenticatedSystemUsersRoute
@@ -179,6 +197,8 @@ export interface FileRoutesById {
   '/_authenticated/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
+  '/_authenticated/system/configs': typeof AuthenticatedSystemConfigsRoute
+  '/_authenticated/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/_authenticated/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/_authenticated/system/roles': typeof AuthenticatedSystemRolesRoute
   '/_authenticated/system/users': typeof AuthenticatedSystemUsersRoute
@@ -200,6 +220,8 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/system/audit-logs'
+    | '/system/configs'
+    | '/system/dicts'
     | '/system/permissions'
     | '/system/roles'
     | '/system/users'
@@ -218,6 +240,8 @@ export interface FileRouteTypes {
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/system/audit-logs'
+    | '/system/configs'
+    | '/system/dicts'
     | '/system/permissions'
     | '/system/roles'
     | '/system/users'
@@ -238,6 +262,8 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/api-keys'
     | '/_authenticated/settings/appearance'
     | '/_authenticated/system/audit-logs'
+    | '/_authenticated/system/configs'
+    | '/_authenticated/system/dicts'
     | '/_authenticated/system/permissions'
     | '/_authenticated/system/roles'
     | '/_authenticated/system/users'
@@ -363,6 +389,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemPermissionsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/system/dicts': {
+      id: '/_authenticated/system/dicts'
+      path: '/system/dicts'
+      fullPath: '/system/dicts'
+      preLoaderRoute: typeof AuthenticatedSystemDictsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system/configs': {
+      id: '/_authenticated/system/configs'
+      path: '/system/configs'
+      fullPath: '/system/configs'
+      preLoaderRoute: typeof AuthenticatedSystemConfigsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/system/audit-logs': {
       id: '/_authenticated/system/audit-logs'
       path: '/system/audit-logs'
@@ -409,6 +449,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRouteRoute: typeof AuthenticatedSettingsRouteRouteWithChildren
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedSystemAuditLogsRoute: typeof AuthenticatedSystemAuditLogsRoute
+  AuthenticatedSystemConfigsRoute: typeof AuthenticatedSystemConfigsRoute
+  AuthenticatedSystemDictsRoute: typeof AuthenticatedSystemDictsRoute
   AuthenticatedSystemPermissionsRoute: typeof AuthenticatedSystemPermissionsRoute
   AuthenticatedSystemRolesRoute: typeof AuthenticatedSystemRolesRoute
   AuthenticatedSystemUsersRoute: typeof AuthenticatedSystemUsersRoute
@@ -418,6 +460,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRouteRoute: AuthenticatedSettingsRouteRouteWithChildren,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedSystemAuditLogsRoute: AuthenticatedSystemAuditLogsRoute,
+  AuthenticatedSystemConfigsRoute: AuthenticatedSystemConfigsRoute,
+  AuthenticatedSystemDictsRoute: AuthenticatedSystemDictsRoute,
   AuthenticatedSystemPermissionsRoute: AuthenticatedSystemPermissionsRoute,
   AuthenticatedSystemRolesRoute: AuthenticatedSystemRolesRoute,
   AuthenticatedSystemUsersRoute: AuthenticatedSystemUsersRoute,
