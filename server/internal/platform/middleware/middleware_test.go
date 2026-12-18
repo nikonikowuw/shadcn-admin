@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -302,5 +303,55 @@ func TestRateLimiterUsesResolvedClientIP(t *testing.T) {
 	}
 	if rec := serve("203.0.113.9:2001", "198.51.100.4"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected untrusted peer XFF spoof to share the peer bucket, got %d", rec.Code)
+	}
+}
+
+func TestAccessLogWithIPUnwrapAndProbeLevel(t *testing.T) {
+	var buf bytes.Buffer
+	log := logger.New(logger.Options{Level: "info", Format: "json", Output: &buf})
+	resolver, err := middleware.NewIPResolver([]string{"10.0.0.1"})
+	if err != nil {
+		t.Fatalf("NewIPResolver failed: %v", err)
+	}
+
+	h := middleware.RequestID(middleware.AccessLogWithIP(log, resolver)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Fatalf("ResponseController.Flush failed through AccessLog wrapper: %v", err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(http.StatusTeapot) // duplicate WriteHeader must not overwrite initial status
+		_, _ = w.Write([]byte("ok"))
+	})))
+
+	// Healthy /healthz is suppressed at info level.
+	healthReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	healthReq.RemoteAddr = "10.0.0.1:8080"
+	h.ServeHTTP(httptest.NewRecorder(), healthReq)
+	if buf.Len() != 0 {
+		t.Fatalf("expected healthy /healthz to be omitted at info level, got %s", buf.String())
+	}
+
+	// API request logs resolved client IP, request_id, and first status code.
+	apiReq := httptest.NewRequest(http.MethodPost, "/api/v1/items", nil)
+	apiReq.RemoteAddr = "10.0.0.1:8080"
+	apiReq.Header.Set("X-Forwarded-For", "198.51.100.42")
+	h.ServeHTTP(httptest.NewRecorder(), apiReq)
+
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("decode access log JSON: %v", err)
+	}
+	if entry["remote_ip"] != "198.51.100.42" {
+		t.Fatalf("expected resolved remote_ip 198.51.100.42, got %v", entry["remote_ip"])
+	}
+	if status, ok := entry["status"].(float64); !ok || int(status) != http.StatusCreated {
+		t.Fatalf("expected status 201, got %v", entry["status"])
+	}
+	if entry["request_id"] == "" {
+		t.Fatalf("expected request_id in access log")
 	}
 }

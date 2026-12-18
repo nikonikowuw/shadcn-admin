@@ -108,3 +108,20 @@ func TestNormalizePagination(t *testing.T) {
 		t.Fatalf("got (%d, %d, %d), want (3, %d, 40)", p, s, o, database.DefaultPageSize)
 	}
 }
+
+func TestEscapeLikePattern(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "plain", want: "plain"},
+		{in: "100%", want: `100\%`},
+		{in: "a_b", want: `a\_b`},
+		{in: `a\b%c_d`, want: `a\\b\%c\_d`},
+	}
+	for _, tc := range cases {
+		if got := database.EscapeLikePattern(tc.in); got != tc.want {
+			t.Errorf("EscapeLikePattern(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

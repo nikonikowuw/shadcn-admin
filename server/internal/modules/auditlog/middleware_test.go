@@ -3,10 +3,14 @@ package auditlog
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -113,5 +117,121 @@ func TestMiddlewareCapturesWriteAndScrubsSecrets(t *testing.T) {
 	}
 	if lg.FailReason != "invalid email or password" {
 		t.Fatalf("unexpected fail reason: %q", lg.FailReason)
+	}
+}
+
+type trackingBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *trackingBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestMiddlewareRedactsOversizedNonJSONAndPreservesUTF8AndClose(t *testing.T) {
+	writer := &memoryWriter{}
+	recorder := NewRecorder(writer, nil, 16)
+
+	workerCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		recorder.Worker()(workerCtx)
+		close(done)
+	}()
+
+	ipResolver, err := middleware.NewIPResolver(nil)
+	if err != nil {
+		t.Fatalf("new ip resolver: %v", err)
+	}
+
+	handler := Middleware(recorder, ipResolver)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		_, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusBadRequest)
+		longErr := strings.Repeat("错", 300)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"code":    "ERR",
+			"message": longErr,
+		})
+	}))
+
+	oversizedJSON := `{"password":"super-secret-value","padding":"` + strings.Repeat("a", 9000) + `"}`
+	tb1 := &trackingBody{Reader: strings.NewReader(oversizedJSON)}
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/users", tb1)
+	req1.Header.Set("User-Agent", strings.Repeat("中", 300))
+	handler.ServeHTTP(httptest.NewRecorder(), req1)
+	if !tb1.closed {
+		t.Fatal("expected restored request body Close() to close original body")
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/users", strings.NewReader("email=a@b.com&password=form-secret-password"))
+	handler.ServeHTTP(httptest.NewRecorder(), req2)
+
+	validLarge := map[string]any{
+		"raw_key":       "sk_admin_123456",
+		"clientSecret":  "top-secret",
+		"client_secret": "top-secret-2",
+		"notes":         strings.Repeat("汉", 1500),
+	}
+	rawValidLarge, _ := json.Marshal(validLarge)
+	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys/1/revoke", bytes.NewReader(rawValidLarge))
+	handler.ServeHTTP(httptest.NewRecorder(), req3)
+
+	setupUserID := uuid.New()
+	setupHandler := Middleware(recorder, ipResolver)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":    setupUserID.String(),
+			"email": "admin@example.com",
+		})
+	}))
+	setupReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/setup", strings.NewReader(`{"email":"admin@example.com","password":"Password123!"}`))
+	setupHandler.ServeHTTP(httptest.NewRecorder(), setupReq)
+
+	cancel()
+	<-done
+
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+
+	if len(writer.ops) != 3 {
+		t.Fatalf("expected 3 operation logs, got %d", len(writer.ops))
+	}
+
+	for i, op := range writer.ops {
+		if !utf8.ValidString(op.UserAgent) {
+			t.Fatalf("op[%d] UserAgent is invalid UTF-8", i)
+		}
+		if !utf8.ValidString(op.ErrorMessage) {
+			t.Fatalf("op[%d] ErrorMessage is invalid UTF-8", i)
+		}
+		if !utf8.ValidString(op.RequestBody) {
+			t.Fatalf("op[%d] RequestBody is invalid UTF-8", i)
+		}
+	}
+
+	if strings.Contains(writer.ops[0].RequestBody, "super-secret-value") {
+		t.Fatalf("oversized JSON leaked password: %s", writer.ops[0].RequestBody)
+	}
+	if writer.ops[0].RequestBody != redactedUnparsableBodyText {
+		t.Fatalf("expected redacted marker for oversized JSON, got %q", writer.ops[0].RequestBody)
+	}
+	if strings.Contains(writer.ops[1].RequestBody, "form-secret-password") {
+		t.Fatalf("non-JSON payload leaked password: %s", writer.ops[1].RequestBody)
+	}
+	if strings.Contains(writer.ops[2].RequestBody, "sk_admin_123456") || strings.Contains(writer.ops[2].RequestBody, "top-secret-2") {
+		t.Fatalf("api key / client_secret leaked: %s", writer.ops[2].RequestBody)
+	}
+	if writer.ops[2].Action != "revoke" {
+		t.Fatalf("expected action revoke, got %q", writer.ops[2].Action)
+	}
+
+	if len(writer.logins) != 1 {
+		t.Fatalf("expected 1 login log, got %d", len(writer.logins))
+	}
+	if writer.logins[0].UserID == nil || *writer.logins[0].UserID != setupUserID {
+		t.Fatalf("expected setup user_id %s, got %v", setupUserID, writer.logins[0].UserID)
 	}
 }
