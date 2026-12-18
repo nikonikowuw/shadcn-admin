@@ -4,7 +4,8 @@
     "system": "系统管理",
     "system_users": "用户管理",
     "system_roles": "角色管理",
-    "system_permissions": "权限树管理"
+    "system_permissions": "权限树管理",
+    "system_audit-logs": "审计日志"
   },
   "common": {
     "loading": "加载中...",
@@ -80,5 +81,50 @@
     "created": "权限节点已创建",
     "updated": "权限节点已更新",
     "deleted": "权限节点已删除"
+  },
+  "auditLogs": {
+    "title": "审计日志",
+    "description": "查看后台写操作记录与用户认证登录事件。",
+    "tabs": {
+      "operations": "操作日志",
+      "logins": "登录日志"
+    },
+    "filters": {
+      "searchOperations": "搜索路径、IP、请求 ID...",
+      "searchLogins": "搜索邮箱、IP、请求 ID...",
+      "allModules": "全部模块",
+      "allMethods": "全部方法",
+      "allEvents": "全部事件",
+      "allStatus": "全部状态",
+      "success": "成功",
+      "failed": "失败"
+    },
+    "columns": {
+      "time": "时间",
+      "module": "模块",
+      "method": "方法",
+      "path": "路径",
+      "status": "状态",
+      "latency": "耗时",
+      "clientIp": "客户端 IP",
+      "email": "邮箱",
+      "event": "事件",
+      "failReason": "失败原因",
+      "detail": "详情"
+    },
+    "detail": {
+      "operationTitle": "操作日志详情",
+      "loginTitle": "登录日志详情",
+      "requestId": "请求 ID",
+      "userId": "用户 ID",
+      "userRole": "角色",
+      "query": "查询参数",
+      "userAgent": "User-Agent",
+      "requestBody": "请求体（已脱敏）",
+      "errorMessage": "错误信息",
+      "empty": "无"
+    },
+    "empty": "暂无审计日志。",
+    "view": "查看"
   }
 }

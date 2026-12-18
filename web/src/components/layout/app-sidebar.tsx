@@ -1,4 +1,4 @@
-import { KeyRound, Settings, Shield, Users } from 'lucide-react'
+import { KeyRound, ScrollText, Settings, Shield, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
 import type { MenuNode } from '@/lib/api-client'
@@ -22,6 +22,7 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Users,
   Shield,
   KeyRound,
+  ScrollText,
 }
 
 function mapMenuNodes(

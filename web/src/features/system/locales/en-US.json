@@ -4,7 +4,8 @@
     "system": "System Management",
     "system_users": "User Management",
     "system_roles": "Role Management",
-    "system_permissions": "Permission Management"
+    "system_permissions": "Permission Management",
+    "system_audit-logs": "Audit Logs"
   },
   "common": {
     "loading": "Loading...",
@@ -80,5 +81,50 @@
     "created": "Permission created",
     "updated": "Permission updated",
     "deleted": "Permission deleted"
+  },
+  "auditLogs": {
+    "title": "Audit Logs",
+    "description": "Inspect administrative write operations and authentication events.",
+    "tabs": {
+      "operations": "Operation Logs",
+      "logins": "Login Logs"
+    },
+    "filters": {
+      "searchOperations": "Search path, IP, request ID...",
+      "searchLogins": "Search email, IP, request ID...",
+      "allModules": "All Modules",
+      "allMethods": "All Methods",
+      "allEvents": "All Events",
+      "allStatus": "All Status",
+      "success": "Success",
+      "failed": "Failed"
+    },
+    "columns": {
+      "time": "Time",
+      "module": "Module",
+      "method": "Method",
+      "path": "Path",
+      "status": "Status",
+      "latency": "Latency",
+      "clientIp": "Client IP",
+      "email": "Email",
+      "event": "Event",
+      "failReason": "Reason",
+      "detail": "Detail"
+    },
+    "detail": {
+      "operationTitle": "Operation Log Detail",
+      "loginTitle": "Login Log Detail",
+      "requestId": "Request ID",
+      "userId": "User ID",
+      "userRole": "Role",
+      "query": "Query",
+      "userAgent": "User Agent",
+      "requestBody": "Request Body (Sanitized)",
+      "errorMessage": "Error Message",
+      "empty": "None"
+    },
+    "empty": "No audit logs found.",
+    "view": "View"
   }
 }

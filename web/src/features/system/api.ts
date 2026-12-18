@@ -43,6 +43,52 @@ export interface PermissionNode {
   children: PermissionNode[]
 }
 
+export interface OperationLogItem {
+  id: string
+  request_id: string
+  user_id: string | null
+  user_role: string
+  module: string
+  action: string
+  method: string
+  path: string
+  query: string
+  status_code: number
+  latency_ms: number
+  client_ip: string
+  user_agent: string
+  request_body: string
+  error_message: string
+  created_at: string
+}
+
+export interface OperationLogListResponse {
+  items: OperationLogItem[]
+  total: number
+  page: number
+  limit: number
+}
+
+export interface LoginLogItem {
+  id: string
+  request_id: string
+  user_id: string | null
+  email: string
+  event: 'login' | 'logout' | 'register' | 'setup' | 'refresh_failed'
+  status: 'success' | 'failed'
+  client_ip: string
+  user_agent: string
+  fail_reason: string
+  created_at: string
+}
+
+export interface LoginLogListResponse {
+  items: LoginLogItem[]
+  total: number
+  page: number
+  limit: number
+}
+
 export const systemApi = {
   // Users
   listUsers: (params?: {
@@ -147,4 +193,44 @@ export const systemApi = {
     }),
   deletePermission: (id: string) =>
     apiRequest<void>(`/permissions/${id}`, { method: 'DELETE' }),
+
+  // Audit Logs
+  listOperationLogs: (params?: {
+    search?: string
+    module?: string
+    method?: string
+    status?: string
+    page?: number
+    limit?: number
+  }) => {
+    const sp = new URLSearchParams()
+    if (params?.search) sp.set('search', params.search)
+    if (params?.module) sp.set('module', params.module)
+    if (params?.method) sp.set('method', params.method)
+    if (params?.status) sp.set('status', params.status)
+    if (params?.page) sp.set('page', String(params.page))
+    if (params?.limit) sp.set('limit', String(params.limit))
+    const qs = sp.toString()
+    return apiRequest<OperationLogListResponse>(
+      `/audit-logs/operations${qs ? `?${qs}` : ''}`
+    )
+  },
+  listLoginLogs: (params?: {
+    search?: string
+    event?: string
+    status?: string
+    page?: number
+    limit?: number
+  }) => {
+    const sp = new URLSearchParams()
+    if (params?.search) sp.set('search', params.search)
+    if (params?.event) sp.set('event', params.event)
+    if (params?.status) sp.set('status', params.status)
+    if (params?.page) sp.set('page', String(params.page))
+    if (params?.limit) sp.set('limit', String(params.limit))
+    const qs = sp.toString()
+    return apiRequest<LoginLogListResponse>(
+      `/audit-logs/logins${qs ? `?${qs}` : ''}`
+    )
+  },
 }
