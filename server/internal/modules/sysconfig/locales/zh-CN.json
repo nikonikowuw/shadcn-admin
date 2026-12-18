@@ -3,6 +3,7 @@
   "CONFIG_ALREADY_EXISTS": "参数键已存在。",
   "CONFIG_VALUE_INVALID": "参数值不符合所选数据类型。",
   "CONFIG_SYSTEM_IMMUTABLE": "系统内置参数不可删除或更改数据类型。",
+  "CONFIG_SENSITIVE_PUBLIC": "敏感参数键禁止设置为公开可见。",
   "DICT_TYPE_NOT_FOUND": "字典类型不存在。",
   "DICT_TYPE_ALREADY_EXISTS": "字典类型编码已存在。",
   "DICT_TYPE_SYSTEM_IMMUTABLE": "系统内置字典类型不可删除或禁用。",

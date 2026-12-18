@@ -12,6 +12,7 @@ const (
 	CodeConfigAlreadyExists     = "CONFIG_ALREADY_EXISTS"
 	CodeConfigValueInvalid      = "CONFIG_VALUE_INVALID"
 	CodeConfigSystemImmutable   = "CONFIG_SYSTEM_IMMUTABLE"
+	CodeConfigSensitivePublic   = "CONFIG_SENSITIVE_PUBLIC"
 	CodeDictTypeNotFound        = "DICT_TYPE_NOT_FOUND"
 	CodeDictTypeAlreadyExists   = "DICT_TYPE_ALREADY_EXISTS"
 	CodeDictTypeSystemImmutable = "DICT_TYPE_SYSTEM_IMMUTABLE"
@@ -45,6 +46,10 @@ func errConfigValueInvalid(reason string) *apperr.AppError {
 
 func errConfigSystemImmutable() *apperr.AppError {
 	return apperr.Forbidden(CodeConfigSystemImmutable, "system configuration cannot be deleted or have its type changed")
+}
+
+func errConfigSensitivePublic() *apperr.AppError {
+	return apperr.BadRequest(CodeConfigSensitivePublic, "sensitive configuration keys cannot be exposed publicly")
 }
 
 func errDictTypeNotFound() *apperr.AppError {

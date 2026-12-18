@@ -3,6 +3,7 @@
   "CONFIG_ALREADY_EXISTS": "Configuration key already exists.",
   "CONFIG_VALUE_INVALID": "Configuration value does not match the declared type.",
   "CONFIG_SYSTEM_IMMUTABLE": "System configuration cannot be deleted or have its type changed.",
+  "CONFIG_SENSITIVE_PUBLIC": "Sensitive configuration keys cannot be exposed publicly.",
   "DICT_TYPE_NOT_FOUND": "Dictionary type was not found.",
   "DICT_TYPE_ALREADY_EXISTS": "Dictionary type code already exists.",
   "DICT_TYPE_SYSTEM_IMMUTABLE": "System dictionary type cannot be deleted or disabled.",

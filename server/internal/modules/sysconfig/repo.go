@@ -36,6 +36,15 @@ func (r *Repo) ListConfigs(ctx context.Context, group, search string) ([]ConfigD
 	return out, nil
 }
 
+// ListConfigGroups returns all distinct parameter group names in ascending order.
+func (r *Repo) ListConfigGroups(ctx context.Context) ([]string, error) {
+	groups, err := r.queries.ListConfigGroups(ctx)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return groups, nil
+}
+
 // ListPublicConfigs returns only parameters marked is_public = true.
 func (r *Repo) ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error) {
 	rows, err := r.queries.ListPublicConfigs(ctx)

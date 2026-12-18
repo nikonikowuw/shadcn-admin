@@ -2,6 +2,7 @@ package auditlog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,6 +17,26 @@ import (
 	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
 )
+
+// MiddlewareOption customizes audit log middleware behavior.
+type MiddlewareOption func(*middlewareConfig)
+
+type middlewareConfig struct {
+	configKeyLookup func(ctx context.Context, id uuid.UUID) (string, bool)
+	sensitiveKeyFn  func(key string) bool
+}
+
+// WithConfigRedaction enables KV-aware redaction of the "value" field on
+// /api/v1/configs write operations whose configuration key is sensitive.
+func WithConfigRedaction(
+	lookup func(ctx context.Context, id uuid.UUID) (string, bool),
+	isSensitive func(key string) bool,
+) MiddlewareOption {
+	return func(c *middlewareConfig) {
+		c.configKeyLookup = lookup
+		c.sensitiveKeyFn = isSensitive
+	}
+}
 
 const (
 	maxCapturedRequestBytes    = 8 * 1024
@@ -61,7 +82,14 @@ var sensitiveKeys = map[string]struct{}{
 
 // Middleware automatically captures both authentication events (login_logs) and
 // administrative write operations (operation_logs) and dispatches them asynchronously.
-func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http.Handler) http.Handler {
+func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...MiddlewareOption) func(http.Handler) http.Handler {
+	var cfg middlewareConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if recorder == nil {
@@ -87,6 +115,10 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 			}
 
 			next.ServeHTTP(rec, r)
+
+			// Resolve KV config sensitivity after auth/RBAC middleware so unauthenticated
+			// PATCH/PUT probes cannot trigger database lookups before being rejected.
+			forceRedactConfigValue := shouldRedactConfigValue(ctx, r.Method, r.URL.Path, rawBody, rec.statusCode, &cfg)
 
 			clientIP := ""
 			if ipResolver != nil {
@@ -150,7 +182,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver) func(http
 				LatencyMs:    time.Since(start).Milliseconds(),
 				ClientIp:     clientIP,
 				UserAgent:    userAgent,
-				RequestBody:  sanitizeRequestBody(rawBody, bodyTruncated),
+				RequestBody:  sanitizeRequestBody(rawBody, bodyTruncated, forceRedactConfigValue),
 				ErrorMessage: truncateUTF8(errMsg, 512),
 				CreatedAt:    time.Now().UTC(),
 			})
@@ -285,7 +317,53 @@ func readAndRestoreBody(r *http.Request) ([]byte, bool) {
 	return data, false
 }
 
-func sanitizeRequestBody(raw []byte, truncated bool) string {
+func shouldRedactConfigValue(
+	ctx context.Context,
+	method, path string,
+	rawBody []byte,
+	statusCode int,
+	cfg *middlewareConfig,
+) bool {
+	if cfg == nil || cfg.sensitiveKeyFn == nil {
+		return false
+	}
+	trimmed := strings.TrimSuffix(path, "/")
+	if trimmed == "/api/v1/configs" && method == http.MethodPost {
+		var body struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal(rawBody, &body); err != nil {
+			// Fail closed if a config payload cannot be inspected.
+			return true
+		}
+		return cfg.sensitiveKeyFn(body.Key)
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "/api/v1/configs/"); ok && (method == http.MethodPatch || method == http.MethodPut) {
+		if strings.Contains(rest, "/") {
+			return false
+		}
+		// Never hit the DB for rejected auth/permission requests; fail closed instead.
+		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+			return true
+		}
+		if cfg.configKeyLookup == nil {
+			return true
+		}
+		id, err := uuid.Parse(rest)
+		if err != nil {
+			return true
+		}
+		key, found := cfg.configKeyLookup(ctx, id)
+		if !found {
+			// Fail closed when the target config key cannot be resolved.
+			return true
+		}
+		return cfg.sensitiveKeyFn(key)
+	}
+	return false
+}
+
+func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return ""
@@ -296,6 +374,13 @@ func sanitizeRequestBody(raw []byte, truncated bool) string {
 	var payload any
 	if err := json.Unmarshal(trimmed, &payload); err == nil {
 		scrubSensitive(payload)
+		if redactConfigValue {
+			if m, ok := payload.(map[string]any); ok {
+				if _, exists := m["value"]; exists {
+					m["value"] = "[REDACTED]"
+				}
+			}
+		}
 		if encoded, err := json.Marshal(payload); err == nil {
 			return truncateUTF8(string(encoded), maxStoredRequestBytes)
 		}

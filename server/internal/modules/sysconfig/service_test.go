@@ -2,7 +2,9 @@ package sysconfig
 
 import (
 	"context"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,9 +14,12 @@ import (
 )
 
 type memoryStore struct {
-	configs map[uuid.UUID]ConfigDTO
-	types   map[uuid.UUID]DictTypeDTO
-	items   map[uuid.UUID]DictItemDTO
+	mu         sync.Mutex
+	configs    map[uuid.UUID]ConfigDTO
+	types      map[uuid.UUID]DictTypeDTO
+	items      map[uuid.UUID]DictItemDTO
+	pubQueries int
+	keyQueries int
 }
 
 func newMemoryStore() *memoryStore {
@@ -33,7 +38,23 @@ func (m *memoryStore) ListConfigs(_ context.Context, _, _ string) ([]ConfigDTO, 
 	return out, nil
 }
 
+func (m *memoryStore) ListConfigGroups(_ context.Context) ([]string, error) {
+	seen := make(map[string]struct{})
+	for _, c := range m.configs {
+		seen[c.GroupName] = struct{}{}
+	}
+	out := make([]string, 0, len(seen))
+	for g := range seen {
+		out = append(out, g)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 func (m *memoryStore) ListPublicConfigs(_ context.Context) ([]PublicConfigDTO, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pubQueries++
 	out := make([]PublicConfigDTO, 0)
 	for _, c := range m.configs {
 		if c.IsPublic {
@@ -44,6 +65,8 @@ func (m *memoryStore) ListPublicConfigs(_ context.Context) ([]PublicConfigDTO, e
 }
 
 func (m *memoryStore) GetConfigByID(_ context.Context, id uuid.UUID) (ConfigDTO, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	c, ok := m.configs[id]
 	if !ok {
 		return ConfigDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
@@ -52,6 +75,9 @@ func (m *memoryStore) GetConfigByID(_ context.Context, id uuid.UUID) (ConfigDTO,
 }
 
 func (m *memoryStore) GetConfigByKey(_ context.Context, key string) (ConfigDTO, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keyQueries++
 	for _, c := range m.configs {
 		if strings.EqualFold(c.Key, key) {
 			return c, nil
@@ -61,6 +87,8 @@ func (m *memoryStore) GetConfigByKey(_ context.Context, key string) (ConfigDTO, 
 }
 
 func (m *memoryStore) CreateConfig(_ context.Context, arg *sysconfigdb.CreateConfigParams) (ConfigDTO, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, c := range m.configs {
 		if strings.EqualFold(c.Key, arg.ConfigKey) {
 			return ConfigDTO{}, apperr.Conflict(apperr.CodeConflict, "conflict")
@@ -80,6 +108,8 @@ func (m *memoryStore) CreateConfig(_ context.Context, arg *sysconfigdb.CreateCon
 }
 
 func (m *memoryStore) UpdateConfig(_ context.Context, arg *sysconfigdb.UpdateConfigParams) (ConfigDTO, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	c, ok := m.configs[arg.ID]
 	if !ok {
 		return ConfigDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
@@ -94,6 +124,8 @@ func (m *memoryStore) UpdateConfig(_ context.Context, arg *sysconfigdb.UpdateCon
 }
 
 func (m *memoryStore) DeleteConfig(_ context.Context, id uuid.UUID) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if _, ok := m.configs[id]; !ok {
 		return 0, nil
 	}
@@ -283,16 +315,134 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	// System config allows value updates, blocks type change and deletion.
 	sysID := uuid.Must(uuid.NewV7())
 	store.configs[sysID] = ConfigDTO{ID: sysID, Key: "site.name", Value: "Tianshu", ValueType: ValueTypeString, GroupName: "general", IsSystem: true}
-	if _, immErr := svc.UpdateConfig(ctx, sysID, UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
+	if _, immErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on type change, got %v", immErr)
 	}
 	if delErr := svc.DeleteConfig(ctx, sysID); !isAppErrCode(delErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on delete, got %v", delErr)
 	}
-	updated, err := svc.UpdateConfig(ctx, sysID, UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString, IsPublic: true})
+	updated, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString, IsPublic: true})
 	if err != nil || updated.Value != "Acme Console" {
 		t.Fatalf("expected system config value update to succeed, got %+v err=%v", updated, err)
 	}
+
+	// Strict number validation rejects Go-only ParseFloat extensions.
+	for _, bad := range []string{"NaN", "Inf", "1_000", "0x1p2", "+1"} {
+		if _, numErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.bad", Value: bad, ValueType: ValueTypeNumber}); !isAppErrCode(numErr, CodeConfigValueInvalid) {
+			t.Fatalf("expected invalid number error for %q, got %v", bad, numErr)
+		}
+	}
+	numCfg, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.good", Value: "-3.14e2", ValueType: ValueTypeNumber, GroupName: "  Security  "})
+	if err != nil {
+		t.Fatalf("CreateConfig number: %v", err)
+	}
+	if numCfg.GroupName != "security" {
+		t.Fatalf("expected lowercase group 'security', got %q", numCfg.GroupName)
+	}
+
+	// Sensitive keys (including camelCase and joined variants) cannot be exposed publicly.
+	for _, key := range []string{
+		"smtp.password",
+		"smtpPassword",
+		"auth.jwt_secret",
+		"jwtSecret",
+		"openai.api_key",
+		"openaiApiKey",
+		"HTTPAuthKey",
+		"webhook.token",
+		"accessToken",
+		"db.dsn",
+		"provider.secretkey",
+		"cloud.accesskey",
+		"git.sshkey",
+	} {
+		if !IsSensitiveKey(key) {
+			t.Fatalf("expected %q to be classified sensitive", key)
+		}
+		if _, sensErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: key, Value: "x", ValueType: ValueTypeString, IsPublic: true}); !isAppErrCode(sensErr, CodeConfigSensitivePublic) {
+			t.Fatalf("expected sensitive public rejection for %q, got %v", key, sensErr)
+		}
+	}
+	for _, safeKey := range []string{"security.password_min_length", "security.passwordMinLength", "site.name", "feature.registration_enabled"} {
+		if IsSensitiveKey(safeKey) {
+			t.Fatalf("%q must not be classified sensitive", safeKey)
+		}
+	}
+
+	// Known key domain validation enforces integer [8, 72] for security.password_min_length.
+	for _, badLen := range []string{"12.5", "7", "73", "-3"} {
+		if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: badLen, ValueType: ValueTypeNumber}); !isAppErrCode(domErr, CodeConfigValueInvalid) {
+			t.Fatalf("expected domain validation error for password_min_length=%q, got %v", badLen, domErr)
+		}
+	}
+	if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: "12", ValueType: ValueTypeNumber}); domErr != nil {
+		t.Fatalf("expected valid password_min_length=12 to succeed, got %v", domErr)
+	}
+
+	// Typed Lookup helpers cache results and invalidate on update.
+	minLen, found, lookupErr := svc.LookupInt(ctx, "security.password_min_length")
+	if lookupErr != nil || !found || minLen != 12 {
+		t.Fatalf("LookupInt: val=%d found=%v err=%v", minLen, found, lookupErr)
+	}
+	keyQueriesAfterFirst := store.keyQueries
+	if minLen2, found2, lookupErr2 := svc.LookupInt(ctx, "SECURITY.PASSWORD_MIN_LENGTH"); lookupErr2 != nil || !found2 || minLen2 != 12 || store.keyQueries != keyQueriesAfterFirst {
+		t.Fatalf("expected cached LookupInt hit: queries=%d->%d val=%d found=%v err=%v", keyQueriesAfterFirst, store.keyQueries, minLen2, found2, lookupErr2)
+	}
+
+	// Public config cache serves repeated reads and invalidates on write.
+	pubBefore, etagBefore, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil || len(pubBefore) == 0 || etagBefore == "" {
+		t.Fatalf("ListPublicConfigsCached initial: len=%d etag=%q err=%v", len(pubBefore), etagBefore, err)
+	}
+	queriesAfterFirst := store.pubQueries
+	if _, etagSecond, cacheErr := svc.ListPublicConfigsCached(ctx); cacheErr != nil || etagSecond != etagBefore || store.pubQueries != queriesAfterFirst {
+		t.Fatalf("expected cached hit without extra DB query: queries=%d->%d etag=%q err=%v", queriesAfterFirst, store.pubQueries, etagSecond, cacheErr)
+	}
+	if _, updErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Renamed Console", ValueType: ValueTypeString, IsPublic: true}); updErr != nil {
+		t.Fatalf("UpdateConfig invalidate cache: %v", updErr)
+	}
+	_, etagAfter, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil || etagAfter == etagBefore || store.pubQueries != queriesAfterFirst+1 {
+		t.Fatalf("expected cache invalidation and new ETag after update: queries=%d->%d etagBefore=%q etagAfter=%q err=%v", queriesAfterFirst, store.pubQueries, etagBefore, etagAfter, err)
+	}
+
+	// Weak ETag comparison per RFC 9110.
+	if !etagMatches(`W/`+etagAfter, etagAfter) || !etagMatches(`"other", W/`+etagAfter, etagAfter) || etagMatches(`"mismatch"`, etagAfter) {
+		t.Fatalf("unexpected etagMatches behavior for %q", etagAfter)
+	}
+	if computePublicConfigsETag(nil) != computePublicConfigsETag([]PublicConfigDTO{}) {
+		t.Fatal("expected nil and empty public config slices to produce identical ETags")
+	}
+}
+
+func TestConfigCacheConcurrentInvalidate(t *testing.T) {
+	store := newMemoryStore()
+	svc := NewService(store)
+	ctx := context.Background()
+
+	id := uuid.Must(uuid.NewV7())
+	store.configs[id] = ConfigDTO{ID: id, Key: "site.name", Value: "v0", ValueType: ValueTypeString, GroupName: "general", IsPublic: true}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for j := range 25 {
+				if (worker+j)%5 == 0 {
+					_, _ = svc.UpdateConfig(ctx, id, &UpdateConfigRequest{
+						Value:     "v-" + uuid.NewString()[:4],
+						ValueType: ValueTypeString,
+						IsPublic:  true,
+					})
+				} else {
+					_, _, _ = svc.ListPublicConfigsCached(ctx)
+					_, _, _ = svc.LookupString(ctx, "site.name")
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
 }
 
 func TestDictGuardsAndActiveLookup(t *testing.T) {

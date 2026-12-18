@@ -235,3 +235,128 @@ func TestMiddlewareRedactsOversizedNonJSONAndPreservesUTF8AndClose(t *testing.T)
 		t.Fatalf("expected setup user_id %s, got %v", setupUserID, writer.logins[0].UserID)
 	}
 }
+
+func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
+	writer := &memoryWriter{}
+	recorder := NewRecorder(writer, nil, 16)
+
+	workerCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		recorder.Worker()(workerCtx)
+		close(done)
+	}()
+
+	ipResolver, err := middleware.NewIPResolver(nil)
+	if err != nil {
+		t.Fatalf("new ip resolver: %v", err)
+	}
+
+	secretID := uuid.New()
+	publicID := uuid.New()
+	lookup := func(_ context.Context, id uuid.UUID) (string, bool) {
+		switch id {
+		case secretID:
+			return "smtp.password", true
+		case publicID:
+			return "site.name", true
+		default:
+			return "", false
+		}
+	}
+	isSensitive := func(key string) bool {
+		return strings.Contains(strings.ToLower(key), "password") || strings.Contains(strings.ToLower(key), "secret")
+	}
+
+	handler := Middleware(recorder, ipResolver, WithConfigRedaction(lookup, isSensitive))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// POST sensitive key must redact value.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/configs", strings.NewReader(`{"key":"auth.jwt_secret","value":"top-secret-123"}`)))
+	// POST non-sensitive key preserves value.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/configs", strings.NewReader(`{"key":"site.name","value":"Tianshu"}`)))
+	// PATCH sensitive ID must redact value.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+secretID.String(), strings.NewReader(`{"value":"hunter2"}`)))
+	// PATCH non-sensitive ID preserves value.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+publicID.String(), strings.NewReader(`{"value":"Acme"}`)))
+	// PATCH unknown ID fails closed and redacts value.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+uuid.New().String(), strings.NewReader(`{"value":"maybe-secret"}`)))
+
+	cancel()
+	<-done
+
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+
+	if len(writer.ops) != 5 {
+		t.Fatalf("expected 5 operation logs, got %d", len(writer.ops))
+	}
+	if strings.Contains(writer.ops[0].RequestBody, "top-secret-123") || !strings.Contains(writer.ops[0].RequestBody, "[REDACTED]") {
+		t.Fatalf("POST sensitive config leaked value: %s", writer.ops[0].RequestBody)
+	}
+	if !strings.Contains(writer.ops[1].RequestBody, "Tianshu") {
+		t.Fatalf("POST public config should preserve value: %s", writer.ops[1].RequestBody)
+	}
+	if strings.Contains(writer.ops[2].RequestBody, "hunter2") || !strings.Contains(writer.ops[2].RequestBody, "[REDACTED]") {
+		t.Fatalf("PATCH sensitive config leaked value: %s", writer.ops[2].RequestBody)
+	}
+	if !strings.Contains(writer.ops[3].RequestBody, "Acme") {
+		t.Fatalf("PATCH public config should preserve value: %s", writer.ops[3].RequestBody)
+	}
+	if strings.Contains(writer.ops[4].RequestBody, "maybe-secret") || !strings.Contains(writer.ops[4].RequestBody, "[REDACTED]") {
+		t.Fatalf("PATCH unknown config should fail closed: %s", writer.ops[4].RequestBody)
+	}
+}
+
+func TestMiddlewareSkipsConfigLookupOnUnauthorizedPatch(t *testing.T) {
+	writer := &memoryWriter{}
+	recorder := NewRecorder(writer, nil, 8)
+
+	workerCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		recorder.Worker()(workerCtx)
+		close(done)
+	}()
+
+	ipResolver, err := middleware.NewIPResolver(nil)
+	if err != nil {
+		t.Fatalf("new ip resolver: %v", err)
+	}
+
+	lookupCalls := 0
+	lookup := func(_ context.Context, _ uuid.UUID) (string, bool) {
+		lookupCalls++
+		return "site.name", true
+	}
+	isSensitive := func(_ string) bool { return false }
+
+	authFailHandler := Middleware(recorder, ipResolver, WithConfigRedaction(lookup, isSensitive))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	authFailHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+uuid.New().String(), strings.NewReader(`{"value":"secret-probe"}`)))
+
+	forbiddenHandler := Middleware(recorder, ipResolver, WithConfigRedaction(lookup, isSensitive))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	forbiddenHandler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+uuid.New().String(), strings.NewReader(`{"value":"forbidden-probe"}`)))
+
+	cancel()
+	<-done
+
+	if lookupCalls != 0 {
+		t.Fatalf("expected zero DB lookups for 401/403 PATCH requests, got %d", lookupCalls)
+	}
+
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	if len(writer.ops) != 2 {
+		t.Fatalf("expected 2 operation logs, got %d", len(writer.ops))
+	}
+	for i, op := range writer.ops {
+		if !strings.Contains(op.RequestBody, "[REDACTED]") {
+			t.Fatalf("op[%d] expected fail-closed redaction, got %s", i, op.RequestBody)
+		}
+	}
+}

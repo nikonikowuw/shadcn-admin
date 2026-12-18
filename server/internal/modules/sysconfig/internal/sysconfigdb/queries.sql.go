@@ -196,6 +196,7 @@ func (q *Queries) CreateDictType(ctx context.Context, arg CreateDictTypeParams) 
 const deleteConfig = `-- name: DeleteConfig :execrows
 DELETE FROM sys_configs
 WHERE id = $1
+  AND is_system = FALSE
 `
 
 func (q *Queries) DeleteConfig(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -449,6 +450,32 @@ func (q *Queries) ListActiveDictItemsByTypeCode(ctx context.Context, lower strin
 	return items, nil
 }
 
+const listConfigGroups = `-- name: ListConfigGroups :many
+SELECT DISTINCT group_name
+FROM sys_configs
+ORDER BY group_name ASC
+`
+
+func (q *Queries) ListConfigGroups(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listConfigGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var group_name string
+		if err := rows.Scan(&group_name); err != nil {
+			return nil, err
+		}
+		items = append(items, group_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConfigs = `-- name: ListConfigs :many
 SELECT
   id,
@@ -673,6 +700,7 @@ SET
   is_public = $6,
   updated_at = NOW()
 WHERE id = $1
+  AND (is_system = FALSE OR value_type = $3)
 RETURNING
   id,
   config_key,

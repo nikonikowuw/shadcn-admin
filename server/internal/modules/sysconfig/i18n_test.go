@@ -19,6 +19,7 @@ func TestLocaleBundlesCoverSysconfigErrorCodes(t *testing.T) {
 		CodeConfigAlreadyExists,
 		CodeConfigValueInvalid,
 		CodeConfigSystemImmutable,
+		CodeConfigSensitivePublic,
 		CodeDictTypeNotFound,
 		CodeDictTypeAlreadyExists,
 		CodeDictTypeSystemImmutable,

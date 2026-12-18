@@ -194,3 +194,21 @@ func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
+
+// Password length policy bounds shared across auth and user modules.
+const (
+	MinPasswordLength = 8
+	MaxPasswordLength = 72
+)
+
+// ClampPasswordMinLength constrains a runtime-configured password minimum length
+// into [MinPasswordLength, MaxPasswordLength].
+func ClampPasswordMinLength(configured int) int {
+	if configured < MinPasswordLength {
+		return MinPasswordLength
+	}
+	if configured > MaxPasswordLength {
+		return MaxPasswordLength
+	}
+	return configured
+}

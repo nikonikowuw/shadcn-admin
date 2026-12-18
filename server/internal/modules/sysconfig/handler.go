@@ -2,6 +2,7 @@ package sysconfig
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -28,14 +29,44 @@ func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) ht
 	}
 }
 
-// ListPublicConfigs handles GET /api/v1/configs/public.
+// ListPublicConfigs handles GET /api/v1/configs/public with ETag validation.
 func (h *Handler) ListPublicConfigs(w http.ResponseWriter, r *http.Request) error {
-	items, err := h.svc.ListPublicConfigs(r.Context())
+	items, etag, err := h.svc.ListPublicConfigsCached(r.Context())
 	if err != nil {
 		return err
 	}
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", etag)
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
 	httpx.OK(w, items)
 	return nil
+}
+
+// ListConfigGroups handles GET /api/v1/configs/groups.
+func (h *Handler) ListConfigGroups(w http.ResponseWriter, r *http.Request) error {
+	groups, err := h.svc.ListConfigGroups(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, groups)
+	return nil
+}
+
+func etagMatches(ifNoneMatch, etag string) bool {
+	if ifNoneMatch == "" || etag == "" {
+		return false
+	}
+	target := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+		tag := strings.TrimSpace(candidate)
+		if tag == "*" || strings.TrimPrefix(tag, "W/") == target {
+			return true
+		}
+	}
+	return false
 }
 
 // ListConfigs handles GET /api/v1/configs.
@@ -76,7 +107,7 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	updated, err := h.svc.UpdateConfig(r.Context(), id, req)
+	updated, err := h.svc.UpdateConfig(r.Context(), id, &req)
 	if err != nil {
 		return err
 	}

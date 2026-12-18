@@ -2,26 +2,161 @@ package sysconfig
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode"
 
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/sysconfig/internal/sysconfigdb"
 	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/security"
 )
 
 var (
-	configKeyPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{1,99}$`)
-	dictCodePattern  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,63}$`)
+	configKeyPattern    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{1,99}$`)
+	dictCodePattern     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,63}$`)
+	strictNumberPattern = regexp.MustCompile(`^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`)
+
+	sensitiveSingleSegments = map[string]struct{}{
+		"secret":        {},
+		"secrets":       {},
+		"token":         {},
+		"tokens":        {},
+		"apikey":        {},
+		"secretkey":     {},
+		"accesskey":     {},
+		"signingkey":    {},
+		"masterkey":     {},
+		"encryptionkey": {},
+		"authkey":       {},
+		"webhooksecret": {},
+		"sshkey":        {},
+		"bearer":        {},
+		"passphrase":    {},
+		"dsn":           {},
+		"credential":    {},
+		"credentials":   {},
+		"jwt":           {},
+		"privatekey":    {},
+		"clientsecret":  {},
+	}
+	sensitivePairSegments = map[string]struct{}{
+		"api:key":        {},
+		"private:key":    {},
+		"access:key":     {},
+		"secret:key":     {},
+		"client:secret":  {},
+		"signing:key":    {},
+		"master:key":     {},
+		"encryption:key": {},
+		"auth:key":       {},
+		"webhook:secret": {},
+		"ssh:key":        {},
+	}
+	passwordSegments = map[string]struct{}{
+		"password": {},
+		"passwd":   {},
+		"pwd":      {},
+	}
+	passwordPolicyQualifiers = map[string]struct{}{
+		"min":        {},
+		"max":        {},
+		"length":     {},
+		"policy":     {},
+		"ttl":        {},
+		"expire":     {},
+		"expiry":     {},
+		"age":        {},
+		"history":    {},
+		"complexity": {},
+		"rules":      {},
+	}
+	passwordValueQualifiers = map[string]struct{}{
+		"default": {},
+		"value":   {},
+		"raw":     {},
+		"hash":    {},
+		"plain":   {},
+	}
 )
+
+func splitConfigKeyParts(key string) []string {
+	raw := strings.TrimSpace(key)
+	if raw == "" {
+		return nil
+	}
+	rawParts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '.' || r == '_' || r == '-' || r == ':'
+	})
+	parts := make([]string, 0, len(rawParts))
+	for _, seg := range rawParts {
+		runes := []rune(seg)
+		start := 0
+		for i := 1; i < len(runes); i++ {
+			prev := runes[i-1]
+			curr := runes[i]
+			nextIsLower := i+1 < len(runes) && unicode.IsLower(runes[i+1])
+			// Split on lower/digit -> Upper (smtpPassword, v2Token) and ACRONYM -> Word (HTTPAuthKey).
+			isBoundary := (unicode.IsUpper(curr) && (unicode.IsLower(prev) || unicode.IsDigit(prev))) ||
+				(unicode.IsUpper(curr) && unicode.IsUpper(prev) && nextIsLower)
+			if isBoundary {
+				parts = append(parts, strings.ToLower(string(runes[start:i])))
+				start = i
+			}
+		}
+		if start < len(runes) {
+			parts = append(parts, strings.ToLower(string(runes[start:])))
+		}
+	}
+	return parts
+}
+
+// IsSensitiveKey reports whether a configuration key likely holds credentials or secrets
+// and must therefore be blocked from public exposure and redacted in audit logs.
+// Policy knobs such as "security.password_min_length" are intentionally allowed.
+func IsSensitiveKey(key string) bool {
+	parts := splitConfigKeyParts(key)
+	if len(parts) == 0 {
+		return false
+	}
+	hasPassword := false
+	hasPolicyQualifier := false
+	hasValueQualifier := false
+	for i, part := range parts {
+		if _, ok := sensitiveSingleSegments[part]; ok {
+			return true
+		}
+		if i+1 < len(parts) {
+			if _, ok := sensitivePairSegments[part+":"+parts[i+1]]; ok {
+				return true
+			}
+		}
+		if _, ok := passwordSegments[part]; ok {
+			hasPassword = true
+		}
+		if _, ok := passwordPolicyQualifiers[part]; ok {
+			hasPolicyQualifier = true
+		}
+		if _, ok := passwordValueQualifiers[part]; ok {
+			hasValueQualifier = true
+		}
+	}
+	return hasPassword && (!hasPolicyQualifier || hasValueQualifier)
+}
 
 // Store defines the persistence contract required by Service.
 type Store interface {
 	ListConfigs(ctx context.Context, group, search string) ([]ConfigDTO, error)
+	ListConfigGroups(ctx context.Context) ([]string, error)
 	ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error)
 	GetConfigByID(ctx context.Context, id uuid.UUID) (ConfigDTO, error)
 	GetConfigByKey(ctx context.Context, key string) (ConfigDTO, error)
@@ -44,24 +179,117 @@ type Store interface {
 	DeleteDictItem(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
-// Service implements validation, system-entry protection, and CRUD for system configs and dictionaries.
+type cachedConfigEntry struct {
+	found bool
+	value string
+}
+
+type configCache struct {
+	pubLoaded bool
+	gen       uint64
+	pubItems  []PublicConfigDTO
+	pubETag   string
+	byKey     map[string]cachedConfigEntry
+}
+
+// Service implements validation, system-entry protection, caching,
+// and CRUD for system configs and dictionaries.
 type Service struct {
-	repo Store
+	repo    Store
+	cacheMu sync.RWMutex
+	cache   configCache
 }
 
 // NewService constructs a sysconfig Service.
 func NewService(repo Store) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo: repo,
+		cache: configCache{
+			byKey: make(map[string]cachedConfigEntry),
+		},
+	}
+}
+
+func (s *Service) invalidateCache() {
+	s.cacheMu.Lock()
+	s.cache.pubLoaded = false
+	s.cache.pubItems = nil
+	s.cache.pubETag = ""
+	s.cache.byKey = make(map[string]cachedConfigEntry)
+	s.cache.gen++
+	s.cacheMu.Unlock()
 }
 
 // ListConfigs returns parameters matching optional filters.
 func (s *Service) ListConfigs(ctx context.Context, group, search string) ([]ConfigDTO, error) {
-	return s.repo.ListConfigs(ctx, strings.TrimSpace(group), strings.TrimSpace(search))
+	return s.repo.ListConfigs(ctx, strings.ToLower(strings.TrimSpace(group)), strings.TrimSpace(search))
+}
+
+// ListConfigGroups returns all distinct parameter group names.
+func (s *Service) ListConfigGroups(ctx context.Context) ([]string, error) {
+	return s.repo.ListConfigGroups(ctx)
 }
 
 // ListPublicConfigs returns parameters marked public for unauthenticated consumers.
 func (s *Service) ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error) {
-	return s.repo.ListPublicConfigs(ctx)
+	items, _, err := s.ListPublicConfigsCached(ctx)
+	return items, err
+}
+
+// ListPublicConfigsCached returns cached public parameters along with their ETag.
+// A generation counter prevents a stale in-flight database read from repopulating
+// the cache after a concurrent write invalidates it.
+func (s *Service) ListPublicConfigsCached(ctx context.Context) ([]PublicConfigDTO, string, error) {
+	s.cacheMu.RLock()
+	if s.cache.pubLoaded {
+		items := slices.Clone(s.cache.pubItems)
+		etag := s.cache.pubETag
+		s.cacheMu.RUnlock()
+		return items, etag, nil
+	}
+	gen := s.cache.gen
+	s.cacheMu.RUnlock()
+
+	items, err := s.repo.ListPublicConfigs(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	if items == nil {
+		items = []PublicConfigDTO{}
+	}
+	etag := computePublicConfigsETag(items)
+
+	s.cacheMu.Lock()
+	if s.cache.gen == gen {
+		s.cache.pubLoaded = true
+		s.cache.pubItems = slices.Clone(items)
+		s.cache.pubETag = etag
+	}
+	s.cacheMu.Unlock()
+
+	return items, etag, nil
+}
+
+func computePublicConfigsETag(items []PublicConfigDTO) string {
+	if items == nil {
+		items = []PublicConfigDTO{}
+	}
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	// Encoding a slice of plain string structs cannot fail; write digest over canonical JSON.
+	if err := enc.Encode(items); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%q", hex.EncodeToString(h.Sum(nil)[:16]))
+}
+
+// LookupConfigKeyByID returns the config key for id when found (used by audit middleware).
+func (s *Service) LookupConfigKeyByID(ctx context.Context, id uuid.UUID) (string, bool) {
+	item, err := s.repo.GetConfigByID(ctx, id)
+	if err != nil {
+		return "", false
+	}
+	return item.Key, true
 }
 
 // GetConfigByKey retrieves a single parameter by key (useful for downstream modules).
@@ -76,18 +304,99 @@ func (s *Service) GetConfigByKey(ctx context.Context, key string) (ConfigDTO, er
 	return item, nil
 }
 
+func (s *Service) lookupRawCached(ctx context.Context, key string) (value string, found bool, err error) {
+	norm := strings.ToLower(strings.TrimSpace(key))
+	s.cacheMu.RLock()
+	if entry, ok := s.cache.byKey[norm]; ok {
+		s.cacheMu.RUnlock()
+		return entry.value, entry.found, nil
+	}
+	gen := s.cache.gen
+	s.cacheMu.RUnlock()
+
+	item, err := s.repo.GetConfigByKey(ctx, norm)
+	var entry cachedConfigEntry
+	if err != nil {
+		if !isAppErrCode(err, apperr.CodeNotFound) {
+			return "", false, err
+		}
+		entry = cachedConfigEntry{found: false}
+	} else {
+		entry = cachedConfigEntry{found: true, value: item.Value}
+	}
+
+	s.cacheMu.Lock()
+	if s.cache.gen == gen {
+		if s.cache.byKey == nil {
+			s.cache.byKey = make(map[string]cachedConfigEntry)
+		}
+		s.cache.byKey[norm] = entry
+	}
+	s.cacheMu.Unlock()
+
+	return entry.value, entry.found, nil
+}
+
+// LookupString returns a cached string parameter value, distinguishing missing keys from DB errors.
+func (s *Service) LookupString(ctx context.Context, key string) (value string, found bool, err error) {
+	val, ok, err := s.lookupRawCached(ctx, key)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	if strings.TrimSpace(val) == "" {
+		return "", false, nil
+	}
+	return val, true, nil
+}
+
+// LookupBool returns a cached boolean parameter value, distinguishing missing/invalid keys from DB errors.
+func (s *Service) LookupBool(ctx context.Context, key string) (value, found bool, err error) {
+	val, ok, err := s.lookupRawCached(ctx, key)
+	if err != nil || !ok {
+		return false, false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(val)) {
+	case "true":
+		return true, true, nil
+	case "false":
+		return false, true, nil
+	default:
+		return false, false, nil
+	}
+}
+
+// LookupInt returns a cached integer parameter value, distinguishing missing/invalid keys from DB errors.
+func (s *Service) LookupInt(ctx context.Context, key string) (value int, found bool, err error) {
+	val, ok, err := s.lookupRawCached(ctx, key)
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	n, parseErr := strconv.Atoi(strings.TrimSpace(val))
+	if parseErr != nil {
+		// Malformed stored integer is treated as absent so callers apply their default policy.
+		return 0, false, nil //nolint:nilerr // parse failure intentionally maps to found=false
+	}
+	return n, true, nil
+}
+
 // CreateConfig validates and creates a new dynamic parameter.
 func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (ConfigDTO, error) {
 	key := strings.TrimSpace(req.Key)
 	if !configKeyPattern.MatchString(key) {
 		return ConfigDTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "key", Tag: "pattern"}})
 	}
+	if req.IsPublic && IsSensitiveKey(key) {
+		return ConfigDTO{}, errConfigSensitivePublic()
+	}
 	valueType := strings.ToLower(strings.TrimSpace(req.ValueType))
 	normalizedValue, err := normalizeAndValidateValue(valueType, req.Value)
 	if err != nil {
 		return ConfigDTO{}, err
 	}
-	group := strings.TrimSpace(req.GroupName)
+	if domainErr := validateKnownConfigValue(key, valueType, normalizedValue); domainErr != nil {
+		return ConfigDTO{}, domainErr
+	}
+	group := strings.ToLower(strings.TrimSpace(req.GroupName))
 	if group == "" {
 		group = "general"
 	}
@@ -112,17 +421,22 @@ func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (C
 		}
 		return ConfigDTO{}, err
 	}
+	s.invalidateCache()
 	return item, nil
 }
 
 // UpdateConfig validates and updates an existing dynamic parameter.
-func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req UpdateConfigRequest) (ConfigDTO, error) {
+func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req *UpdateConfigRequest) (ConfigDTO, error) {
 	existing, err := s.repo.GetConfigByID(ctx, id)
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return ConfigDTO{}, errConfigNotFound()
 		}
 		return ConfigDTO{}, err
+	}
+
+	if req.IsPublic && IsSensitiveKey(existing.Key) {
+		return ConfigDTO{}, errConfigSensitivePublic()
 	}
 
 	valueType := strings.ToLower(strings.TrimSpace(req.ValueType))
@@ -134,7 +448,10 @@ func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req UpdateConf
 	if err != nil {
 		return ConfigDTO{}, err
 	}
-	group := strings.TrimSpace(req.GroupName)
+	if domainErr := validateKnownConfigValue(existing.Key, valueType, normalizedValue); domainErr != nil {
+		return ConfigDTO{}, domainErr
+	}
+	group := strings.ToLower(strings.TrimSpace(req.GroupName))
 	if group == "" {
 		group = existing.GroupName
 	}
@@ -149,10 +466,15 @@ func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req UpdateConf
 	})
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
+			// Distinguish concurrent deletion from a concurrent is_system guard rejection.
+			if current, getErr := s.repo.GetConfigByID(ctx, id); getErr == nil && current.IsSystem && current.ValueType != valueType {
+				return ConfigDTO{}, errConfigSystemImmutable()
+			}
 			return ConfigDTO{}, errConfigNotFound()
 		}
 		return ConfigDTO{}, err
 	}
+	s.invalidateCache()
 	return updated, nil
 }
 
@@ -173,8 +495,13 @@ func (s *Service) DeleteConfig(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if n == 0 {
+		// Distinguish concurrent deletion from a concurrent is_system flip.
+		if current, getErr := s.repo.GetConfigByID(ctx, id); getErr == nil && current.IsSystem {
+			return errConfigSystemImmutable()
+		}
 		return errConfigNotFound()
 	}
+	s.invalidateCache()
 	return nil
 }
 
@@ -386,6 +713,19 @@ func (s *Service) DeleteDictItem(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func validateKnownConfigValue(key, valueType, normalizedValue string) error {
+	if strings.EqualFold(strings.TrimSpace(key), "security.password_min_length") {
+		if valueType != ValueTypeNumber {
+			return errConfigValueInvalid("security.password_min_length must be a number")
+		}
+		n, err := strconv.Atoi(normalizedValue)
+		if err != nil || n < security.MinPasswordLength || n > security.MaxPasswordLength {
+			return errConfigValueInvalid(fmt.Sprintf("security.password_min_length must be an integer between %d and %d", security.MinPasswordLength, security.MaxPasswordLength))
+		}
+	}
+	return nil
+}
+
 func normalizeAndValidateValue(valueType, raw string) (string, error) {
 	switch valueType {
 	case ValueTypeString:
@@ -398,6 +738,9 @@ func normalizeAndValidateValue(valueType, raw string) (string, error) {
 		return v, nil
 	case ValueTypeNumber:
 		v := strings.TrimSpace(raw)
+		if !strictNumberPattern.MatchString(v) {
+			return "", errConfigValueInvalid("number value must be a valid finite decimal number")
+		}
 		n, err := strconv.ParseFloat(v, 64)
 		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 			return "", errConfigValueInvalid("number value must be a valid finite number")

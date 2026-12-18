@@ -23,6 +23,7 @@ type Querier interface {
 	GetDictTypeByCode(ctx context.Context, lower string) (DictType, error)
 	GetDictTypeByID(ctx context.Context, id uuid.UUID) (DictType, error)
 	ListActiveDictItemsByTypeCode(ctx context.Context, lower string) ([]DictItem, error)
+	ListConfigGroups(ctx context.Context) ([]string, error)
 	ListConfigs(ctx context.Context, arg ListConfigsParams) ([]SysConfig, error)
 	ListDictItemsByType(ctx context.Context, typeID uuid.UUID) ([]DictItem, error)
 	ListDictTypes(ctx context.Context, arg ListDictTypesParams) ([]ListDictTypesRow, error)
