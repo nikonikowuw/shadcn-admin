@@ -1,13 +1,16 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
 )
@@ -43,6 +46,34 @@ func Authenticate(jwtMgr *security.JWTManager, res *httpx.Responder) func(http.H
 				Role:   claims.Role,
 			})
 			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// PermissionChecker verifies whether a user holds a given permission code.
+type PermissionChecker interface {
+	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
+}
+
+// RequirePermission enforces that the authenticated principal holds the specified permission code.
+func RequirePermission(checker PermissionChecker, res *httpx.Responder, code string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			principal, ok := security.PrincipalFromContext(r.Context())
+			if !ok {
+				res.WriteError(w, r, apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required"))
+				return
+			}
+			allowed, err := checker.HasPermission(r.Context(), principal.UserID, code)
+			if err != nil {
+				res.WriteError(w, r, err)
+				return
+			}
+			if !allowed {
+				res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "insufficient permissions"))
+				return
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }

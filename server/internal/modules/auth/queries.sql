@@ -54,3 +54,27 @@ WHERE family_id = $1
 DELETE FROM refresh_tokens
 WHERE expires_at < NOW() - INTERVAL '7 days'
    OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '7 days');
+
+-- name: ListUserRoleCodes :many
+SELECT r.code
+FROM roles r
+INNER JOIN user_roles ur ON ur.role_id = r.id
+WHERE ur.user_id = $1
+  AND r.status = 'active';
+
+-- name: ListUserPermissions :many
+SELECT DISTINCT p.id, p.parent_id, p.code, p.name, p.type, p.path, p.icon, p.sort_order
+FROM permissions p
+INNER JOIN role_permissions rp ON rp.permission_id = p.id
+INNER JOIN user_roles ur ON ur.role_id = rp.role_id
+INNER JOIN roles r ON r.id = ur.role_id
+WHERE ur.user_id = $1
+  AND r.status = 'active'
+  AND p.status = 'active'
+ORDER BY p.sort_order ASC;
+
+-- name: ListAllActivePermissions :many
+SELECT id, parent_id, code, name, type, path, icon, sort_order
+FROM permissions
+WHERE status = 'active'
+ORDER BY sort_order ASC;

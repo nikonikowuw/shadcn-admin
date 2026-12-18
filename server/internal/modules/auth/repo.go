@@ -206,3 +206,30 @@ func (r *Repo) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error) {
 	}
 	return n, nil
 }
+
+// ListUserRoleCodes returns active role codes assigned to a user.
+func (r *Repo) ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	codes, err := r.queries.ListUserRoleCodes(ctx, userID)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return codes, nil
+}
+
+// ListUserPermissions returns active permissions assigned to a user via active roles.
+func (r *Repo) ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error) {
+	rows, err := r.queries.ListUserPermissions(ctx, userID)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
+}
+
+// ListAllActivePermissions returns all active permissions (used for super_admin).
+func (r *Repo) ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error) {
+	rows, err := r.queries.ListAllActivePermissions(ctx)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
+}

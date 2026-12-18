@@ -25,6 +25,9 @@ type Store interface {
 	GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error)
 	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
+	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
+	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
+	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
 	RotateRefreshToken(
@@ -256,13 +259,104 @@ func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
 	return s.repo.RevokeRefreshTokenByHash(ctx, security.HashToken(rawRefresh))
 }
 
-// GetMe returns the authenticated user's profile.
+// GetMe returns the authenticated user's profile, roles, permissions, and menu tree.
 func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, error) {
 	user, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
 		return UserResponse{}, err
 	}
-	return toUserResponse(&user), nil
+	resp := toUserResponse(&user)
+
+	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+	if err != nil {
+		return UserResponse{}, err
+	}
+	resp.Roles = roles
+
+	isSuperAdmin := false
+	for _, rc := range roles {
+		if rc == "super_admin" {
+			isSuperAdmin = true
+			break
+		}
+	}
+
+	var perms []authdb.ListUserPermissionsRow
+	if isSuperAdmin {
+		all, listErr := s.repo.ListAllActivePermissions(ctx)
+		if listErr != nil {
+			return UserResponse{}, listErr
+		}
+		perms = make([]authdb.ListUserPermissionsRow, len(all))
+		for i := range all {
+			perms[i] = authdb.ListUserPermissionsRow(all[i])
+		}
+	} else {
+		perms, err = s.repo.ListUserPermissions(ctx, userID)
+		if err != nil {
+			return UserResponse{}, err
+		}
+	}
+
+	permCodes := make([]string, 0, len(perms))
+	menuNodes := make(map[uuid.UUID]*MenuNode)
+	var menuOrder []uuid.UUID
+	for i := range perms {
+		p := &perms[i]
+		permCodes = append(permCodes, p.Code)
+		if p.Type == "menu" {
+			menuNodes[p.ID] = &MenuNode{
+				ID:        p.ID,
+				ParentID:  p.ParentID,
+				Code:      p.Code,
+				Name:      p.Name,
+				Path:      p.Path,
+				Icon:      p.Icon,
+				SortOrder: p.SortOrder,
+				Children:  []*MenuNode{},
+			}
+			menuOrder = append(menuOrder, p.ID)
+		}
+	}
+
+	menus := make([]*MenuNode, 0)
+	for _, id := range menuOrder {
+		node := menuNodes[id]
+		if node.ParentID != nil {
+			if parent, ok := menuNodes[*node.ParentID]; ok {
+				parent.Children = append(parent.Children, node)
+				continue
+			}
+		}
+		menus = append(menus, node)
+	}
+
+	resp.Permissions = permCodes
+	resp.Menus = menus
+	return resp, nil
+}
+
+// HasPermission checks whether userID holds the given permission code (super_admin bypasses).
+func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
+	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	for _, rc := range roles {
+		if rc == "super_admin" {
+			return true, nil
+		}
+	}
+	perms, err := s.repo.ListUserPermissions(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	for i := range perms {
+		if perms[i].Code == code {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // UpdateMe updates the authenticated user's display name.

@@ -28,12 +28,27 @@ type UpdateMeRequest struct {
 
 // UserResponse is the public API representation of a user with UTC timestamps.
 type UserResponse struct {
-	ID          uuid.UUID `json:"id"`
-	Email       string    `json:"email"`
-	DisplayName string    `json:"display_name"`
-	Role        string    `json:"role"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uuid.UUID   `json:"id"`
+	Email       string      `json:"email"`
+	DisplayName string      `json:"display_name"`
+	Role        string      `json:"role"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+	Roles       []string    `json:"roles"`
+	Permissions []string    `json:"permissions"`
+	Menus       []*MenuNode `json:"menus"`
+}
+
+// MenuNode represents a hierarchical navigation menu item derived from RBAC permissions.
+type MenuNode struct {
+	ID        uuid.UUID   `json:"id"`
+	ParentID  *uuid.UUID  `json:"parent_id"`
+	Code      string      `json:"code"`
+	Name      string      `json:"name"`
+	Path      string      `json:"path"`
+	Icon      string      `json:"icon"`
+	SortOrder int32       `json:"sort_order"`
+	Children  []*MenuNode `json:"children"`
 }
 
 // Response returns a short-lived Bearer access token alongside the user profile.

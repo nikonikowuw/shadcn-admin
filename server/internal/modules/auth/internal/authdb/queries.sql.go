@@ -173,6 +173,133 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const listAllActivePermissions = `-- name: ListAllActivePermissions :many
+SELECT id, parent_id, code, name, type, path, icon, sort_order
+FROM permissions
+WHERE status = 'active'
+ORDER BY sort_order ASC
+`
+
+type ListAllActivePermissionsRow struct {
+	ID        uuid.UUID  `json:"id"`
+	ParentID  *uuid.UUID `json:"parent_id"`
+	Code      string     `json:"code"`
+	Name      string     `json:"name"`
+	Type      string     `json:"type"`
+	Path      string     `json:"path"`
+	Icon      string     `json:"icon"`
+	SortOrder int32      `json:"sort_order"`
+}
+
+func (q *Queries) ListAllActivePermissions(ctx context.Context) ([]ListAllActivePermissionsRow, error) {
+	rows, err := q.db.Query(ctx, listAllActivePermissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllActivePermissionsRow{}
+	for rows.Next() {
+		var i ListAllActivePermissionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Code,
+			&i.Name,
+			&i.Type,
+			&i.Path,
+			&i.Icon,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserPermissions = `-- name: ListUserPermissions :many
+SELECT DISTINCT p.id, p.parent_id, p.code, p.name, p.type, p.path, p.icon, p.sort_order
+FROM permissions p
+INNER JOIN role_permissions rp ON rp.permission_id = p.id
+INNER JOIN user_roles ur ON ur.role_id = rp.role_id
+INNER JOIN roles r ON r.id = ur.role_id
+WHERE ur.user_id = $1
+  AND r.status = 'active'
+  AND p.status = 'active'
+ORDER BY p.sort_order ASC
+`
+
+type ListUserPermissionsRow struct {
+	ID        uuid.UUID  `json:"id"`
+	ParentID  *uuid.UUID `json:"parent_id"`
+	Code      string     `json:"code"`
+	Name      string     `json:"name"`
+	Type      string     `json:"type"`
+	Path      string     `json:"path"`
+	Icon      string     `json:"icon"`
+	SortOrder int32      `json:"sort_order"`
+}
+
+func (q *Queries) ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]ListUserPermissionsRow, error) {
+	rows, err := q.db.Query(ctx, listUserPermissions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserPermissionsRow{}
+	for rows.Next() {
+		var i ListUserPermissionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Code,
+			&i.Name,
+			&i.Type,
+			&i.Path,
+			&i.Icon,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserRoleCodes = `-- name: ListUserRoleCodes :many
+SELECT r.code
+FROM roles r
+INNER JOIN user_roles ur ON ur.role_id = r.id
+WHERE ur.user_id = $1
+  AND r.status = 'active'
+`
+
+func (q *Queries) ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUserRoleCodes, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeRefreshToken = `-- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
 SET revoked_at = NOW(),

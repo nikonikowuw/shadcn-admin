@@ -91,6 +91,18 @@ func (s *stubAuthStore) DeleteExpiredRefreshTokens(_ context.Context) (int64, er
 	return 0, nil
 }
 
+func (s *stubAuthStore) ListUserRoleCodes(_ context.Context, _ uuid.UUID) ([]string, error) {
+	return []string{}, nil
+}
+
+func (s *stubAuthStore) ListUserPermissions(_ context.Context, _ uuid.UUID) ([]authdb.ListUserPermissionsRow, error) {
+	return []authdb.ListUserPermissionsRow{}, nil
+}
+
+func (s *stubAuthStore) ListAllActivePermissions(_ context.Context) ([]authdb.ListAllActivePermissionsRow, error) {
+	return []authdb.ListAllActivePermissionsRow{}, nil
+}
+
 func newUnitAuthService(t *testing.T, store Store) (*Service, *security.JWTManager) {
 	t.Helper()
 	cfg := config.AuthConfig{
