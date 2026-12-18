@@ -26,8 +26,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ContentSection } from '../components/content-section'
-import { apiKeysApi } from './api'
+import { type APIKeyItem, apiKeysApi } from './api'
 
 const AVAILABLE_SCOPES = [
   { code: 'item:read', labelKey: 'settings.apiKeys.scopes.itemRead' },
@@ -46,6 +47,7 @@ export function SettingsAPIKeys() {
   const [expiresInDays, setExpiresInDays] = useState<string>('90')
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [revokeTarget, setRevokeTarget] = useState<APIKeyItem | null>(null)
 
   const { data: keys = [], isLoading } = useQuery({
     queryKey: ['api-keys'],
@@ -69,6 +71,7 @@ export function SettingsAPIKeys() {
   const revokeMutation = useMutation({
     mutationFn: apiKeysApi.revoke,
     onSuccess: () => {
+      setRevokeTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
       toast.success(t('settings.apiKeys.revokeSuccess'))
     },
@@ -297,7 +300,7 @@ export function SettingsAPIKeys() {
                       <Button
                         size='icon'
                         variant='ghost'
-                        onClick={() => revokeMutation.mutate(key.id)}
+                        onClick={() => setRevokeTarget(key)}
                         disabled={revokeMutation.isPending}
                         aria-label={t('settings.apiKeys.revoke')}
                       >
@@ -310,6 +313,26 @@ export function SettingsAPIKeys() {
             </TableBody>
           </Table>
         </div>
+
+        <ConfirmDialog
+          open={revokeTarget !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setRevokeTarget(null)
+          }}
+          title={t('settings.apiKeys.revokeTitle')}
+          desc={t('settings.apiKeys.revokeConfirm', {
+            name: revokeTarget?.name ?? '',
+          })}
+          cancelBtnText={t('settings.apiKeys.cancel')}
+          confirmText={t('settings.apiKeys.confirmRevoke')}
+          destructive
+          isLoading={revokeMutation.isPending}
+          handleConfirm={() => {
+            if (revokeTarget) {
+              revokeMutation.mutate(revokeTarget.id)
+            }
+          }}
+        />
       </div>
     </ContentSection>
   )
