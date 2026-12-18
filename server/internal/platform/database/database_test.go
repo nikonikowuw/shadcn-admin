@@ -38,6 +38,12 @@ func TestMapError(t *testing.T) {
 			wantCode:   apperr.CodeConflict,
 		},
 		{
+			name:       "check constraint violation maps to 422",
+			input:      &pgconn.PgError{Code: "23514"},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   apperr.CodeValidationFailed,
+		},
+		{
 			name:       "invalid uuid syntax maps to 400",
 			input:      &pgconn.PgError{Code: "22P02"},
 			wantStatus: http.StatusBadRequest,

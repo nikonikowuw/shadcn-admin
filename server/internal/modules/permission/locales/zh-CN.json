@@ -3,5 +3,6 @@
   "PERMISSION_ALREADY_EXISTS": "权限编码已存在。",
   "PERMISSION_HAS_CHILDREN": "该权限节点下仍有子节点，无法直接删除。",
   "PERMISSION_PARENT_NOT_FOUND": "父级权限节点不存在。",
-  "PERMISSION_CYCLIC_HIERARCHY": "不能将自身或下级节点设为父级权限。"
+  "PERMISSION_CYCLIC_HIERARCHY": "不能将自身或下级节点设为父级权限。",
+  "PERMISSION_SYSTEM_IMMUTABLE": "系统内置权限不能删除或禁用。"
 }

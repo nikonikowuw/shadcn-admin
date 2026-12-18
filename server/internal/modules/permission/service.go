@@ -2,6 +2,7 @@ package permission
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -13,9 +14,22 @@ import (
 // Store defines the narrow persistence contract required by Service.
 type Store interface {
 	Create(ctx context.Context, arg *permissiondb.CreatePermissionParams) (permissiondb.Permission, error)
+	GetByID(ctx context.Context, id uuid.UUID) (permissiondb.Permission, error)
 	ListAll(ctx context.Context) ([]permissiondb.Permission, error)
-	Update(ctx context.Context, arg *permissiondb.UpdatePermissionParams) (permissiondb.Permission, error)
+	Update(ctx context.Context, id uuid.UUID, patch *UpdatePatch) (permissiondb.Permission, error)
 	Delete(ctx context.Context, id uuid.UUID) error
+}
+
+// UpdatePatch carries validated partial changes; nil optional fields leave columns untouched.
+// ParentID.Set distinguishes an omitted field from an explicit null promotion to root.
+type UpdatePatch struct {
+	ParentID  OptionalUUID
+	Name      *string
+	Type      *string
+	Path      *string
+	Icon      *string
+	SortOrder *int32
+	Status    *string
 }
 
 // Service implements permission tree business logic.
@@ -49,13 +63,33 @@ func (s *Service) ListTree(ctx context.Context) ([]*Node, error) {
 	for i := range rows {
 		r := &rows[i]
 		node := nodes[r.ID]
-		if r.ParentID != nil {
-			if parent, ok := nodes[*r.ParentID]; ok {
-				parent.Children = append(parent.Children, node)
-				continue
-			}
+		if r.ParentID == nil {
+			roots = append(roots, node)
+			continue
 		}
-		roots = append(roots, node)
+		parent, ok := nodes[*r.ParentID]
+		if !ok {
+			// 外键正常保证父节点存在；出现孤儿数据说明数据已损坏，显式失败而不是静默提升为根。
+			return nil, apperr.Internal(fmt.Errorf("permission %s references missing parent %s", r.ID, *r.ParentID))
+		}
+		parent.Children = append(parent.Children, node)
+	}
+
+	// 环状数据没有根节点，若不校验会从响应中静默消失。
+	visited := make(map[uuid.UUID]struct{}, len(rows))
+	stack := make([]*Node, 0, len(roots))
+	stack = append(stack, roots...)
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if _, seen := visited[n.ID]; seen {
+			return nil, apperr.Internal(fmt.Errorf("permission hierarchy contains a cycle at %s", n.ID))
+		}
+		visited[n.ID] = struct{}{}
+		stack = append(stack, n.Children...)
+	}
+	if len(visited) != len(rows) {
+		return nil, apperr.Internal(fmt.Errorf("permission hierarchy contains unreachable nodes"))
 	}
 
 	return roots, nil
@@ -66,7 +100,8 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 	if req == nil {
 		return DTO{}, apperr.BadRequest(apperr.CodeBadRequest, "request payload is required")
 	}
-	code := strings.TrimSpace(req.Code)
+	// 统一小写归一化：与唯一索引 lower(code)、路由 permMW 及前端 PermissionGuard 的精确匹配保持一致。
+	code := strings.ToLower(strings.TrimSpace(req.Code))
 	if err := validatePermissionCode(code); err != nil {
 		return DTO{}, err
 	}
@@ -76,6 +111,11 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
 	}
 
+	permType := strings.TrimSpace(req.Type)
+	if err := validatePermissionType(permType); err != nil {
+		return DTO{}, err
+	}
+
 	if req.ParentID != nil && *req.ParentID == uuid.Nil {
 		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "parent_id", Tag: "uuid"}})
 	}
@@ -83,6 +123,9 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 	status := strings.TrimSpace(req.Status)
 	if status == "" {
 		status = StatusActive
+	}
+	if err := validatePermissionStatus(status); err != nil {
+		return DTO{}, err
 	}
 
 	id, err := uuid.NewV7()
@@ -95,7 +138,7 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 		ParentID:  req.ParentID,
 		Code:      code,
 		Name:      name,
-		Type:      req.Type,
+		Type:      permType,
 		Path:      strings.TrimSpace(req.Path),
 		Icon:      strings.TrimSpace(req.Icon),
 		SortOrder: req.SortOrder,
@@ -108,34 +151,58 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 	return toDTO(&p), nil
 }
 
-// Update updates an existing permission node.
+// Update partially updates an existing non-system permission node.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, req *UpdateRequest) (DTO, error) {
 	if req == nil {
 		return DTO{}, apperr.BadRequest(apperr.CodeBadRequest, "request payload is required")
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+
+	patch := &UpdatePatch{}
+	if req.ParentID.Set {
+		if req.ParentID.Value != nil && *req.ParentID.Value == uuid.Nil {
+			return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "parent_id", Tag: "uuid"}})
+		}
+		if req.ParentID.Value != nil && *req.ParentID.Value == id {
+			return DTO{}, errCyclicHierarchy()
+		}
+		patch.ParentID = req.ParentID
 	}
 
-	if req.ParentID != nil && *req.ParentID == uuid.Nil {
-		return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "parent_id", Tag: "uuid"}})
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+		}
+		patch.Name = &name
+	}
+	if req.Type != nil {
+		permType := strings.TrimSpace(*req.Type)
+		if err := validatePermissionType(permType); err != nil {
+			return DTO{}, err
+		}
+		patch.Type = &permType
+	}
+	if req.Path != nil {
+		path := strings.TrimSpace(*req.Path)
+		patch.Path = &path
+	}
+	if req.Icon != nil {
+		icon := strings.TrimSpace(*req.Icon)
+		patch.Icon = &icon
+	}
+	if req.SortOrder != nil {
+		order := *req.SortOrder
+		patch.SortOrder = &order
+	}
+	if req.Status != nil {
+		status := strings.TrimSpace(*req.Status)
+		if err := validatePermissionStatus(status); err != nil {
+			return DTO{}, err
+		}
+		patch.Status = &status
 	}
 
-	if req.ParentID != nil && *req.ParentID == id {
-		return DTO{}, errCyclicHierarchy()
-	}
-
-	p, err := s.repo.Update(ctx, &permissiondb.UpdatePermissionParams{
-		ID:        id,
-		ParentID:  req.ParentID,
-		Name:      name,
-		Type:      req.Type,
-		Path:      strings.TrimSpace(req.Path),
-		Icon:      strings.TrimSpace(req.Icon),
-		SortOrder: req.SortOrder,
-		Status:    req.Status,
-	})
+	p, err := s.repo.Update(ctx, id, patch)
 	if err != nil {
 		return DTO{}, err
 	}
@@ -143,8 +210,15 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req *UpdateRequest) 
 	return toDTO(&p), nil
 }
 
-// Delete removes a leaf permission node.
+// Delete removes a leaf permission node, refusing system-owned permissions.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if existing.IsSystem {
+		return errSystemImmutable()
+	}
 	return s.repo.Delete(ctx, id)
 }
 
@@ -189,7 +263,6 @@ func validatePermissionCode(code string) error {
 	for i := 0; i < len(code); i++ {
 		c := code[i]
 		isValid := (c >= 'a' && c <= 'z') ||
-			(c >= 'A' && c <= 'Z') ||
 			(c >= '0' && c <= '9') ||
 			c == '_' || c == '-' || c == ':' || c == '.'
 		if !isValid {
@@ -197,4 +270,22 @@ func validatePermissionCode(code string) error {
 		}
 	}
 	return nil
+}
+
+func validatePermissionType(permType string) error {
+	switch permType {
+	case TypeMenu, TypeButton, TypeAPI:
+		return nil
+	default:
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "type", Tag: "oneof", Param: "menu button api"}})
+	}
+}
+
+func validatePermissionStatus(status string) error {
+	switch status {
+	case StatusActive, StatusDisabled:
+		return nil
+	default:
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "status", Tag: "oneof", Param: "active disabled"}})
+	}
 }

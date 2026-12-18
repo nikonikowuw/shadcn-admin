@@ -14,7 +14,7 @@ import (
 const createPermission = `-- name: CreatePermission :one
 INSERT INTO permissions (id, parent_id, code, name, type, path, icon, sort_order, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
+RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at, is_system
 `
 
 type CreatePermissionParams struct {
@@ -54,13 +54,14 @@ func (q *Queries) CreatePermission(ctx context.Context, arg CreatePermissionPara
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsSystem,
 	)
 	return i, err
 }
 
 const deletePermission = `-- name: DeletePermission :execrows
 DELETE FROM permissions
-WHERE id = $1
+WHERE id = $1 AND is_system = FALSE
 `
 
 func (q *Queries) DeletePermission(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -71,8 +72,34 @@ func (q *Queries) DeletePermission(ctx context.Context, id uuid.UUID) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const getPermissionByID = `-- name: GetPermissionByID :one
+SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at, is_system
+FROM permissions
+WHERE id = $1
+`
+
+func (q *Queries) GetPermissionByID(ctx context.Context, id uuid.UUID) (Permission, error) {
+	row := q.db.QueryRow(ctx, getPermissionByID, id)
+	var i Permission
+	err := row.Scan(
+		&i.ID,
+		&i.ParentID,
+		&i.Code,
+		&i.Name,
+		&i.Type,
+		&i.Path,
+		&i.Icon,
+		&i.SortOrder,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsSystem,
+	)
+	return i, err
+}
+
 const listPermissions = `-- name: ListPermissions :many
-SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
+SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at, is_system
 FROM permissions
 ORDER BY sort_order ASC, created_at ASC, id ASC
 `
@@ -98,6 +125,7 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
 			&i.Status,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.IsSystem,
 		); err != nil {
 			return nil, err
 		}
@@ -109,28 +137,35 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
 	return items, nil
 }
 
-const listPermissionsForUpdate = `-- name: ListPermissionsForUpdate :many
-SELECT id, parent_id
+const listPermissionsForHierarchyUpdate = `-- name: ListPermissionsForHierarchyUpdate :many
+SELECT id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at, is_system
 FROM permissions
 ORDER BY id ASC
-FOR UPDATE
 `
 
-type ListPermissionsForUpdateRow struct {
-	ID       uuid.UUID  `json:"id"`
-	ParentID *uuid.UUID `json:"parent_id"`
-}
-
-func (q *Queries) ListPermissionsForUpdate(ctx context.Context) ([]ListPermissionsForUpdateRow, error) {
-	rows, err := q.db.Query(ctx, listPermissionsForUpdate)
+func (q *Queries) ListPermissionsForHierarchyUpdate(ctx context.Context) ([]Permission, error) {
+	rows, err := q.db.Query(ctx, listPermissionsForHierarchyUpdate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListPermissionsForUpdateRow{}
+	items := []Permission{}
 	for rows.Next() {
-		var i ListPermissionsForUpdateRow
-		if err := rows.Scan(&i.ID, &i.ParentID); err != nil {
+		var i Permission
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Code,
+			&i.Name,
+			&i.Type,
+			&i.Path,
+			&i.Icon,
+			&i.SortOrder,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.IsSystem,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -152,7 +187,7 @@ SET parent_id = $2,
     status = $8,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at
+RETURNING id, parent_id, code, name, type, path, icon, sort_order, status, created_at, updated_at, is_system
 `
 
 type UpdatePermissionParams struct {
@@ -190,6 +225,7 @@ func (q *Queries) UpdatePermission(ctx context.Context, arg UpdatePermissionPara
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IsSystem,
 	)
 	return i, err
 }

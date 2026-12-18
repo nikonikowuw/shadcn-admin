@@ -94,6 +94,10 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id FROM permissions WHERE lower(code) = lower($1)`, p.code).Scan(&existingID)
 		if err == nil {
 			idByCode[p.code] = existingID
+			// Ensure pre-existing seeded permissions are marked system-owned on upgrade.
+			if _, markErr := tx.Exec(ctx, `UPDATE permissions SET is_system = TRUE WHERE id = $1 AND is_system = FALSE`, existingID); markErr != nil {
+				return fmt.Errorf("mark permission %s as system: %w", p.code, markErr)
+			}
 			continue
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -113,8 +117,8 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		}
 
 		_, err = tx.Exec(ctx, `
-			INSERT INTO permissions (id, parent_id, code, name, type, path, icon, sort_order, status)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')
+			INSERT INTO permissions (id, parent_id, code, name, type, path, icon, sort_order, status, is_system)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', TRUE)
 		`, id, parentID, p.code, p.name, p.permType, p.path, p.icon, p.sortOrder)
 		if err != nil {
 			return fmt.Errorf("insert permission %s: %w", p.code, err)

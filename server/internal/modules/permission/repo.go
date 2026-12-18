@@ -16,6 +16,10 @@ import (
 const (
 	pgCodeUniqueViolation     = "23505"
 	pgCodeForeignKeyViolation = "23503"
+
+	// "PERM" transaction-scoped advisory lock key serializing permission hierarchy mutations
+	// without locking every row in the permissions table.
+	permissionHierarchyLockKey int64 = 0x5045524D
 )
 
 // Repo provides PostgreSQL persistence for permissions.
@@ -50,6 +54,18 @@ func (r *Repo) Create(ctx context.Context, arg *permissiondb.CreatePermissionPar
 	return p, nil
 }
 
+// GetByID fetches a permission by primary key.
+func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (permissiondb.Permission, error) {
+	p, err := r.queries.GetPermissionByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return permissiondb.Permission{}, errNotFound()
+		}
+		return permissiondb.Permission{}, database.MapError(err)
+	}
+	return p, nil
+}
+
 // ListAll returns all permissions ordered by sort_order.
 func (r *Repo) ListAll(ctx context.Context) ([]permissiondb.Permission, error) {
 	rows, err := r.queries.ListPermissions(ctx)
@@ -59,31 +75,86 @@ func (r *Repo) ListAll(ctx context.Context) ([]permissiondb.Permission, error) {
 	return rows, nil
 }
 
-// Update atomically validates parent hierarchy under row locks and updates a permission record.
-func (r *Repo) Update(ctx context.Context, arg *permissiondb.UpdatePermissionParams) (permissiondb.Permission, error) {
+// Update applies a partial permission update atomically. Hierarchy checks are serialized with a
+// transaction-scoped advisory lock instead of row-locking the whole table, avoiding blocking
+// concurrent FK KEY SHARE checks (child creation and role permission assignment).
+func (r *Repo) Update(ctx context.Context, id uuid.UUID, patch *UpdatePatch) (permissiondb.Permission, error) {
+	if patch == nil {
+		patch = &UpdatePatch{}
+	}
 	var updated permissiondb.Permission
 
-	// 在同一事务内按主键升序锁定权限树拓扑，消除并发换父节点产生环路或删除父节点的 TOCTOU 竞态。
 	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, lockErr := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", permissionHierarchyLockKey); lockErr != nil {
+			return database.MapError(lockErr)
+		}
 		q := r.queries.WithTx(tx)
-		rows, err := q.ListPermissionsForUpdate(ctx)
+		rows, err := q.ListPermissionsForHierarchyUpdate(ctx)
 		if err != nil {
 			return database.MapError(err)
 		}
 
 		parentMap := make(map[uuid.UUID]*uuid.UUID, len(rows))
+		var existing permissiondb.Permission
+		found := false
 		for i := range rows {
-			parentMap[rows[i].ID] = rows[i].ParentID
+			row := rows[i]
+			parentMap[row.ID] = row.ParentID
+			if row.ID == id {
+				existing = row
+				found = true
+			}
 		}
-		if _, ok := parentMap[arg.ID]; !ok {
+		if !found {
 			return errNotFound()
 		}
-		if hierErr := validateHierarchy(arg.ID, arg.ParentID, parentMap); hierErr != nil {
-			return hierErr
+
+		parentID := existing.ParentID
+		if patch.ParentID.Set {
+			parentID = patch.ParentID.Value
+			if hierErr := validateHierarchy(id, parentID, parentMap); hierErr != nil {
+				return hierErr
+			}
+		}
+		if existing.IsSystem && patch.Status != nil && *patch.Status == StatusDisabled {
+			return errSystemImmutable()
 		}
 
-		p, err := q.UpdatePermission(ctx, *arg)
+		params := permissiondb.UpdatePermissionParams{
+			ID:        id,
+			ParentID:  parentID,
+			Name:      existing.Name,
+			Type:      existing.Type,
+			Path:      existing.Path,
+			Icon:      existing.Icon,
+			SortOrder: existing.SortOrder,
+			Status:    existing.Status,
+		}
+		if patch.Name != nil {
+			params.Name = *patch.Name
+		}
+		if patch.Type != nil {
+			params.Type = *patch.Type
+		}
+		if patch.Path != nil {
+			params.Path = *patch.Path
+		}
+		if patch.Icon != nil {
+			params.Icon = *patch.Icon
+		}
+		if patch.SortOrder != nil {
+			params.SortOrder = *patch.SortOrder
+		}
+		if patch.Status != nil {
+			params.Status = *patch.Status
+		}
+
+		p, err := q.UpdatePermission(ctx, params)
 		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				// Target row was concurrently deleted between the hierarchy snapshot and the update.
+				return errNotFound()
+			}
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.Code == pgCodeForeignKeyViolation {
 				return errParentNotFound()
@@ -99,9 +170,10 @@ func (r *Repo) Update(ctx context.Context, arg *permissiondb.UpdatePermissionPar
 	return updated, nil
 }
 
-// Delete removes a leaf permission by ID.
+// Delete removes a non-system leaf permission by ID.
 func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
-	// 依赖外键 ON DELETE RESTRICT 原子拦截含子节点删除，避免先查 CountChildren 再删除的 TOCTOU 竞态。
+	// 依赖外键 ON DELETE RESTRICT 原子拦截含子节点删除，SQL 侧同时排除系统内置权限；
+	// 避免先查 CountChildren 再删除的 TOCTOU 竞态。
 	n, err := r.queries.DeletePermission(ctx, id)
 	if err != nil {
 		var pgErr *pgconn.PgError

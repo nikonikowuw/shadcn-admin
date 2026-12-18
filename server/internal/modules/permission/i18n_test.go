@@ -20,6 +20,7 @@ func TestLocaleBundlesCoverPermissionErrorCodes(t *testing.T) {
 		CodeHasChildren,
 		CodeParentNotFound,
 		CodeCyclicHierarchy,
+		CodeSystemImmutable,
 	}
 	byLocale := make(map[string]map[string]string, len(bundles))
 	for _, bundle := range bundles {

@@ -2,6 +2,7 @@ package permission
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -13,9 +14,19 @@ import (
 	"tianshu/server/internal/platform/apperr"
 )
 
+func strPtr(v string) *string { return &v }
+
+func optUUID(v *uuid.UUID) OptionalUUID { return OptionalUUID{Set: true, Value: v} }
+
+func isAppErrCode(err error, code string) bool {
+	var appErr *apperr.AppError
+	return errors.As(err, &appErr) && appErr.Code == code
+}
+
 type stubPermissionStore struct {
 	perms     map[uuid.UUID]permissiondb.Permission
 	createErr error
+	getErr    error
 	listErr   error
 	updateErr error
 	deleteErr error
@@ -59,6 +70,17 @@ func (s *stubPermissionStore) Create(_ context.Context, arg *permissiondb.Create
 	return row, nil
 }
 
+func (s *stubPermissionStore) GetByID(_ context.Context, id uuid.UUID) (permissiondb.Permission, error) {
+	if s.getErr != nil {
+		return permissiondb.Permission{}, s.getErr
+	}
+	existing, ok := s.perms[id]
+	if !ok {
+		return permissiondb.Permission{}, errNotFound()
+	}
+	return existing, nil
+}
+
 func (s *stubPermissionStore) ListAll(_ context.Context) ([]permissiondb.Permission, error) {
 	if s.listErr != nil {
 		return nil, s.listErr
@@ -85,30 +107,47 @@ func (s *stubPermissionStore) ListAll(_ context.Context) ([]permissiondb.Permiss
 	return out, nil
 }
 
-func (s *stubPermissionStore) Update(_ context.Context, arg *permissiondb.UpdatePermissionParams) (permissiondb.Permission, error) {
+func (s *stubPermissionStore) Update(_ context.Context, id uuid.UUID, patch *UpdatePatch) (permissiondb.Permission, error) {
 	if s.updateErr != nil {
 		return permissiondb.Permission{}, s.updateErr
 	}
-	existing, ok := s.perms[arg.ID]
+	existing, ok := s.perms[id]
 	if !ok {
 		return permissiondb.Permission{}, errNotFound()
 	}
 	parentMap := make(map[uuid.UUID]*uuid.UUID, len(s.perms))
-	for id, p := range s.perms {
-		parentMap[id] = p.ParentID
+	for pid, p := range s.perms {
+		parentMap[pid] = p.ParentID
 	}
-	if err := validateHierarchy(arg.ID, arg.ParentID, parentMap); err != nil {
-		return permissiondb.Permission{}, err
+	if patch.ParentID.Set {
+		if err := validateHierarchy(id, patch.ParentID.Value, parentMap); err != nil {
+			return permissiondb.Permission{}, err
+		}
+		existing.ParentID = patch.ParentID.Value
 	}
-	existing.ParentID = arg.ParentID
-	existing.Name = arg.Name
-	existing.Type = arg.Type
-	existing.Path = arg.Path
-	existing.Icon = arg.Icon
-	existing.SortOrder = arg.SortOrder
-	existing.Status = arg.Status
+	if existing.IsSystem && patch.Status != nil && *patch.Status == StatusDisabled {
+		return permissiondb.Permission{}, errSystemImmutable()
+	}
+	if patch.Name != nil {
+		existing.Name = *patch.Name
+	}
+	if patch.Type != nil {
+		existing.Type = *patch.Type
+	}
+	if patch.Path != nil {
+		existing.Path = *patch.Path
+	}
+	if patch.Icon != nil {
+		existing.Icon = *patch.Icon
+	}
+	if patch.SortOrder != nil {
+		existing.SortOrder = *patch.SortOrder
+	}
+	if patch.Status != nil {
+		existing.Status = *patch.Status
+	}
 	existing.UpdatedAt = time.Now().UTC()
-	s.perms[arg.ID] = existing
+	s.perms[id] = existing
 	return existing, nil
 }
 
@@ -116,11 +155,15 @@ func (s *stubPermissionStore) Delete(_ context.Context, id uuid.UUID) error {
 	if s.deleteErr != nil {
 		return s.deleteErr
 	}
-	if _, ok := s.perms[id]; !ok {
+	p, ok := s.perms[id]
+	if !ok {
 		return errNotFound()
 	}
-	for _, p := range s.perms {
-		if p.ParentID != nil && *p.ParentID == id {
+	if p.IsSystem {
+		return errSystemImmutable()
+	}
+	for _, child := range s.perms {
+		if child.ParentID != nil && *child.ParentID == id {
 			return errHasChildren()
 		}
 	}
@@ -133,9 +176,9 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 	store := newStubPermissionStore()
 	svc := NewService(store)
 
-	// Valid creation trims whitespace, defaults status to active, and normalizes timestamps to UTC.
+	// Valid creation trims whitespace, lowercases code, defaults status to active, and normalizes timestamps to UTC.
 	root, err := svc.Create(ctx, &CreateRequest{
-		Code:      "  system:users.read  ",
+		Code:      "  System:Users.Read  ",
 		Name:      "  User Read  ",
 		Type:      TypeMenu,
 		Path:      " /system/users ",
@@ -146,10 +189,16 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		t.Fatalf("Create failed: %v", err)
 	}
 	if root.Code != "system:users.read" || root.Name != "User Read" || root.Path != "/system/users" || root.Icon != "Users" {
-		t.Fatalf("unexpected trimmed DTO: %+v", root)
+		t.Fatalf("unexpected normalized DTO: %+v", root)
+	}
+	if root.Type != TypeMenu {
+		t.Fatalf("expected type %q, got %q", TypeMenu, root.Type)
 	}
 	if root.Status != StatusActive {
 		t.Fatalf("expected default active status, got %q", root.Status)
+	}
+	if root.IsSystem {
+		t.Fatalf("user-created permission must not be marked as system")
 	}
 	if root.CreatedAt.Location() != time.UTC || root.UpdatedAt.Location() != time.UTC {
 		t.Fatalf("expected UTC timestamps, got created=%v updated=%v", root.CreatedAt.Location(), root.UpdatedAt.Location())
@@ -175,7 +224,7 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		t.Fatalf("expected %s, got %v", CodeParentNotFound, pErr)
 	}
 
-	// Invalid codes, whitespace-only name, and uuid.Nil parent_id return VALIDATION_FAILED.
+	// Invalid codes, whitespace-only name, uuid.Nil parent_id, and invalid type/status return VALIDATION_FAILED.
 	nilID := uuid.Nil
 	invalidCases := []CreateRequest{
 		{Code: "   ", Name: "Valid", Type: TypeMenu},
@@ -183,7 +232,9 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		{Code: "bad code", Name: "Valid", Type: TypeMenu},
 		{Code: strings.Repeat("a", 101), Name: "Valid", Type: TypeMenu},
 		{Code: "valid:code", Name: "   ", Type: TypeMenu},
-		{ParentID: &nilID, Code: "valid:code2", Name: "Valid", Type: TypeMenu},
+		{Code: "valid:code2", Name: "Valid", Type: "bogus"},
+		{Code: "valid:code3", Name: "Valid", Type: TypeMenu, Status: "unknown"},
+		{ParentID: &nilID, Code: "valid:code4", Name: "Valid", Type: TypeMenu},
 	}
 	for i := range invalidCases {
 		if _, vErr := svc.Create(ctx, &invalidCases[i]); !isAppErrCode(vErr, apperr.CodeValidationFailed) {
@@ -230,10 +281,20 @@ func TestServiceTreeHierarchyCycleAndDelete(t *testing.T) {
 	}
 
 	// Self-parent and multi-hop cycle are rejected with PERMISSION_CYCLIC_HIERARCHY.
-	if _, selfErr := svc.Update(ctx, root.ID, &UpdateRequest{ParentID: &root.ID, Name: "System", Type: TypeMenu, Status: StatusActive}); !isAppErrCode(selfErr, CodeCyclicHierarchy) {
+	if _, selfErr := svc.Update(ctx, root.ID, &UpdateRequest{
+		ParentID: optUUID(&root.ID),
+		Name:     strPtr("System"),
+		Type:     strPtr(TypeMenu),
+		Status:   strPtr(StatusActive),
+	}); !isAppErrCode(selfErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on self-parent, got %v", CodeCyclicHierarchy, selfErr)
 	}
-	if _, cycleErr := svc.Update(ctx, root.ID, &UpdateRequest{ParentID: &grandchild.ID, Name: "System", Type: TypeMenu, Status: StatusActive}); !isAppErrCode(cycleErr, CodeCyclicHierarchy) {
+	if _, cycleErr := svc.Update(ctx, root.ID, &UpdateRequest{
+		ParentID: optUUID(&grandchild.ID),
+		Name:     strPtr("System"),
+		Type:     strPtr(TypeMenu),
+		Status:   strPtr(StatusActive),
+	}); !isAppErrCode(cycleErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on multi-hop cycle, got %v", CodeCyclicHierarchy, cycleErr)
 	}
 
@@ -248,6 +309,121 @@ func TestServiceTreeHierarchyCycleAndDelete(t *testing.T) {
 	}
 	if delErr := svc.Delete(ctx, grandchild.ID); !isAppErrCode(delErr, CodeNotFound) {
 		t.Fatalf("expected %s on missing delete, got %v", CodeNotFound, delErr)
+	}
+}
+
+func TestServiceUpdatePartialPatchPreservesOmittedFields(t *testing.T) {
+	ctx := context.Background()
+	store := newStubPermissionStore()
+	svc := NewService(store)
+
+	root, err := svc.Create(ctx, &CreateRequest{Code: "system", Name: "System", Type: TypeMenu})
+	if err != nil {
+		t.Fatalf("create root: %v", err)
+	}
+	child, err := svc.Create(ctx, &CreateRequest{
+		ParentID:  &root.ID,
+		Code:      "system:users",
+		Name:      "Users",
+		Type:      TypeMenu,
+		Path:      "/system/users",
+		Icon:      "Users",
+		SortOrder: 7,
+	})
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+
+	// PATCH with only name must keep parent, type, path, icon, sort_order, and status intact.
+	updated, err := svc.Update(ctx, child.ID, &UpdateRequest{Name: strPtr("  Members  ")})
+	if err != nil {
+		t.Fatalf("partial update failed: %v", err)
+	}
+	if updated.Name != "Members" {
+		t.Fatalf("expected trimmed name, got %q", updated.Name)
+	}
+	if updated.ParentID == nil || *updated.ParentID != root.ID {
+		t.Fatalf("expected parent %s to be preserved, got %v", root.ID, updated.ParentID)
+	}
+	if updated.Type != TypeMenu || updated.Path != "/system/users" || updated.Icon != "Users" || updated.SortOrder != 7 || updated.Status != StatusActive {
+		t.Fatalf("unexpected partial update result: %+v", updated)
+	}
+
+	// Explicit parent_id: null promotes the node to a root.
+	promoted, err := svc.Update(ctx, child.ID, &UpdateRequest{ParentID: optUUID(nil)})
+	if err != nil {
+		t.Fatalf("promote to root failed: %v", err)
+	}
+	if promoted.ParentID != nil {
+		t.Fatalf("expected nil parent after explicit null, got %v", promoted.ParentID)
+	}
+
+	// Invalid enum values are rejected at the service layer as well.
+	if _, badType := svc.Update(ctx, child.ID, &UpdateRequest{Type: strPtr("bogus")}); !isAppErrCode(badType, apperr.CodeValidationFailed) {
+		t.Fatalf("expected %s for invalid type, got %v", apperr.CodeValidationFailed, badType)
+	}
+	if _, badStatus := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr("bogus")}); !isAppErrCode(badStatus, apperr.CodeValidationFailed) {
+		t.Fatalf("expected %s for invalid status, got %v", apperr.CodeValidationFailed, badStatus)
+	}
+}
+
+func TestServiceSystemPermissionImmutable(t *testing.T) {
+	ctx := context.Background()
+	store := newStubPermissionStore()
+	svc := NewService(store)
+
+	sysID := uuid.Must(uuid.NewV7())
+	store.perms[sysID] = permissiondb.Permission{
+		ID:       sysID,
+		Code:     "system:core",
+		Name:     "Core",
+		Type:     TypeMenu,
+		Status:   StatusActive,
+		IsSystem: true,
+	}
+
+	// Disabling a system permission is forbidden.
+	if _, err := svc.Update(ctx, sysID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !isAppErrCode(err, CodeSystemImmutable) {
+		t.Fatalf("expected %s on disabling system permission, got %v", CodeSystemImmutable, err)
+	}
+	// Renaming remains allowed for system permissions.
+	renamed, err := svc.Update(ctx, sysID, &UpdateRequest{Name: strPtr("Core Renamed")})
+	if err != nil || renamed.Name != "Core Renamed" {
+		t.Fatalf("expected system permission rename to succeed, got dto=%+v err=%v", renamed, err)
+	}
+	// Deleting a system permission is forbidden.
+	if err := svc.Delete(ctx, sysID); !isAppErrCode(err, CodeSystemImmutable) {
+		t.Fatalf("expected %s on deleting system permission, got %v", CodeSystemImmutable, err)
+	}
+}
+
+func TestServiceListTreeRejectsCorruptHierarchy(t *testing.T) {
+	ctx := context.Background()
+
+	// Orphan node whose parent_id references a missing row must not be silently promoted to root.
+	orphanStore := newStubPermissionStore()
+	missingParent := uuid.Must(uuid.NewV7())
+	orphanID := uuid.Must(uuid.NewV7())
+	orphanStore.perms[orphanID] = permissiondb.Permission{
+		ID:       orphanID,
+		ParentID: &missingParent,
+		Code:     "orphan",
+		Name:     "Orphan",
+		Type:     TypeMenu,
+		Status:   StatusActive,
+	}
+	if _, err := NewService(orphanStore).ListTree(ctx); !isAppErrCode(err, apperr.CodeInternal) {
+		t.Fatalf("expected %s for orphan node, got %v", apperr.CodeInternal, err)
+	}
+
+	// Cyclic data has no root and must fail loudly instead of dropping nodes from the response.
+	cycleStore := newStubPermissionStore()
+	idA := uuid.Must(uuid.NewV7())
+	idB := uuid.Must(uuid.NewV7())
+	cycleStore.perms[idA] = permissiondb.Permission{ID: idA, ParentID: &idB, Code: "cycle:a", Name: "A", Type: TypeMenu, Status: StatusActive}
+	cycleStore.perms[idB] = permissiondb.Permission{ID: idB, ParentID: &idA, Code: "cycle:b", Name: "B", Type: TypeMenu, Status: StatusActive}
+	if _, err := NewService(cycleStore).ListTree(ctx); !isAppErrCode(err, apperr.CodeInternal) {
+		t.Fatalf("expected %s for cyclic hierarchy, got %v", apperr.CodeInternal, err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -8,6 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/apperr"
@@ -111,5 +114,65 @@ func TestAuthenticateAndRequireRole(t *testing.T) {
 	adminOnly.ServeHTTP(adminRec, adminReq)
 	if adminRec.Code != http.StatusNoContent {
 		t.Fatalf("expected 204 for admin, got %d", adminRec.Code)
+	}
+}
+
+type fakePermissionChecker struct {
+	granted map[string]bool
+}
+
+func (f fakePermissionChecker) HasPermission(_ context.Context, _ uuid.UUID, code string) (bool, error) {
+	return f.granted[code], nil
+}
+
+func TestRequireAnyPermission(t *testing.T) {
+	jwtMgr, res := newTestDeps(t)
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	tok, err := jwtMgr.IssueAccessToken(uid, auth.RoleUser, time.Now())
+	if err != nil {
+		t.Fatalf("IssueAccessToken: %v", err)
+	}
+
+	handler := auth.Authenticate(jwtMgr, res)(auth.RequireAnyPermission(
+		fakePermissionChecker{granted: map[string]bool{"role:assign": true}},
+		res,
+		"permission:read", "role:read", "role:assign",
+	)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.NoContent(w)
+	})))
+
+	// Holding any one of the listed permissions is sufficient.
+	allowedReq := httptest.NewRequest(http.MethodGet, "/permissions/tree", nil)
+	allowedReq.Header.Set("Authorization", "Bearer "+tok)
+	allowedRec := httptest.NewRecorder()
+	handler.ServeHTTP(allowedRec, allowedReq)
+	if allowedRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for allowed role:assign, got %d: %s", allowedRec.Code, allowedRec.Body.String())
+	}
+
+	// Holding none of the listed permissions is forbidden.
+	forbiddenHandler := auth.Authenticate(jwtMgr, res)(auth.RequireAnyPermission(
+		fakePermissionChecker{granted: map[string]bool{"user:read": true}},
+		res,
+		"permission:read", "role:read", "role:assign",
+	)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.NoContent(w)
+	})))
+	forbiddenReq := httptest.NewRequest(http.MethodGet, "/permissions/tree", nil)
+	forbiddenReq.Header.Set("Authorization", "Bearer "+tok)
+	forbiddenRec := httptest.NewRecorder()
+	forbiddenHandler.ServeHTTP(forbiddenRec, forbiddenReq)
+	if forbiddenRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when no listed permission matches, got %d: %s", forbiddenRec.Code, forbiddenRec.Body.String())
+	}
+
+	// Unauthenticated requests are rejected with 401.
+	unauthRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/permissions/tree", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", unauthRec.Code)
 	}
 }

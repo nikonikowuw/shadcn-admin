@@ -112,6 +112,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	permMW := func(code string) func(http.Handler) http.Handler {
 		return auth.RequirePermission(authSvc, res, code)
 	}
+	permAnyMW := func(codes ...string) func(http.Handler) http.Handler {
+		return auth.RequireAnyPermission(authSvc, res, codes...)
+	}
 
 	if err := seedRBAC(ctx, pool, log); err != nil {
 		pool.Close()
@@ -120,7 +123,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 
 	permissionRepo := permission.NewRepo(pool)
 	permissionSvc := permission.NewService(permissionRepo)
-	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW)
+	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW, permAnyMW)
 
 	roleRepo := role.NewRepo(pool)
 	roleSvc := role.NewService(roleRepo)

@@ -3,5 +3,6 @@
   "PERMISSION_ALREADY_EXISTS": "Permission code already exists.",
   "PERMISSION_HAS_CHILDREN": "Permission has child nodes and cannot be deleted.",
   "PERMISSION_PARENT_NOT_FOUND": "Parent permission was not found.",
-  "PERMISSION_CYCLIC_HIERARCHY": "Cannot set a descendant or self as parent permission."
+  "PERMISSION_CYCLIC_HIERARCHY": "Cannot set a descendant or self as parent permission.",
+  "PERMISSION_SYSTEM_IMMUTABLE": "System permission cannot be deleted or disabled."
 }

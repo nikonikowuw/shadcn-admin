@@ -5,6 +5,7 @@ package permission
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/migrations"
 )
+
+func int32Ptr(v int32) *int32 { return &v }
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -34,6 +37,17 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// cleanupPermissions breaks the self-referencing FK before deleting test rows and escapes LIKE wildcards.
+func cleanupPermissions(t *testing.T, pool *pgxpool.Pool, prefix string) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx := context.Background()
+		pattern := database.EscapeLikePattern(prefix) + "%"
+		_, _ = pool.Exec(ctx, `UPDATE permissions SET parent_id = NULL WHERE code LIKE $1 ESCAPE '\'`, pattern)
+		_, _ = pool.Exec(ctx, `DELETE FROM permissions WHERE code LIKE $1 ESCAPE '\'`, pattern)
+	})
+}
+
 func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
@@ -50,14 +64,11 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create root: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "DELETE FROM permissions WHERE code LIKE $1", prefix+"%")
-	})
+	cleanupPermissions(t, pool, prefix)
 
 	// Case-insensitive duplicate code must map to PERMISSION_ALREADY_EXISTS.
-	upperCode := string(rune(root.Code[0]-32)) + root.Code[1:]
 	if _, dupErr := svc.Create(ctx, &CreateRequest{
-		Code: upperCode,
+		Code: strings.ToUpper(root.Code),
 		Name: "Dup",
 		Type: TypeMenu,
 	}); !isAppErrCode(dupErr, CodeAlreadyExists) {
@@ -93,28 +104,28 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 
 	// Setting parent to descendant must map to PERMISSION_CYCLIC_HIERARCHY.
 	if _, cycErr := svc.Update(ctx, root.ID, &UpdateRequest{
-		ParentID:  &child.ID,
-		Name:      "Integration Root",
-		Type:      TypeMenu,
-		SortOrder: 1,
-		Status:    StatusActive,
+		ParentID:  optUUID(&child.ID),
+		Name:      strPtr("Integration Root"),
+		Type:      strPtr(TypeMenu),
+		SortOrder: int32Ptr(1),
+		Status:    strPtr(StatusActive),
 	}); !isAppErrCode(cycErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on cycle update, got %v", CodeCyclicHierarchy, cycErr)
 	}
 
 	// Updating missing ID -> PERMISSION_NOT_FOUND; updating to missing parent -> PERMISSION_PARENT_NOT_FOUND.
 	if _, missErr := svc.Update(ctx, uuid.Must(uuid.NewV7()), &UpdateRequest{
-		Name:   "Missing",
-		Type:   TypeMenu,
-		Status: StatusActive,
+		Name:   strPtr("Missing"),
+		Type:   strPtr(TypeMenu),
+		Status: strPtr(StatusActive),
 	}); !isAppErrCode(missErr, CodeNotFound) {
 		t.Fatalf("expected %s on missing update target, got %v", CodeNotFound, missErr)
 	}
 	if _, missParentErr := svc.Update(ctx, child.ID, &UpdateRequest{
-		ParentID: &missingParent,
-		Name:     "Child",
-		Type:     TypeButton,
-		Status:   StatusActive,
+		ParentID: optUUID(&missingParent),
+		Name:     strPtr("Child"),
+		Type:     strPtr(TypeButton),
+		Status:   strPtr(StatusActive),
 	}); !isAppErrCode(missParentErr, CodeParentNotFound) {
 		t.Fatalf("expected %s on missing update parent, got %v", CodeParentNotFound, missParentErr)
 	}
@@ -128,6 +139,67 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 	}
 	if err := svc.Delete(ctx, root.ID); !isAppErrCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on second delete, got %v", CodeNotFound, err)
+	}
+}
+
+func TestPermissionPartialUpdateNormalizationAndSystemGuard(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	svc := NewService(NewRepo(pool))
+
+	prefix := "int_part_" + uuid.NewString()[:8]
+	parent, err := svc.Create(ctx, &CreateRequest{Code: prefix + ":parent", Name: "Parent", Type: TypeMenu})
+	if err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	cleanupPermissions(t, pool, prefix)
+
+	child, err := svc.Create(ctx, &CreateRequest{
+		ParentID:  &parent.ID,
+		Code:      prefix + ":child",
+		Name:      "Child",
+		Type:      TypeButton,
+		Path:      "/system/child",
+		Icon:      "Users",
+		SortOrder: 9,
+	})
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+
+	// Partial update keeps omitted fields (including parent_id) unchanged in PostgreSQL.
+	updated, err := svc.Update(ctx, child.ID, &UpdateRequest{Name: strPtr("  Renamed  ")})
+	if err != nil {
+		t.Fatalf("partial update: %v", err)
+	}
+	if updated.Name != "Renamed" || updated.ParentID == nil || *updated.ParentID != parent.ID ||
+		updated.Type != TypeButton || updated.Path != "/system/child" || updated.Icon != "Users" ||
+		updated.SortOrder != 9 || updated.Status != StatusActive {
+		t.Fatalf("unexpected partial update result: %+v", updated)
+	}
+
+	// Uppercase permission code is normalized to lowercase in PostgreSQL.
+	upper, err := svc.Create(ctx, &CreateRequest{
+		Code: strings.ToUpper(prefix) + ":UPPER",
+		Name: "Upper",
+		Type: TypeMenu,
+	})
+	if err != nil {
+		t.Fatalf("create uppercase code: %v", err)
+	}
+	if upper.Code != prefix+":upper" {
+		t.Fatalf("expected normalized code %q, got %q", prefix+":upper", upper.Code)
+	}
+
+	// System-owned permissions reject disable/delete at the service and SQL layers.
+	if _, err := pool.Exec(ctx, `UPDATE permissions SET is_system = TRUE WHERE id = $1`, child.ID); err != nil {
+		t.Fatalf("mark child as system: %v", err)
+	}
+	if _, err := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !isAppErrCode(err, CodeSystemImmutable) {
+		t.Fatalf("expected %s on disabling system permission, got %v", CodeSystemImmutable, err)
+	}
+	if err := svc.Delete(ctx, child.ID); !isAppErrCode(err, CodeSystemImmutable) {
+		t.Fatalf("expected %s on deleting system permission, got %v", CodeSystemImmutable, err)
 	}
 }
 
@@ -145,12 +217,9 @@ func TestPermissionConcurrentCyclePrevention(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create B: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "UPDATE permissions SET parent_id = NULL WHERE code LIKE $1", prefix+"%")
-		_, _ = pool.Exec(context.Background(), "DELETE FROM permissions WHERE code LIKE $1", prefix+"%")
-	})
+	cleanupPermissions(t, pool, prefix)
 
-	// Race A.parent = B against B.parent = A; row locking must reject the second move with PERMISSION_CYCLIC_HIERARCHY.
+	// Race A.parent = B against B.parent = A; hierarchy serialization must reject the second move with PERMISSION_CYCLIC_HIERARCHY.
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
@@ -160,20 +229,20 @@ func TestPermissionConcurrentCyclePrevention(t *testing.T) {
 		defer wg.Done()
 		<-start
 		_, errs[0] = svc.Update(ctx, nodeA.ID, &UpdateRequest{
-			ParentID: &nodeB.ID,
-			Name:     "Node A",
-			Type:     TypeMenu,
-			Status:   StatusActive,
+			ParentID: optUUID(&nodeB.ID),
+			Name:     strPtr("Node A"),
+			Type:     strPtr(TypeMenu),
+			Status:   strPtr(StatusActive),
 		})
 	}()
 	go func() {
 		defer wg.Done()
 		<-start
 		_, errs[1] = svc.Update(ctx, nodeB.ID, &UpdateRequest{
-			ParentID: &nodeA.ID,
-			Name:     "Node B",
-			Type:     TypeMenu,
-			Status:   StatusActive,
+			ParentID: optUUID(&nodeA.ID),
+			Name:     strPtr("Node B"),
+			Type:     strPtr(TypeMenu),
+			Status:   strPtr(StatusActive),
 		})
 	}()
 

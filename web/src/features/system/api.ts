@@ -40,6 +40,7 @@ export interface PermissionNode {
   icon: string
   sort_order: number
   status: 'active' | 'disabled'
+  is_system: boolean
   created_at: string
   updated_at: string
   children: PermissionNode[]

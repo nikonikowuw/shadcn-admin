@@ -13,8 +13,9 @@ import (
 type Querier interface {
 	CreatePermission(ctx context.Context, arg CreatePermissionParams) (Permission, error)
 	DeletePermission(ctx context.Context, id uuid.UUID) (int64, error)
+	GetPermissionByID(ctx context.Context, id uuid.UUID) (Permission, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
-	ListPermissionsForUpdate(ctx context.Context) ([]ListPermissionsForUpdateRow, error)
+	ListPermissionsForHierarchyUpdate(ctx context.Context) ([]Permission, error)
 	UpdatePermission(ctx context.Context, arg UpdatePermissionParams) (Permission, error)
 }
 

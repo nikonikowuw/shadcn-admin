@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules/permission/internal/permissiondb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
@@ -39,8 +40,9 @@ func newTestPermissionRouter(t *testing.T, store Store) chi.Router {
 	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), newTestPermissionCatalog(t))
 	pass := func(next http.Handler) http.Handler { return next }
 	passPerm := func(_ string) func(http.Handler) http.Handler { return pass }
+	passAny := func(_ ...string) func(http.Handler) http.Handler { return pass }
 
-	h := NewHandler(NewService(store), res, pass, passPerm)
+	h := NewHandler(NewService(store), res, pass, passPerm, passAny)
 	r := chi.NewRouter()
 	h.RegisterRoutes(r)
 	return r
@@ -143,5 +145,103 @@ func TestHandlerCRUDAndLocalizedErrors(t *testing.T) {
 	}
 	if errBody.Code != CodeNotFound || errBody.Message != "权限节点不存在。" {
 		t.Fatalf("unexpected localized error: %+v", errBody)
+	}
+}
+
+func TestHandlerPartialPatchMissingParentAndNormalization(t *testing.T) {
+	store := newStubPermissionStore()
+	r := newTestPermissionRouter(t, store)
+
+	// Create root and child.
+	rootRec := httptest.NewRecorder()
+	r.ServeHTTP(rootRec, httptest.NewRequest(http.MethodPost, "/permissions", strings.NewReader(`{"code":"system","name":"System","type":"menu"}`)))
+	if rootRec.Code != http.StatusCreated {
+		t.Fatalf("create root: expected 201, got %d: %s", rootRec.Code, rootRec.Body.String())
+	}
+	var root DTO
+	_ = json.Unmarshal(rootRec.Body.Bytes(), &root)
+
+	childBody := `{"parent_id":"` + root.ID.String() + `","code":"system:users","name":"Users","type":"menu","path":"/system/users","sort_order":5}`
+	childRec := httptest.NewRecorder()
+	r.ServeHTTP(childRec, httptest.NewRequest(http.MethodPost, "/permissions", strings.NewReader(childBody)))
+	if childRec.Code != http.StatusCreated {
+		t.Fatalf("create child: expected 201, got %d: %s", childRec.Code, childRec.Body.String())
+	}
+	var child DTO
+	_ = json.Unmarshal(childRec.Body.Bytes(), &child)
+
+	// PATCH with only name must preserve parent_id, type, path, sort_order, and status.
+	patchRec := httptest.NewRecorder()
+	r.ServeHTTP(patchRec, httptest.NewRequest(http.MethodPatch, "/permissions/"+child.ID.String(), strings.NewReader(`{"name":"Members"}`)))
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("partial patch: expected 200, got %d: %s", patchRec.Code, patchRec.Body.String())
+	}
+	var patched DTO
+	_ = json.Unmarshal(patchRec.Body.Bytes(), &patched)
+	if patched.Name != "Members" || patched.ParentID == nil || *patched.ParentID != root.ID || patched.Type != TypeMenu || patched.Path != "/system/users" || patched.SortOrder != 5 || patched.Status != StatusActive {
+		t.Fatalf("partial patch wiped omitted fields: %+v", patched)
+	}
+
+	// POST referencing an unknown parent returns 400 PERMISSION_PARENT_NOT_FOUND.
+	missingParent := uuid.Must(uuid.NewV7())
+	missBody := `{"parent_id":"` + missingParent.String() + `","code":"orphan:child","name":"Orphan","type":"button"}`
+	missRec := httptest.NewRecorder()
+	r.ServeHTTP(missRec, httptest.NewRequest(http.MethodPost, "/permissions", strings.NewReader(missBody)))
+	if missRec.Code != http.StatusBadRequest {
+		t.Fatalf("missing parent: expected 400, got %d: %s", missRec.Code, missRec.Body.String())
+	}
+	var missErr apperr.AppError
+	_ = json.Unmarshal(missRec.Body.Bytes(), &missErr)
+	if missErr.Code != CodeParentNotFound {
+		t.Fatalf("expected %s, got %+v", CodeParentNotFound, missErr)
+	}
+
+	// Uppercase permission code is normalized to lowercase on create.
+	upperRec := httptest.NewRecorder()
+	r.ServeHTTP(upperRec, httptest.NewRequest(http.MethodPost, "/permissions", strings.NewReader(`{"code":" SYSTEM:Audit.Read ","name":"Audit","type":"menu"}`)))
+	if upperRec.Code != http.StatusCreated {
+		t.Fatalf("uppercase code: expected 201, got %d: %s", upperRec.Code, upperRec.Body.String())
+	}
+	var normalized DTO
+	_ = json.Unmarshal(upperRec.Body.Bytes(), &normalized)
+	if normalized.Code != "system:audit.read" {
+		t.Fatalf("expected normalized lowercase code, got %q", normalized.Code)
+	}
+}
+
+func TestHandlerSystemPermissionImmutable(t *testing.T) {
+	store := newStubPermissionStore()
+	r := newTestPermissionRouter(t, store)
+
+	sysID := uuid.Must(uuid.NewV7())
+	store.perms[sysID] = permissiondb.Permission{
+		ID:       sysID,
+		Code:     "permission:read",
+		Name:     "Read Permissions",
+		Type:     TypeButton,
+		Status:   StatusActive,
+		IsSystem: true,
+	}
+
+	disableRec := httptest.NewRecorder()
+	r.ServeHTTP(disableRec, httptest.NewRequest(http.MethodPatch, "/permissions/"+sysID.String(), strings.NewReader(`{"status":"disabled"}`)))
+	if disableRec.Code != http.StatusForbidden {
+		t.Fatalf("disable system permission: expected 403, got %d: %s", disableRec.Code, disableRec.Body.String())
+	}
+	var disableErr apperr.AppError
+	_ = json.Unmarshal(disableRec.Body.Bytes(), &disableErr)
+	if disableErr.Code != CodeSystemImmutable {
+		t.Fatalf("expected %s, got %+v", CodeSystemImmutable, disableErr)
+	}
+
+	delRec := httptest.NewRecorder()
+	r.ServeHTTP(delRec, httptest.NewRequest(http.MethodDelete, "/permissions/"+sysID.String(), nil))
+	if delRec.Code != http.StatusForbidden {
+		t.Fatalf("delete system permission: expected 403, got %d: %s", delRec.Code, delRec.Body.String())
+	}
+	var delErr apperr.AppError
+	_ = json.Unmarshal(delRec.Body.Bytes(), &delErr)
+	if delErr.Code != CodeSystemImmutable {
+		t.Fatalf("expected %s, got %+v", CodeSystemImmutable, delErr)
 	}
 }

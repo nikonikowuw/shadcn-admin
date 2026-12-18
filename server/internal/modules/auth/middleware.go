@@ -78,6 +78,31 @@ func RequirePermission(checker PermissionChecker, res *httpx.Responder, code str
 	}
 }
 
+// RequireAnyPermission allows requests whose principal holds at least one of the listed permission codes.
+func RequireAnyPermission(checker PermissionChecker, res *httpx.Responder, codes ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			principal, ok := security.PrincipalFromContext(r.Context())
+			if !ok {
+				res.WriteError(w, r, apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required"))
+				return
+			}
+			for _, code := range codes {
+				allowed, err := checker.HasPermission(r.Context(), principal.UserID, code)
+				if err != nil {
+					res.WriteError(w, r, err)
+					return
+				}
+				if allowed {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "insufficient permissions"))
+		})
+	}
+}
+
 // RequireRole allows only authenticated principals whose role is listed in allowedRoles.
 func RequireRole(res *httpx.Responder, allowedRoles ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
