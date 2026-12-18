@@ -15,6 +15,7 @@ type Querier interface {
 	GetAPIKeyByHash(ctx context.Context, keyHash string) (GetAPIKeyByHashRow, error)
 	ListAPIKeysByUser(ctx context.Context, userID uuid.UUID) ([]ListAPIKeysByUserRow, error)
 	RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (int64, error)
+	RevokeAPIKeysByUser(ctx context.Context, userID uuid.UUID) error
 	TouchAPIKeyLastUsed(ctx context.Context, id uuid.UUID) error
 }
 

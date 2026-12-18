@@ -60,6 +60,14 @@ func (r *Repository) Revoke(ctx context.Context, id, userID uuid.UUID) (int64, e
 	return n, nil
 }
 
+// RevokeByUser soft-revokes all active API keys belonging to userID.
+func (r *Repository) RevokeByUser(ctx context.Context, userID uuid.UUID) error {
+	if err := r.q.RevokeAPIKeysByUser(ctx, userID); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
 // TouchLastUsed updates the last_used_at timestamp for an API key.
 func (r *Repository) TouchLastUsed(ctx context.Context, id uuid.UUID) error {
 	return r.q.TouchAPIKeyLastUsed(ctx, id)

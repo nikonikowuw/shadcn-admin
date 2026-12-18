@@ -36,7 +36,7 @@ type PermissionChecker interface {
 	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
 }
 
-// AuthenticateMCP accepts either a personal API key (sk_admin_...) or a Bearer JWT.
+// AuthenticateMCP accepts either a personal API key (sk_...) or a Bearer JWT.
 func AuthenticateMCP(jwtMgr *security.JWTManager, keyValidator APIKeyValidator, res *httpx.Responder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

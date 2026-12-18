@@ -22,6 +22,7 @@ type ApiKey struct {
 	RevokedAt  *time.Time `json:"revoked_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
+	KeySuffix  string     `json:"key_suffix"`
 }
 
 type Item struct {

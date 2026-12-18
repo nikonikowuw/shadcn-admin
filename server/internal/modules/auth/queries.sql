@@ -50,6 +50,12 @@ SET revoked_at = NOW()
 WHERE family_id = $1
   AND revoked_at IS NULL;
 
+-- name: RevokeRefreshTokensByUser :exec
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE user_id = $1
+  AND revoked_at IS NULL;
+
 -- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM refresh_tokens
 WHERE expires_at < NOW() - INTERVAL '7 days'
@@ -59,7 +65,9 @@ WHERE expires_at < NOW() - INTERVAL '7 days'
 SELECT r.code
 FROM roles r
 INNER JOIN user_roles ur ON ur.role_id = r.id
+INNER JOIN users u ON u.id = ur.user_id
 WHERE ur.user_id = $1
+  AND u.status = 'active'
   AND r.status = 'active';
 
 -- name: ListUserPermissions :many
@@ -68,7 +76,9 @@ FROM permissions p
 INNER JOIN role_permissions rp ON rp.permission_id = p.id
 INNER JOIN user_roles ur ON ur.role_id = rp.role_id
 INNER JOIN roles r ON r.id = ur.role_id
+INNER JOIN users u ON u.id = ur.user_id
 WHERE ur.user_id = $1
+  AND u.status = 'active'
   AND r.status = 'active'
   AND p.status = 'active'
 ORDER BY p.sort_order ASC;

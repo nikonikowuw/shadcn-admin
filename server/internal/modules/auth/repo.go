@@ -100,6 +100,14 @@ func (r *Repo) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) e
 	return nil
 }
 
+// RevokeRefreshTokensByUser revokes all active refresh tokens owned by userID.
+func (r *Repo) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error {
+	if err := r.queries.RevokeRefreshTokensByUser(ctx, userID); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
 // refreshReuseGrace is the window after a rotation during which replaying the
 // just-revoked token is treated as a benign concurrent-tab race (stale) rather
 // than token theft. Replays outside this window still revoke the whole family.

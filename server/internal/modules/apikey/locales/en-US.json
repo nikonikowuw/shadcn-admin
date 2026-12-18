@@ -1,5 +1,6 @@
 {
   "API_KEY_NOT_FOUND": "API key was not found.",
+  "API_KEY_NAME_EXISTS": "An active API key with this name already exists.",
   "API_KEY_INVALID_SCOPE": "Requested scope exceeds your current permissions.",
   "API_KEY_INVALID": "Invalid API key.",
   "API_KEY_EXPIRED": "API key has expired.",

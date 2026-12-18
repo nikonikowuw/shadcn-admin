@@ -32,6 +32,7 @@ type Store interface {
 	CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUserParams) (authdb.User, error)
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
+	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error
 	RotateRefreshToken(
 		ctx context.Context,
 		oldHash string,
@@ -279,11 +280,19 @@ func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
 	return s.repo.RevokeRefreshTokenByHash(ctx, security.HashToken(rawRefresh))
 }
 
+// RevokeUserSessions revokes every active refresh token belonging to userID.
+func (s *Service) RevokeUserSessions(ctx context.Context, userID uuid.UUID) error {
+	return s.repo.RevokeRefreshTokensByUser(ctx, userID)
+}
+
 // GetMe returns the authenticated user's profile, roles, permissions, and menu tree.
 func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, error) {
 	user, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
 		return UserResponse{}, err
+	}
+	if user.Status == "disabled" {
+		return UserResponse{}, errTokenInvalid()
 	}
 	return s.buildUserResponse(ctx, &user)
 }

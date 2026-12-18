@@ -283,7 +283,9 @@ FROM permissions p
 INNER JOIN role_permissions rp ON rp.permission_id = p.id
 INNER JOIN user_roles ur ON ur.role_id = rp.role_id
 INNER JOIN roles r ON r.id = ur.role_id
+INNER JOIN users u ON u.id = ur.user_id
 WHERE ur.user_id = $1
+  AND u.status = 'active'
   AND r.status = 'active'
   AND p.status = 'active'
 ORDER BY p.sort_order ASC
@@ -333,7 +335,9 @@ const listUserRoleCodes = `-- name: ListUserRoleCodes :many
 SELECT r.code
 FROM roles r
 INNER JOIN user_roles ur ON ur.role_id = r.id
+INNER JOIN users u ON u.id = ur.user_id
 WHERE ur.user_id = $1
+  AND u.status = 'active'
   AND r.status = 'active'
 `
 
@@ -396,6 +400,18 @@ WHERE family_id = $1
 
 func (q *Queries) RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshTokenFamily, familyID)
+	return err
+}
+
+const revokeRefreshTokensByUser = `-- name: RevokeRefreshTokensByUser :exec
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE user_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokeRefreshTokensByUser, userID)
 	return err
 }
 

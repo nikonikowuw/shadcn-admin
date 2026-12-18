@@ -19,6 +19,7 @@ type Response struct {
 	UserID     uuid.UUID  `json:"user_id"`
 	Name       string     `json:"name"`
 	KeyPrefix  string     `json:"key_prefix"`
+	KeySuffix  string     `json:"key_suffix"`
 	Scopes     []string   `json:"scopes"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`

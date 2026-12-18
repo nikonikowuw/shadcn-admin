@@ -16,25 +16,39 @@ import (
 )
 
 // KeyPrefix is the fixed prefix for all generated personal API keys.
-const KeyPrefix = "sk_admin_"
+const KeyPrefix = "sk_"
+
+// Store defines the persistence contract required by the apikey Service.
+type Store interface {
+	Create(ctx context.Context, params *apikeydb.CreateAPIKeyParams) (apikeydb.CreateAPIKeyRow, error)
+	ListByUser(ctx context.Context, userID uuid.UUID) ([]apikeydb.ListAPIKeysByUserRow, error)
+	GetByHash(ctx context.Context, keyHash string) (apikeydb.GetAPIKeyByHashRow, error)
+	Revoke(ctx context.Context, id, userID uuid.UUID) (int64, error)
+	RevokeByUser(ctx context.Context, userID uuid.UUID) error
+	TouchLastUsed(ctx context.Context, id uuid.UUID) error
+}
 
 // Service implements personal API key lifecycle and verification.
 type Service struct {
-	repo *Repository
+	repo Store
 }
 
 // NewService constructs a Service.
-func NewService(repo *Repository) *Service {
+func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
 // Create issues a new API key for userID, ensuring requested scopes do not exceed callerPermissions.
 func (s *Service) Create(ctx context.Context, userID uuid.UUID, callerPermissions []string, req CreateRequest) (CreateResponse, error) {
+	trimmedName := strings.TrimSpace(req.Name)
+	if trimmedName == "" {
+		return CreateResponse{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "name", Tag: "required"}})
+	}
 	if !scopesAllowed(req.Scopes, callerPermissions) {
 		return CreateResponse{}, errInvalidScope()
 	}
 
-	rawKey, prefix, hash, err := generateAPIKey()
+	rawKey, prefix, suffix, hash, err := generateAPIKey()
 	if err != nil {
 		return CreateResponse{}, apperr.Internal(err)
 	}
@@ -53,13 +67,17 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, callerPermission
 	row, err := s.repo.Create(ctx, &apikeydb.CreateAPIKeyParams{
 		ID:        id,
 		UserID:    userID,
-		Name:      strings.TrimSpace(req.Name),
+		Name:      trimmedName,
 		KeyPrefix: prefix,
+		KeySuffix: suffix,
 		KeyHash:   hash,
 		Scopes:    dedupeStrings(req.Scopes),
 		ExpiresAt: expiresAt,
 	})
 	if err != nil {
+		if isAppErrCode(err, apperr.CodeConflict) {
+			return CreateResponse{}, errNameExists()
+		}
 		return CreateResponse{}, err
 	}
 
@@ -69,6 +87,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, callerPermission
 			UserID:     row.UserID,
 			Name:       row.Name,
 			KeyPrefix:  row.KeyPrefix,
+			KeySuffix:  row.KeySuffix,
 			Scopes:     row.Scopes,
 			ExpiresAt:  row.ExpiresAt,
 			LastUsedAt: row.LastUsedAt,
@@ -93,6 +112,7 @@ func (s *Service) ListByUser(ctx context.Context, userID uuid.UUID) ([]Response,
 			UserID:     row.UserID,
 			Name:       row.Name,
 			KeyPrefix:  row.KeyPrefix,
+			KeySuffix:  row.KeySuffix,
 			Scopes:     row.Scopes,
 			ExpiresAt:  row.ExpiresAt,
 			LastUsedAt: row.LastUsedAt,
@@ -115,7 +135,12 @@ func (s *Service) Revoke(ctx context.Context, id, userID uuid.UUID) error {
 	return nil
 }
 
-// ValidateRawKey verifies a raw API key, checks expiration, and returns its identity and scopes.
+// RevokeAllByUser revokes every active API key owned by userID (e.g. when the user is disabled).
+func (s *Service) RevokeAllByUser(ctx context.Context, userID uuid.UUID) error {
+	return s.repo.RevokeByUser(ctx, userID)
+}
+
+// ValidateRawKey verifies a raw API key, owner active status, and expiration, returning its identity and scopes.
 func (s *Service) ValidateRawKey(ctx context.Context, rawKey string) (ValidatedKey, error) {
 	if !strings.HasPrefix(rawKey, KeyPrefix) {
 		return ValidatedKey{}, apperr.Unauthorized(CodeInvalidKey, "invalid api key")
@@ -128,6 +153,9 @@ func (s *Service) ValidateRawKey(ctx context.Context, rawKey string) (ValidatedK
 			return ValidatedKey{}, apperr.Unauthorized(CodeInvalidKey, "invalid api key")
 		}
 		return ValidatedKey{}, err
+	}
+	if row.UserStatus != "active" {
+		return ValidatedKey{}, apperr.Unauthorized(CodeUnauthorized, "api key owner is disabled")
 	}
 	if isExpired(row.ExpiresAt, time.Now().UTC()) {
 		return ValidatedKey{}, apperr.Unauthorized(CodeExpiredKey, "api key expired")
@@ -145,15 +173,16 @@ func (s *Service) ValidateRawKey(ctx context.Context, rawKey string) (ValidatedK
 	}, nil
 }
 
-func generateAPIKey() (rawKey, prefix, hash string, err error) {
+func generateAPIKey() (rawKey, prefix, suffix, hash string, err error) {
 	buf := make([]byte, 24)
 	if _, err = rand.Read(buf); err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 	rawKey = KeyPrefix + hex.EncodeToString(buf)
-	prefix = rawKey[:17] // "sk_admin_" + 8 hex chars
+	prefix = rawKey[:len(KeyPrefix)+4] // "sk_" + 4 hex chars
+	suffix = rawKey[len(rawKey)-4:]    // last 4 hex chars for masked display
 	hash = hashKey(rawKey)
-	return rawKey, prefix, hash, nil
+	return rawKey, prefix, suffix, hash, nil
 }
 
 func hashKey(rawKey string) string {
@@ -192,4 +221,9 @@ func dedupeStrings(in []string) []string {
 		out = append(out, v)
 	}
 	return out
+}
+
+func isAppErrCode(err error, code string) bool {
+	var appErr *apperr.AppError
+	return errors.As(err, &appErr) && appErr.Code == code
 }

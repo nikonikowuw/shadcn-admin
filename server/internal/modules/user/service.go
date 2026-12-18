@@ -12,14 +12,29 @@ import (
 	"tianshu/server/internal/platform/security"
 )
 
+// DisableHook is invoked after a user's status is changed to disabled so
+// dependent credentials (sessions, API keys) can be revoked immediately.
+type DisableHook func(ctx context.Context, userID uuid.UUID) error
+
 // Service implements user management business logic.
 type Service struct {
-	repo *Repo
+	repo         *Repo
+	disableHooks []DisableHook
 }
 
 // NewService constructs a user service.
 func NewService(repo *Repo) *Service {
 	return &Service{repo: repo}
+}
+
+// WithDisableHooks registers hooks called whenever a user is transitioned to disabled.
+func (s *Service) WithDisableHooks(hooks ...DisableHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.disableHooks = append(s.disableHooks, h)
+		}
+	}
+	return s
 }
 
 // List returns paginated users.
@@ -90,6 +105,13 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 	})
 	if err != nil {
 		return DTO{}, err
+	}
+	if req.Status == StatusDisabled {
+		for _, hook := range s.disableHooks {
+			if hookErr := hook(ctx, id); hookErr != nil {
+				return DTO{}, hookErr
+			}
+		}
 	}
 	return toUpdateDTO(&u), nil
 }

@@ -18,13 +18,14 @@ INSERT INTO api_keys (
     user_id,
     name,
     key_prefix,
+    key_suffix,
     key_hash,
     scopes,
     expires_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
-RETURNING id, user_id, name, key_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at
+RETURNING id, user_id, name, key_prefix, key_suffix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at
 `
 
 type CreateAPIKeyParams struct {
@@ -32,6 +33,7 @@ type CreateAPIKeyParams struct {
 	UserID    uuid.UUID  `json:"user_id"`
 	Name      string     `json:"name"`
 	KeyPrefix string     `json:"key_prefix"`
+	KeySuffix string     `json:"key_suffix"`
 	KeyHash   string     `json:"key_hash"`
 	Scopes    []string   `json:"scopes"`
 	ExpiresAt *time.Time `json:"expires_at"`
@@ -42,6 +44,7 @@ type CreateAPIKeyRow struct {
 	UserID     uuid.UUID  `json:"user_id"`
 	Name       string     `json:"name"`
 	KeyPrefix  string     `json:"key_prefix"`
+	KeySuffix  string     `json:"key_suffix"`
 	Scopes     []string   `json:"scopes"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -56,6 +59,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 		arg.UserID,
 		arg.Name,
 		arg.KeyPrefix,
+		arg.KeySuffix,
 		arg.KeyHash,
 		arg.Scopes,
 		arg.ExpiresAt,
@@ -66,6 +70,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 		&i.UserID,
 		&i.Name,
 		&i.KeyPrefix,
+		&i.KeySuffix,
 		&i.Scopes,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
@@ -78,19 +83,22 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Cre
 
 const getAPIKeyByHash = `-- name: GetAPIKeyByHash :one
 SELECT
-    id,
-    user_id,
-    name,
-    key_prefix,
-    scopes,
-    expires_at,
-    last_used_at,
-    revoked_at,
-    created_at,
-    updated_at
-FROM api_keys
-WHERE key_hash = $1
-  AND revoked_at IS NULL
+    k.id,
+    k.user_id,
+    k.name,
+    k.key_prefix,
+    k.key_suffix,
+    k.scopes,
+    k.expires_at,
+    k.last_used_at,
+    k.revoked_at,
+    k.created_at,
+    k.updated_at,
+    u.status AS user_status
+FROM api_keys k
+INNER JOIN users u ON u.id = k.user_id
+WHERE k.key_hash = $1
+  AND k.revoked_at IS NULL
 LIMIT 1
 `
 
@@ -99,12 +107,14 @@ type GetAPIKeyByHashRow struct {
 	UserID     uuid.UUID  `json:"user_id"`
 	Name       string     `json:"name"`
 	KeyPrefix  string     `json:"key_prefix"`
+	KeySuffix  string     `json:"key_suffix"`
 	Scopes     []string   `json:"scopes"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
+	UserStatus string     `json:"user_status"`
 }
 
 func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (GetAPIKeyByHashRow, error) {
@@ -115,12 +125,14 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (GetAPIKe
 		&i.UserID,
 		&i.Name,
 		&i.KeyPrefix,
+		&i.KeySuffix,
 		&i.Scopes,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.UserStatus,
 	)
 	return i, err
 }
@@ -131,6 +143,7 @@ SELECT
     user_id,
     name,
     key_prefix,
+    key_suffix,
     scopes,
     expires_at,
     last_used_at,
@@ -148,6 +161,7 @@ type ListAPIKeysByUserRow struct {
 	UserID     uuid.UUID  `json:"user_id"`
 	Name       string     `json:"name"`
 	KeyPrefix  string     `json:"key_prefix"`
+	KeySuffix  string     `json:"key_suffix"`
 	Scopes     []string   `json:"scopes"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -170,6 +184,7 @@ func (q *Queries) ListAPIKeysByUser(ctx context.Context, userID uuid.UUID) ([]Li
 			&i.UserID,
 			&i.Name,
 			&i.KeyPrefix,
+			&i.KeySuffix,
 			&i.Scopes,
 			&i.ExpiresAt,
 			&i.LastUsedAt,
@@ -207,6 +222,19 @@ func (q *Queries) RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeAPIKeysByUser = `-- name: RevokeAPIKeysByUser :exec
+UPDATE api_keys
+SET revoked_at = NOW(),
+    updated_at = NOW()
+WHERE user_id = $1
+  AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAPIKeysByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokeAPIKeysByUser, userID)
+	return err
 }
 
 const touchAPIKeyLastUsed = `-- name: TouchAPIKeyLastUsed :exec
