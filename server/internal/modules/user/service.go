@@ -20,6 +20,10 @@ type DisableHook func(ctx context.Context, userID uuid.UUID) error
 // so existing login sessions can be invalidated immediately.
 type PasswordResetHook func(ctx context.Context, userID uuid.UUID) error
 
+// SessionRevokeHook is invoked when an administrator forcibly revokes all active
+// login sessions for a user.
+type SessionRevokeHook func(ctx context.Context, userID uuid.UUID) error
+
 // Store defines the persistence contract required by user.Service.
 type Store interface {
 	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
@@ -37,6 +41,7 @@ type Service struct {
 	repo               Store
 	disableHooks       []DisableHook
 	passwordResetHooks []PasswordResetHook
+	sessionRevokeHooks []SessionRevokeHook
 }
 
 // NewService constructs a user service.
@@ -59,6 +64,16 @@ func (s *Service) WithPasswordResetHooks(hooks ...PasswordResetHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.passwordResetHooks = append(s.passwordResetHooks, h)
+		}
+	}
+	return s
+}
+
+// WithSessionRevokeHooks registers hooks called when an administrator revokes a user's sessions.
+func (s *Service) WithSessionRevokeHooks(hooks ...SessionRevokeHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.sessionRevokeHooks = append(s.sessionRevokeHooks, h)
 		}
 	}
 	return s
@@ -166,6 +181,22 @@ func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, req ResetPass
 	}
 
 	for _, hook := range s.passwordResetHooks {
+		if hookErr := hook(ctx, id); hookErr != nil {
+			return hookErr
+		}
+	}
+	return nil
+}
+
+// RevokeSessions revokes all active login sessions for user id via registered hooks.
+func (s *Service) RevokeSessions(ctx context.Context, id uuid.UUID) error {
+	if _, err := s.repo.GetByID(ctx, id); err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return errNotFound()
+		}
+		return err
+	}
+	for _, hook := range s.sessionRevokeHooks {
 		if hookErr := hook(ctx, id); hookErr != nil {
 			return hookErr
 		}

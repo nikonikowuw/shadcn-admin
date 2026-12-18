@@ -134,6 +134,27 @@ func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const getActiveRefreshTokenFamilyByHash = `-- name: GetActiveRefreshTokenFamilyByHash :one
+SELECT family_id
+FROM refresh_tokens
+WHERE user_id = $1
+  AND token_hash = $2
+  AND revoked_at IS NULL
+  AND expires_at > NOW()
+`
+
+type GetActiveRefreshTokenFamilyByHashParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	TokenHash string    `json:"token_hash"`
+}
+
+func (q *Queries) GetActiveRefreshTokenFamilyByHash(ctx context.Context, arg GetActiveRefreshTokenFamilyByHashParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getActiveRefreshTokenFamilyByHash, arg.UserID, arg.TokenHash)
+	var family_id uuid.UUID
+	err := row.Scan(&family_id)
+	return family_id, err
+}
+
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
 SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at
 FROM refresh_tokens
@@ -228,6 +249,51 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Status,
 	)
 	return i, err
+}
+
+const listActiveRefreshTokensByUser = `-- name: ListActiveRefreshTokensByUser :many
+SELECT id, family_id, user_agent, ip_address, expires_at, created_at
+FROM refresh_tokens
+WHERE user_id = $1
+  AND revoked_at IS NULL
+  AND expires_at > NOW()
+ORDER BY created_at DESC
+`
+
+type ListActiveRefreshTokensByUserRow struct {
+	ID        uuid.UUID `json:"id"`
+	FamilyID  uuid.UUID `json:"family_id"`
+	UserAgent string    `json:"user_agent"`
+	IpAddress string    `json:"ip_address"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (q *Queries) ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListActiveRefreshTokensByUserRow, error) {
+	rows, err := q.db.Query(ctx, listActiveRefreshTokensByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveRefreshTokensByUserRow{}
+	for rows.Next() {
+		var i ListActiveRefreshTokensByUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FamilyID,
+			&i.UserAgent,
+			&i.IpAddress,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAllActivePermissions = `-- name: ListAllActivePermissions :many
@@ -361,6 +427,24 @@ func (q *Queries) ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]st
 	return items, nil
 }
 
+const revokeOtherRefreshTokensByUser = `-- name: RevokeOtherRefreshTokensByUser :exec
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE user_id = $1
+  AND family_id <> $2
+  AND revoked_at IS NULL
+`
+
+type RevokeOtherRefreshTokensByUserParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FamilyID uuid.UUID `json:"family_id"`
+}
+
+func (q *Queries) RevokeOtherRefreshTokensByUser(ctx context.Context, arg RevokeOtherRefreshTokensByUserParams) error {
+	_, err := q.db.Exec(ctx, revokeOtherRefreshTokensByUser, arg.UserID, arg.FamilyID)
+	return err
+}
+
 const revokeRefreshToken = `-- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
 SET revoked_at = NOW(),
@@ -401,6 +485,27 @@ WHERE family_id = $1
 func (q *Queries) RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshTokenFamily, familyID)
 	return err
+}
+
+const revokeRefreshTokenFamilyByUser = `-- name: RevokeRefreshTokenFamilyByUser :execrows
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE family_id = $1
+  AND user_id = $2
+  AND revoked_at IS NULL
+`
+
+type RevokeRefreshTokenFamilyByUserParams struct {
+	FamilyID uuid.UUID `json:"family_id"`
+	UserID   uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) RevokeRefreshTokenFamilyByUser(ctx context.Context, arg RevokeRefreshTokenFamilyByUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeRefreshTokenFamilyByUser, arg.FamilyID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeRefreshTokensByUser = `-- name: RevokeRefreshTokensByUser :exec

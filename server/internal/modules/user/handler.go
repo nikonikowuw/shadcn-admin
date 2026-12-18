@@ -138,3 +138,16 @@ func (h *Handler) SetRoles(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
+
+// RevokeSessions handles DELETE /api/v1/users/{id}/sessions.
+func (h *Handler) RevokeSessions(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
+	}
+	if err := h.svc.RevokeSessions(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

@@ -89,6 +89,16 @@ type SessionResult struct {
 	RefreshToken string
 }
 
+// ActiveSessionResponse represents an active login session for the current user.
+type ActiveSessionResponse struct {
+	ID        uuid.UUID `json:"id"`
+	UserAgent string    `json:"user_agent"`
+	IPAddress string    `json:"ip_address"`
+	IsCurrent bool      `json:"is_current"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 func toUserResponse(u *authdb.User) UserResponse {
 	return UserResponse{
 		ID:          u.ID,

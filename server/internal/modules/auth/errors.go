@@ -28,6 +28,7 @@ const (
 	CodeForbiddenRole          = "AUTH_FORBIDDEN_ROLE"
 	CodeInvalidCurrentPassword = "AUTH_INVALID_CURRENT_PASSWORD"
 	CodePasswordUnchanged      = "AUTH_PASSWORD_UNCHANGED"
+	CodeSessionNotFound        = "AUTH_SESSION_NOT_FOUND"
 )
 
 func errEmailAlreadyExists() *apperr.AppError {
@@ -76,4 +77,8 @@ func errInvalidCurrentPassword() *apperr.AppError {
 
 func errPasswordUnchanged() *apperr.AppError {
 	return apperr.BadRequest(CodePasswordUnchanged, "new password must be different from the current password")
+}
+
+func errSessionNotFound() *apperr.AppError {
+	return apperr.NotFound(CodeSessionNotFound, "session not found or already revoked")
 }

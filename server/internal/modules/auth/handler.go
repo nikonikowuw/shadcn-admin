@@ -6,6 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/httpx"
@@ -193,6 +196,80 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) error {
 	h.clearRefreshCookie(w)
 	httpx.NoContent(w)
 	return nil
+}
+
+// ListSessions handles GET /api/v1/auth/sessions.
+func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+
+	sessions, err := h.svc.ListSessions(r.Context(), p.UserID, readRefreshCookie(r))
+	if err != nil {
+		return err
+	}
+
+	httpx.OK(w, sessions)
+	return nil
+}
+
+// RevokeSessions handles DELETE /api/v1/auth/sessions.
+func (h *Handler) RevokeSessions(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+
+	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	switch scope {
+	case "", "all":
+		if err := h.svc.RevokeUserSessions(r.Context(), p.UserID); err != nil {
+			return err
+		}
+		h.clearRefreshCookie(w)
+	case "others":
+		if err := h.svc.RevokeOtherSessions(r.Context(), p.UserID, readRefreshCookie(r)); err != nil {
+			return err
+		}
+	default:
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "scope", Tag: "oneof", Param: "all others"}})
+	}
+
+	httpx.NoContent(w)
+	return nil
+}
+
+// RevokeSession handles DELETE /api/v1/auth/sessions/{id}.
+func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+
+	sessionID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
+	}
+
+	revokedCurrent, err := h.svc.RevokeSession(r.Context(), p.UserID, sessionID, readRefreshCookie(r))
+	if err != nil {
+		return err
+	}
+	if revokedCurrent {
+		h.clearRefreshCookie(w)
+	}
+
+	httpx.NoContent(w)
+	return nil
+}
+
+func readRefreshCookie(r *http.Request) string {
+	cookie, err := r.Cookie(RefreshCookieName)
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
 }
 
 func (h *Handler) setRefreshCookie(w http.ResponseWriter, rawToken string) {

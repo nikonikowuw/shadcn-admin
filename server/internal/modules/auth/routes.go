@@ -19,12 +19,15 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			r.Post("/logout", h.res.Wrap(h.Logout))
 		})
 
-		// Authenticated profile endpoints.
+		// Authenticated profile and active session endpoints.
 		r.Group(func(r chi.Router) {
 			r.Use(h.authMW)
 			r.Get("/me", h.res.Wrap(h.Me))
 			r.Patch("/me", h.res.Wrap(h.UpdateMe))
 			r.Put("/me/password", h.res.Wrap(h.ChangePassword))
+			r.Get("/sessions", h.res.Wrap(h.ListSessions))
+			r.Delete("/sessions", h.res.Wrap(h.RevokeSessions))
+			r.Delete("/sessions/{id}", h.res.Wrap(h.RevokeSession))
 		})
 	})
 }

@@ -125,6 +125,54 @@ func (r *Repo) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) 
 	return nil
 }
 
+// ListActiveRefreshTokensByUser returns active, unexpired refresh token rows for userID.
+func (r *Repo) ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]authdb.ListActiveRefreshTokensByUserRow, error) {
+	rows, err := r.queries.ListActiveRefreshTokensByUser(ctx, userID)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
+}
+
+// GetActiveRefreshTokenFamilyByHash resolves the active family_id for userID and tokenHash,
+// returning uuid.Nil when no matching active token exists.
+func (r *Repo) GetActiveRefreshTokenFamilyByHash(ctx context.Context, userID uuid.UUID, tokenHash string) (uuid.UUID, error) {
+	familyID, err := r.queries.GetActiveRefreshTokenFamilyByHash(ctx, authdb.GetActiveRefreshTokenFamilyByHashParams{
+		UserID:    userID,
+		TokenHash: tokenHash,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, nil
+		}
+		return uuid.Nil, database.MapError(err)
+	}
+	return familyID, nil
+}
+
+// RevokeRefreshTokenFamilyByUser revokes all active tokens in familyID owned by userID.
+func (r *Repo) RevokeRefreshTokenFamilyByUser(ctx context.Context, familyID, userID uuid.UUID) (int64, error) {
+	n, err := r.queries.RevokeRefreshTokenFamilyByUser(ctx, authdb.RevokeRefreshTokenFamilyByUserParams{
+		FamilyID: familyID,
+		UserID:   userID,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
+// RevokeOtherRefreshTokensByUser revokes all active tokens for userID except keepFamilyID.
+func (r *Repo) RevokeOtherRefreshTokensByUser(ctx context.Context, userID, keepFamilyID uuid.UUID) error {
+	if err := r.queries.RevokeOtherRefreshTokensByUser(ctx, authdb.RevokeOtherRefreshTokensByUserParams{
+		UserID:   userID,
+		FamilyID: keepFamilyID,
+	}); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
 // refreshReuseGrace is the window after a rotation during which replaying the
 // just-revoked token is treated as a benign concurrent-tab race (stale) rather
 // than token theft. Replays outside this window still revoke the whole family.

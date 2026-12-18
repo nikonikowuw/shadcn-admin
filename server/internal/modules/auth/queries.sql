@@ -62,6 +62,36 @@ SET revoked_at = NOW()
 WHERE user_id = $1
   AND revoked_at IS NULL;
 
+-- name: ListActiveRefreshTokensByUser :many
+SELECT id, family_id, user_agent, ip_address, expires_at, created_at
+FROM refresh_tokens
+WHERE user_id = $1
+  AND revoked_at IS NULL
+  AND expires_at > NOW()
+ORDER BY created_at DESC;
+
+-- name: GetActiveRefreshTokenFamilyByHash :one
+SELECT family_id
+FROM refresh_tokens
+WHERE user_id = $1
+  AND token_hash = $2
+  AND revoked_at IS NULL
+  AND expires_at > NOW();
+
+-- name: RevokeRefreshTokenFamilyByUser :execrows
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE family_id = $1
+  AND user_id = $2
+  AND revoked_at IS NULL;
+
+-- name: RevokeOtherRefreshTokensByUser :exec
+UPDATE refresh_tokens
+SET revoked_at = NOW()
+WHERE user_id = $1
+  AND family_id <> $2
+  AND revoked_at IS NULL;
+
 -- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM refresh_tokens
 WHERE expires_at < NOW() - INTERVAL '7 days'

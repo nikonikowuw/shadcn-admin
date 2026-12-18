@@ -34,6 +34,10 @@ type Store interface {
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
 	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error
+	ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]authdb.ListActiveRefreshTokensByUserRow, error)
+	GetActiveRefreshTokenFamilyByHash(ctx context.Context, userID uuid.UUID, tokenHash string) (uuid.UUID, error)
+	RevokeRefreshTokenFamilyByUser(ctx context.Context, familyID, userID uuid.UUID) (int64, error)
+	RevokeOtherRefreshTokensByUser(ctx context.Context, userID, keepFamilyID uuid.UUID) error
 	RotateRefreshToken(
 		ctx context.Context,
 		oldHash string,
@@ -284,6 +288,80 @@ func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
 // RevokeUserSessions revokes every active refresh token belonging to userID.
 func (s *Service) RevokeUserSessions(ctx context.Context, userID uuid.UUID) error {
 	return s.repo.RevokeRefreshTokensByUser(ctx, userID)
+}
+
+// ListSessions returns active login sessions for userID, marking the session matching
+// rawRefresh (if any) with IsCurrent=true.
+func (s *Service) ListSessions(ctx context.Context, userID uuid.UUID, rawRefresh string) ([]ActiveSessionResponse, error) {
+	currentFamilyID := uuid.Nil
+	if strings.TrimSpace(rawRefresh) != "" {
+		fid, err := s.repo.GetActiveRefreshTokenFamilyByHash(ctx, userID, security.HashToken(rawRefresh))
+		if err != nil {
+			return nil, err
+		}
+		currentFamilyID = fid
+	}
+
+	rows, err := s.repo.ListActiveRefreshTokensByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	sessions := make([]ActiveSessionResponse, 0, len(rows))
+	seenFamilies := make(map[uuid.UUID]struct{}, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		if _, exists := seenFamilies[row.FamilyID]; exists {
+			continue
+		}
+		seenFamilies[row.FamilyID] = struct{}{}
+		sessions = append(sessions, ActiveSessionResponse{
+			ID:        row.FamilyID,
+			UserAgent: row.UserAgent,
+			IPAddress: row.IpAddress,
+			IsCurrent: currentFamilyID != uuid.Nil && row.FamilyID == currentFamilyID,
+			CreatedAt: row.CreatedAt.UTC(),
+			ExpiresAt: row.ExpiresAt.UTC(),
+		})
+	}
+	return sessions, nil
+}
+
+// RevokeSession revokes a single active session (by familyID) belonging to userID.
+// Returns true when the revoked session matches the caller's rawRefresh cookie.
+func (s *Service) RevokeSession(ctx context.Context, userID, familyID uuid.UUID, rawRefresh string) (bool, error) {
+	revokedCurrent := false
+	if strings.TrimSpace(rawRefresh) != "" {
+		currentFamilyID, err := s.repo.GetActiveRefreshTokenFamilyByHash(ctx, userID, security.HashToken(rawRefresh))
+		if err != nil {
+			return false, err
+		}
+		revokedCurrent = currentFamilyID != uuid.Nil && currentFamilyID == familyID
+	}
+
+	n, err := s.repo.RevokeRefreshTokenFamilyByUser(ctx, familyID, userID)
+	if err != nil {
+		return false, err
+	}
+	if n == 0 {
+		return false, errSessionNotFound()
+	}
+	return revokedCurrent, nil
+}
+
+// RevokeOtherSessions revokes every active session for userID except the one matching rawRefresh.
+func (s *Service) RevokeOtherSessions(ctx context.Context, userID uuid.UUID, rawRefresh string) error {
+	if strings.TrimSpace(rawRefresh) == "" {
+		return errRefreshInvalid()
+	}
+	currentFamilyID, err := s.repo.GetActiveRefreshTokenFamilyByHash(ctx, userID, security.HashToken(rawRefresh))
+	if err != nil {
+		return err
+	}
+	if currentFamilyID == uuid.Nil {
+		return errRefreshInvalid()
+	}
+	return s.repo.RevokeOtherRefreshTokensByUser(ctx, userID, currentFamilyID)
 }
 
 // GetMe returns the authenticated user's profile, roles, permissions, and menu tree.

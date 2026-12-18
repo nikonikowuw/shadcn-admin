@@ -8,5 +8,6 @@
   "AUTH_REFRESH_STALE": "会话已在其他标签页刷新，请重试",
   "AUTH_FORBIDDEN_ROLE": "当前角色无权执行此操作",
   "AUTH_INVALID_CURRENT_PASSWORD": "当前密码不正确",
-  "AUTH_PASSWORD_UNCHANGED": "新密码不能与当前密码相同"
+  "AUTH_PASSWORD_UNCHANGED": "新密码不能与当前密码相同",
+  "AUTH_SESSION_NOT_FOUND": "会话不存在或已失效"
 }

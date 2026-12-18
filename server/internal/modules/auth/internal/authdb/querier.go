@@ -16,17 +16,21 @@ type Querier interface {
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
+	GetActiveRefreshTokenFamilyByHash(ctx context.Context, arg GetActiveRefreshTokenFamilyByHashParams) (uuid.UUID, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID, error)
 	GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (uuid.UUID, error)
 	GetUserByEmailLower(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListActiveRefreshTokensByUserRow, error)
 	ListAllActivePermissions(ctx context.Context) ([]ListAllActivePermissionsRow, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]ListUserPermissionsRow, error)
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
+	RevokeOtherRefreshTokensByUser(ctx context.Context, arg RevokeOtherRefreshTokensByUserParams) error
 	RevokeRefreshToken(ctx context.Context, arg RevokeRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
+	RevokeRefreshTokenFamilyByUser(ctx context.Context, arg RevokeRefreshTokenFamilyByUserParams) (int64, error)
 	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error
 	UpdateUserDisplayName(ctx context.Context, arg UpdateUserDisplayNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
