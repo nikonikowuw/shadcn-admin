@@ -1,0 +1,12 @@
+{
+  "CONFIG_NOT_FOUND": "系统参数不存在。",
+  "CONFIG_ALREADY_EXISTS": "参数键已存在。",
+  "CONFIG_VALUE_INVALID": "参数值不符合所选数据类型。",
+  "CONFIG_SYSTEM_IMMUTABLE": "系统内置参数不可删除或更改数据类型。",
+  "DICT_TYPE_NOT_FOUND": "字典类型不存在。",
+  "DICT_TYPE_ALREADY_EXISTS": "字典类型编码已存在。",
+  "DICT_TYPE_SYSTEM_IMMUTABLE": "系统内置字典类型不可删除或禁用。",
+  "DICT_ITEM_NOT_FOUND": "字典项不存在。",
+  "DICT_ITEM_ALREADY_EXISTS": "该字典类型下已存在相同的字典值。",
+  "DICT_ITEM_SYSTEM_IMMUTABLE": "系统内置字典项不可删除、禁用或修改字典值。"
+}

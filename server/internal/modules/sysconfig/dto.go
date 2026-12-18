@@ -1,0 +1,123 @@
+// Package sysconfig manages dynamic key-value system parameters and reusable enum dictionaries.
+package sysconfig
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ConfigDTO represents a dynamic system parameter record.
+type ConfigDTO struct {
+	ID          uuid.UUID `json:"id"`
+	Key         string    `json:"key"`
+	Value       string    `json:"value"`
+	ValueType   string    `json:"value_type"`
+	GroupName   string    `json:"group_name"`
+	Description string    `json:"description"`
+	IsPublic    bool      `json:"is_public"`
+	IsSystem    bool      `json:"is_system"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// PublicConfigDTO exposes only safe, public-marked parameters to unauthenticated clients.
+type PublicConfigDTO struct {
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	ValueType string `json:"value_type"`
+}
+
+// ListConfigsQuery filters system parameters.
+type ListConfigsQuery struct {
+	Group  string `form:"group" validate:"omitempty,max=64"`
+	Search string `form:"search" validate:"omitempty,max=100"`
+}
+
+// CreateConfigRequest creates a new dynamic system parameter.
+type CreateConfigRequest struct {
+	Key         string `json:"key" validate:"required,min=2,max=100"`
+	Value       string `json:"value" validate:"max=4096"`
+	ValueType   string `json:"value_type" validate:"required,oneof=string number boolean json"`
+	GroupName   string `json:"group_name" validate:"omitempty,max=64"`
+	Description string `json:"description" validate:"omitempty,max=255"`
+	IsPublic    bool   `json:"is_public"`
+}
+
+// UpdateConfigRequest updates an existing dynamic system parameter.
+type UpdateConfigRequest struct {
+	Value       string `json:"value" validate:"max=4096"`
+	ValueType   string `json:"value_type" validate:"required,oneof=string number boolean json"`
+	GroupName   string `json:"group_name" validate:"omitempty,max=64"`
+	Description string `json:"description" validate:"omitempty,max=255"`
+	IsPublic    bool   `json:"is_public"`
+}
+
+// DictTypeDTO represents a dictionary category with its item count.
+type DictTypeDTO struct {
+	ID          uuid.UUID `json:"id"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	IsSystem    bool      `json:"is_system"`
+	Status      string    `json:"status"`
+	ItemCount   int64     `json:"item_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// ListDictTypesQuery filters dictionary types.
+type ListDictTypesQuery struct {
+	Search string `form:"search" validate:"omitempty,max=100"`
+	Status string `form:"status" validate:"omitempty,oneof=active disabled"`
+}
+
+// CreateDictTypeRequest creates a new dictionary type.
+type CreateDictTypeRequest struct {
+	Code        string `json:"code" validate:"required,min=2,max=64"`
+	Name        string `json:"name" validate:"required,max=100"`
+	Description string `json:"description" validate:"omitempty,max=255"`
+	Status      string `json:"status" validate:"omitempty,oneof=active disabled"`
+}
+
+// UpdateDictTypeRequest updates an existing dictionary type.
+type UpdateDictTypeRequest struct {
+	Name        string `json:"name" validate:"required,max=100"`
+	Description string `json:"description" validate:"omitempty,max=255"`
+	Status      string `json:"status" validate:"required,oneof=active disabled"`
+}
+
+// DictItemDTO represents a single enum option within a dictionary type.
+type DictItemDTO struct {
+	ID        uuid.UUID `json:"id"`
+	TypeID    uuid.UUID `json:"type_id"`
+	Label     string    `json:"label"`
+	Value     string    `json:"value"`
+	Color     string    `json:"color"`
+	SortOrder int32     `json:"sort_order"`
+	IsSystem  bool      `json:"is_system"`
+	Status    string    `json:"status"`
+	Remark    string    `json:"remark"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// CreateDictItemRequest creates a dictionary item under a type.
+type CreateDictItemRequest struct {
+	Label     string `json:"label" validate:"required,max=100"`
+	Value     string `json:"value" validate:"required,max=64"`
+	Color     string `json:"color" validate:"omitempty,oneof=slate blue emerald amber rose violet"`
+	SortOrder int32  `json:"sort_order"`
+	Status    string `json:"status" validate:"omitempty,oneof=active disabled"`
+	Remark    string `json:"remark" validate:"omitempty,max=255"`
+}
+
+// UpdateDictItemRequest updates an existing dictionary item.
+type UpdateDictItemRequest struct {
+	Label     string `json:"label" validate:"required,max=100"`
+	Value     string `json:"value" validate:"required,max=64"`
+	Color     string `json:"color" validate:"omitempty,oneof=slate blue emerald amber rose violet"`
+	SortOrder int32  `json:"sort_order"`
+	Status    string `json:"status" validate:"required,oneof=active disabled"`
+	Remark    string `json:"remark" validate:"omitempty,max=255"`
+}

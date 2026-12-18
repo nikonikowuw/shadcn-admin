@@ -1,0 +1,12 @@
+{
+  "CONFIG_NOT_FOUND": "Configuration entry was not found.",
+  "CONFIG_ALREADY_EXISTS": "Configuration key already exists.",
+  "CONFIG_VALUE_INVALID": "Configuration value does not match the declared type.",
+  "CONFIG_SYSTEM_IMMUTABLE": "System configuration cannot be deleted or have its type changed.",
+  "DICT_TYPE_NOT_FOUND": "Dictionary type was not found.",
+  "DICT_TYPE_ALREADY_EXISTS": "Dictionary type code already exists.",
+  "DICT_TYPE_SYSTEM_IMMUTABLE": "System dictionary type cannot be deleted or disabled.",
+  "DICT_ITEM_NOT_FOUND": "Dictionary item was not found.",
+  "DICT_ITEM_ALREADY_EXISTS": "Dictionary item value already exists under this type.",
+  "DICT_ITEM_SYSTEM_IMMUTABLE": "System dictionary item cannot be deleted, disabled, or have its value changed."
+}
