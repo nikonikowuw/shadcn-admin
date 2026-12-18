@@ -26,6 +26,7 @@ func TestLocaleBundlesCoverAuthErrorCodes(t *testing.T) {
 		auth.CodeForbiddenRole,
 		auth.CodeInvalidCurrentPassword,
 		auth.CodePasswordUnchanged,
+		auth.CodeSessionNotFound,
 	}
 	byLocale := make(map[string]map[string]string, len(bundles))
 	for _, bundle := range bundles {

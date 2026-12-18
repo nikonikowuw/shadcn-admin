@@ -17,18 +17,23 @@ import (
 )
 
 type stubAuthStore struct {
-	createdUser   *authdb.CreateUserParams
-	createdToken  *authdb.CreateRefreshTokenParams
-	userByEmail   authdb.User
-	userByEmailEr error
-	userByID      authdb.User
-	userByIDErr   error
-	rotateOutcome RotateOutcome
-	rotateErr     error
-	revokedHash   string
-	revokedUserID uuid.UUID
-	updatedName   string
-	updatedPass   string
+	createdUser     *authdb.CreateUserParams
+	createdToken    *authdb.CreateRefreshTokenParams
+	userByEmail     authdb.User
+	userByEmailEr   error
+	userByID        authdb.User
+	userByIDErr     error
+	rotateOutcome   RotateOutcome
+	rotateErr       error
+	revokedHash     string
+	revokedUserID   uuid.UUID
+	revokedFamilyID uuid.UUID
+	revokeRows      int64
+	keptFamilyID    uuid.UUID
+	activeSessions  []authdb.ListActiveRefreshTokensByUserRow
+	currentFamilyID uuid.UUID
+	updatedName     string
+	updatedPass     string
 }
 
 func (s *stubAuthStore) CreateUserWithRefreshToken(
@@ -83,7 +88,28 @@ func (s *stubAuthStore) RevokeRefreshTokenByHash(_ context.Context, tokenHash st
 	return nil
 }
 
-func (s *stubAuthStore) RevokeRefreshTokensByUser(_ context.Context, _ uuid.UUID) error {
+func (s *stubAuthStore) RevokeRefreshTokensByUser(_ context.Context, userID uuid.UUID) error {
+	s.revokedUserID = userID
+	return nil
+}
+
+func (s *stubAuthStore) ListActiveRefreshTokensByUser(_ context.Context, _ uuid.UUID) ([]authdb.ListActiveRefreshTokensByUserRow, error) {
+	return s.activeSessions, nil
+}
+
+func (s *stubAuthStore) GetActiveRefreshTokenFamilyByHash(_ context.Context, _ uuid.UUID, _ string) (uuid.UUID, error) {
+	return s.currentFamilyID, nil
+}
+
+func (s *stubAuthStore) RevokeRefreshTokenFamilyByUser(_ context.Context, familyID, userID uuid.UUID) (int64, error) {
+	s.revokedFamilyID = familyID
+	s.revokedUserID = userID
+	return s.revokeRows, nil
+}
+
+func (s *stubAuthStore) RevokeOtherRefreshTokensByUser(_ context.Context, userID, keepFamilyID uuid.UUID) error {
+	s.revokedUserID = userID
+	s.keptFamilyID = keepFamilyID
 	return nil
 }
 
@@ -404,5 +430,97 @@ func TestServiceChangePassword(t *testing.T) {
 	appErr, ok = apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusUnauthorized || appErr.Code != CodeTokenInvalid {
 		t.Fatalf("expected 401 %s for disabled user, got %v", CodeTokenInvalid, err)
+	}
+}
+
+func TestServiceSessions(t *testing.T) {
+	uid := uuid.New()
+	fam1 := uuid.New()
+	fam2 := uuid.New()
+	now := time.Now().UTC()
+
+	store := &stubAuthStore{
+		currentFamilyID: fam1,
+		activeSessions: []authdb.ListActiveRefreshTokensByUserRow{
+			{
+				ID:        uuid.New(),
+				FamilyID:  fam1,
+				UserAgent: "Chrome/130",
+				IpAddress: "127.0.0.1",
+				CreatedAt: now,
+				ExpiresAt: now.Add(24 * time.Hour),
+			},
+			// Duplicate family row should be deduplicated cleanly.
+			{
+				ID:        uuid.New(),
+				FamilyID:  fam1,
+				UserAgent: "Chrome/129",
+				IpAddress: "127.0.0.1",
+				CreatedAt: now.Add(-time.Minute),
+				ExpiresAt: now.Add(24 * time.Hour),
+			},
+			{
+				ID:        uuid.New(),
+				FamilyID:  fam2,
+				UserAgent: "Safari/18",
+				IpAddress: "10.0.0.2",
+				CreatedAt: now.Add(-time.Hour),
+				ExpiresAt: now.Add(23 * time.Hour),
+			},
+		},
+	}
+	svc, _ := newUnitAuthService(t, store)
+
+	// ListSessions marks matching family as current and deduplicates rows.
+	list, err := svc.ListSessions(context.Background(), uid, "raw-cookie")
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 deduplicated sessions, got %d", len(list))
+	}
+	if list[0].ID != fam1 || !list[0].IsCurrent {
+		t.Fatalf("expected first session to be current (%s), got %+v", fam1, list[0])
+	}
+	if list[1].ID != fam2 || list[1].IsCurrent {
+		t.Fatalf("expected second session to be non-current (%s), got %+v", fam2, list[1])
+	}
+
+	// RevokeSession when rows == 0 returns 404 AUTH_SESSION_NOT_FOUND.
+	store.revokeRows = 0
+	_, err = svc.RevokeSession(context.Background(), uid, uuid.New(), "raw-cookie")
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeSessionNotFound {
+		t.Fatalf("expected 404 %s, got %v", CodeSessionNotFound, err)
+	}
+
+	// RevokeSession for current family returns revokedCurrent=true.
+	store.revokeRows = 1
+	revokedCurrent, err := svc.RevokeSession(context.Background(), uid, fam1, "raw-cookie")
+	if err != nil {
+		t.Fatalf("RevokeSession current: %v", err)
+	}
+	if !revokedCurrent {
+		t.Fatal("expected revokedCurrent=true when revoking current family")
+	}
+
+	// RevokeSession for another family returns revokedCurrent=false.
+	revokedCurrent, err = svc.RevokeSession(context.Background(), uid, fam2, "raw-cookie")
+	if err != nil {
+		t.Fatalf("RevokeSession other: %v", err)
+	}
+	if revokedCurrent {
+		t.Fatal("expected revokedCurrent=false when revoking non-current family")
+	}
+
+	// RevokeOtherSessions requires an active current refresh token.
+	if err := svc.RevokeOtherSessions(context.Background(), uid, ""); err == nil {
+		t.Fatal("expected error when rawRefresh is empty")
+	}
+	if err := svc.RevokeOtherSessions(context.Background(), uid, "raw-cookie"); err != nil {
+		t.Fatalf("RevokeOtherSessions: %v", err)
+	}
+	if store.keptFamilyID != fam1 || store.revokedUserID != uid {
+		t.Fatalf("expected keep=%s user=%s, got keep=%s user=%s", fam1, uid, store.keptFamilyID, store.revokedUserID)
 	}
 }

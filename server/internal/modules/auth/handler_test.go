@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
@@ -196,5 +198,152 @@ func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
 	cleared := responseCookie(rec, RefreshCookieName)
 	if cleared == nil || cleared.MaxAge >= 0 {
 		t.Fatalf("expected refresh cookie to be cleared, got %+v", cleared)
+	}
+}
+
+func newSessionTestHandler(t *testing.T, store *stubAuthStore) (*Handler, *httpx.Responder) {
+	t.Helper()
+
+	platformBundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	moduleBundles, err := LocaleBundles()
+	if err != nil {
+		t.Fatalf("LocaleBundles: %v", err)
+	}
+	cat, err := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	svc, _ := newUnitAuthService(t, store)
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), cat)
+	h := NewHandler(svc, res, config.AuthConfig{RefreshTokenTTL: 24 * time.Hour}, nil, nil)
+	return h, res
+}
+
+func TestHandlerSessions(t *testing.T) {
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	fam1, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	fam2, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	now := time.Now().UTC()
+
+	store := &stubAuthStore{
+		currentFamilyID: fam1,
+		revokeRows:      1,
+		activeSessions: []authdb.ListActiveRefreshTokensByUserRow{
+			{
+				ID:        uid,
+				FamilyID:  fam1,
+				UserAgent: "Mozilla/5.0",
+				IpAddress: "127.0.0.1",
+				CreatedAt: now,
+				ExpiresAt: now.Add(24 * time.Hour),
+			},
+			{
+				ID:        uid,
+				FamilyID:  fam2,
+				UserAgent: "curl/8.0",
+				IpAddress: "10.0.0.5",
+				CreatedAt: now.Add(-time.Hour),
+				ExpiresAt: now.Add(23 * time.Hour),
+			},
+		},
+	}
+
+	h, res := newSessionTestHandler(t, store)
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			ctx := security.WithPrincipal(req.Context(), security.Principal{UserID: uid, Role: RoleUser})
+			next.ServeHTTP(w, req.WithContext(ctx))
+		})
+	})
+	r.Get("/sessions", res.Wrap(h.ListSessions))
+	r.Delete("/sessions", res.Wrap(h.RevokeSessions))
+	r.Delete("/sessions/{id}", res.Wrap(h.RevokeSession))
+
+	// GET /sessions marks current session via cookie.
+	req := httptest.NewRequest(http.MethodGet, "/sessions", nil)
+	req.AddCookie(&http.Cookie{Name: RefreshCookieName, Value: "current-cookie"})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var listed []ActiveSessionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode sessions: %v", err)
+	}
+	if len(listed) != 2 || !listed[0].IsCurrent || listed[1].IsCurrent {
+		t.Fatalf("unexpected session list: %+v", listed)
+	}
+
+	// DELETE /sessions/{otherID} preserves refresh cookie.
+	req = httptest.NewRequest(http.MethodDelete, "/sessions/"+fam2.String(), nil)
+	req.AddCookie(&http.Cookie{Name: RefreshCookieName, Value: "current-cookie"})
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("revoking another session must not clear current cookie, got %+v", rec.Result().Cookies())
+	}
+
+	// DELETE /sessions/{currentID} clears refresh cookie.
+	req = httptest.NewRequest(http.MethodDelete, "/sessions/"+fam1.String(), nil)
+	req.AddCookie(&http.Cookie{Name: RefreshCookieName, Value: "current-cookie"})
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if cleared := responseCookie(rec, RefreshCookieName); cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("revoking current session must clear refresh cookie, got %+v", cleared)
+	}
+
+	// DELETE /sessions?scope=others keeps current family and does not clear cookie.
+	req = httptest.NewRequest(http.MethodDelete, "/sessions?scope=others", nil)
+	req.AddCookie(&http.Cookie{Name: RefreshCookieName, Value: "current-cookie"})
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if store.keptFamilyID != fam1 {
+		t.Fatalf("expected keptFamilyID=%s, got %s", fam1, store.keptFamilyID)
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("scope=others must not clear current cookie, got %+v", rec.Result().Cookies())
+	}
+
+	// DELETE /sessions?scope=all (default) revokes all user sessions and clears cookie.
+	req = httptest.NewRequest(http.MethodDelete, "/sessions", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if cleared := responseCookie(rec, RefreshCookieName); cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("scope=all must clear refresh cookie, got %+v", cleared)
+	}
+
+	// Invalid scope returns 422 VALIDATION_FAILED.
+	req = httptest.NewRequest(http.MethodDelete, "/sessions?scope=bogus", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid scope, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

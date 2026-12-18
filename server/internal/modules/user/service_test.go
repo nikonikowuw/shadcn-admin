@@ -96,3 +96,39 @@ func TestServiceResetPassword(t *testing.T) {
 		t.Fatalf("stored hash does not verify reset password: valid=%v err=%v", valid, err)
 	}
 }
+
+func TestServiceRevokeSessions(t *testing.T) {
+	uid := uuid.New()
+
+	missingStore := &stubUserStore{getErr: apperr.NotFound(apperr.CodeNotFound, "not found")}
+	svc := NewService(missingStore)
+	var called bool
+	svc.WithSessionRevokeHooks(func(_ context.Context, _ uuid.UUID) error {
+		called = true
+		return nil
+	})
+	err := svc.RevokeSessions(context.Background(), uid)
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
+		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
+	}
+	if called {
+		t.Fatal("missing user must not trigger session revoke hooks")
+	}
+
+	store := &stubUserStore{
+		userByID: userdb.GetUserByIDRow{ID: uid, Email: "target@example.com", Status: StatusActive},
+	}
+	svc = NewService(store)
+	var hookedUserID uuid.UUID
+	svc.WithSessionRevokeHooks(func(_ context.Context, id uuid.UUID) error {
+		hookedUserID = id
+		return nil
+	})
+	if err := svc.RevokeSessions(context.Background(), uid); err != nil {
+		t.Fatalf("RevokeSessions failed: %v", err)
+	}
+	if hookedUserID != uid {
+		t.Fatalf("expected hook for %s, got %s", uid, hookedUserID)
+	}
+}
