@@ -129,8 +129,8 @@ sequenceDiagram
 
 | 模块 | 后端前缀 / 端点 | 前端路径 | 核心能力 |
 | :--- | :--- | :--- | :--- |
-| 🔑 `auth` | `/api/v1/auth/*` | `/setup` · `/sign-in` · `/sign-up` · `/settings` | 首次系统初始化、登录/注册/登出、Refresh 轮换、个人资料与自助修改密码 |
-| 👥 `user` | `/api/v1/users/*` | `/system/users` | 用户分页检索与状态筛选、创建/编辑/禁用（联动吊销会话与 Key）、重置密码、分配角色 |
+| 🔑 `auth` | `/api/v1/auth/*` | `/setup` · `/sign-in` · `/sign-up` · `/settings` · `/settings/sessions` | 首次系统初始化、登录/注册/登出、Refresh 轮换、个人资料、修改密码与活跃会话管理 |
+| 👥 `user` | `/api/v1/users/*` | `/system/users` | 用户分页检索与状态筛选、创建/编辑/禁用（联动吊销会话与 Key）、重置密码、强制下线、分配角色 |
 | 🎭 `role` | `/api/v1/roles/*` | `/system/roles` | 角色 CRUD、系统内置角色保护、权限树批量授权 |
 | 🌳 `permission` | `/api/v1/permissions/*` | `/system/permissions` | 菜单/按钮/API 权限树形结构维护 |
 | 📜 `auditlog` | `/api/v1/audit-logs/*` | `/system/audit-logs` | 操作日志与登录日志多维检索、脱敏请求体 JSON 预览 |

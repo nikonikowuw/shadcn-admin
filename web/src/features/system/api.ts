@@ -128,6 +128,8 @@ export const systemApi = {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
+  revokeUserSessions: (id: string) =>
+    apiRequest<void>(`/users/${id}/sessions`, { method: 'DELETE' }),
   deleteUser: (id: string) =>
     apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
   getUserRoles: (id: string) =>

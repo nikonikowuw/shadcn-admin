@@ -16,6 +16,7 @@ import {
 } from '@tanstack/react-table'
 import {
   KeyRound,
+  LogOut,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -89,6 +90,9 @@ export function SystemUsersPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [editUser, setEditUser] = useState<UserItem | null>(null)
   const [resetUser, setResetUser] = useState<UserItem | null>(null)
+  const [revokeSessionsUser, setRevokeSessionsUser] = useState<UserItem | null>(
+    null
+  )
   const [deleteUser, setDeleteUser] = useState<UserItem | null>(null)
   const [assignUser, setAssignUser] = useState<UserItem | null>(null)
 
@@ -201,6 +205,14 @@ export function SystemUsersPage() {
     },
   })
 
+  const revokeSessionsMutation = useMutation({
+    mutationFn: (id: string) => systemApi.revokeUserSessions(id),
+    onSuccess: () => {
+      toast.success(t('system.users.sessionsRevoked'))
+      setRevokeSessionsUser(null)
+    },
+  })
+
   const columns: ColumnDef<UserItem>[] = [
     {
       accessorKey: 'email',
@@ -289,6 +301,12 @@ export function SystemUsersPage() {
                         <DropdownMenuItem onClick={() => setResetUser(u)}>
                           <KeyRound className='mr-2 h-4 w-4' />
                           {t('system.users.resetPassword')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setRevokeSessionsUser(u)}
+                        >
+                          <LogOut className='mr-2 h-4 w-4' />
+                          {t('system.users.revokeSessions')}
                         </DropdownMenuItem>
                       </PermissionGuard>
                       <PermissionGuard code='user:delete'>
@@ -474,6 +492,24 @@ export function SystemUsersPage() {
           onClose={() => setResetUser(null)}
           isPending={resetPasswordMutation.isPending}
           onSubmit={(id, body) => resetPasswordMutation.mutate({ id, body })}
+        />
+
+        <ConfirmDialog
+          open={!!revokeSessionsUser}
+          onOpenChange={(open) => !open && setRevokeSessionsUser(null)}
+          title={t('system.users.revokeSessionsTitle')}
+          desc={t('system.users.revokeSessionsConfirm', {
+            email: revokeSessionsUser?.email ?? '',
+          })}
+          cancelBtnText={t('system.common.cancel')}
+          confirmText={t('system.users.revokeSessionsBtn')}
+          destructive
+          isLoading={revokeSessionsMutation.isPending}
+          handleConfirm={() => {
+            if (revokeSessionsUser) {
+              revokeSessionsMutation.mutate(revokeSessionsUser.id)
+            }
+          }}
         />
 
         <ConfirmDialog
