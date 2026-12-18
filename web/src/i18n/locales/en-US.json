@@ -6,14 +6,10 @@
   "nav": {
     "general": "General",
     "dashboard": "Dashboard",
-    "items": "Items",
     "other": "Other",
     "settings": "Settings",
     "profile": "Profile",
-    "account": "Account",
     "appearance": "Appearance",
-    "notifications": "Notifications",
-    "display": "Display",
     "language": "Language"
   },
   "common": {
@@ -84,9 +80,7 @@
       "AUTH_REFRESH_INVALID": "Session has expired, please sign in again",
       "AUTH_REFRESH_REUSED": "Suspicious session activity detected, please sign in again",
       "AUTH_REFRESH_STALE": "Session was refreshed concurrently, please retry",
-      "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action",
-      "ITEM_NOT_FOUND": "Item was not found",
-      "ITEM_FORBIDDEN": "You do not have permission to access this item"
+      "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action"
     }
   }
 }

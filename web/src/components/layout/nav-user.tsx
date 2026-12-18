@@ -1,5 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { ChevronsUpDown, LogOut, Palette, UserCog, Wrench } from 'lucide-react'
+import {
+  ChevronsUpDown,
+  KeyRound,
+  LogOut,
+  Palette,
+  UserCog,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getDisplayNameInitials } from '@/lib/utils'
 import useDialogState from '@/hooks/use-dialog-state'
@@ -91,15 +97,15 @@ export function NavUser({ user }: NavUserProps) {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to='/settings/account'>
-                    <Wrench />
-                    {t('nav.account')}
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
                   <Link to='/settings/appearance'>
                     <Palette />
                     {t('nav.appearance')}
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to='/settings/api-keys'>
+                    <KeyRound />
+                    {t('settings.apiKeys.navTitle')}
                   </Link>
                 </DropdownMenuItem>
               </DropdownMenuGroup>

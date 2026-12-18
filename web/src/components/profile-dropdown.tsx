@@ -55,15 +55,15 @@ export function ProfileDropdown() {
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to='/settings/account'>
-                {t('nav.account')}
-                <DropdownMenuShortcut>⌘A</DropdownMenuShortcut>
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
               <Link to='/settings/appearance'>
                 {t('nav.appearance')}
                 <DropdownMenuShortcut>⌘S</DropdownMenuShortcut>
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to='/settings/api-keys'>
+                {t('settings.apiKeys.navTitle')}
+                <DropdownMenuShortcut>⌘K</DropdownMenuShortcut>
               </Link>
             </DropdownMenuItem>
           </DropdownMenuGroup>

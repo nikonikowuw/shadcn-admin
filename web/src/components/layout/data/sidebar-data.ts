@@ -1,11 +1,10 @@
 import {
   Command,
+  KeyRound,
   LayoutDashboard,
-  Package,
   Palette,
   Settings,
   UserCog,
-  Wrench,
 } from 'lucide-react'
 import { type SidebarData } from '../types'
 
@@ -31,11 +30,6 @@ export const sidebarData: SidebarData = {
           url: '/',
           icon: LayoutDashboard,
         },
-        {
-          title: 'nav.items',
-          url: '/items',
-          icon: Package,
-        },
       ],
     },
     {
@@ -51,14 +45,14 @@ export const sidebarData: SidebarData = {
               icon: UserCog,
             },
             {
-              title: 'nav.account',
-              url: '/settings/account',
-              icon: Wrench,
-            },
-            {
               title: 'nav.appearance',
               url: '/settings/appearance',
               icon: Palette,
+            },
+            {
+              title: 'settings.apiKeys.navTitle',
+              url: '/settings/api-keys',
+              icon: KeyRound,
             },
           ],
         },
