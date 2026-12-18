@@ -1,0 +1,76 @@
+package auditlog
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// OperationLogDTO represents a persisted administrative write operation record.
+type OperationLogDTO struct {
+	ID           uuid.UUID  `json:"id"`
+	RequestID    string     `json:"request_id"`
+	UserID       *uuid.UUID `json:"user_id"`
+	UserRole     string     `json:"user_role"`
+	Module       string     `json:"module"`
+	Action       string     `json:"action"`
+	Method       string     `json:"method"`
+	Path         string     `json:"path"`
+	Query        string     `json:"query"`
+	StatusCode   int32      `json:"status_code"`
+	LatencyMs    int64      `json:"latency_ms"`
+	ClientIP     string     `json:"client_ip"`
+	UserAgent    string     `json:"user_agent"`
+	RequestBody  string     `json:"request_body"`
+	ErrorMessage string     `json:"error_message"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// OperationLogListResponse is the paginated response for operation logs.
+type OperationLogListResponse struct {
+	Items []OperationLogDTO `json:"items"`
+	Total int64             `json:"total"`
+	Page  int               `json:"page"`
+	Limit int               `json:"limit"`
+}
+
+// OperationLogFilter defines query filters for listing operation logs.
+type OperationLogFilter struct {
+	Search string
+	Module string
+	Method string
+	Status string // "success" (<400) or "failed" (>=400)
+	Page   int
+	Limit  int
+}
+
+// LoginLogDTO represents a persisted authentication event record.
+type LoginLogDTO struct {
+	ID         uuid.UUID  `json:"id"`
+	RequestID  string     `json:"request_id"`
+	UserID     *uuid.UUID `json:"user_id"`
+	Email      string     `json:"email"`
+	Event      string     `json:"event"`
+	Status     string     `json:"status"`
+	ClientIP   string     `json:"client_ip"`
+	UserAgent  string     `json:"user_agent"`
+	FailReason string     `json:"fail_reason"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+// LoginLogListResponse is the paginated response for login logs.
+type LoginLogListResponse struct {
+	Items []LoginLogDTO `json:"items"`
+	Total int64         `json:"total"`
+	Page  int           `json:"page"`
+	Limit int           `json:"limit"`
+}
+
+// LoginLogFilter defines query filters for listing login logs.
+type LoginLogFilter struct {
+	Search string
+	Event  string
+	Status string // "success" or "failed"
+	Page   int
+	Limit  int
+}

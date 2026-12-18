@@ -1,0 +1,214 @@
+package auditlog
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
+	"tianshu/server/internal/platform/database"
+)
+
+// Repo provides PostgreSQL persistence for operation and login audit logs.
+type Repo struct {
+	pool    *pgxpool.Pool
+	queries *auditlogdb.Queries
+}
+
+// NewRepo constructs an auditlog repository.
+func NewRepo(pool *pgxpool.Pool) *Repo {
+	return &Repo{
+		pool:    pool,
+		queries: auditlogdb.New(pool),
+	}
+}
+
+// InsertOperationLog persists a single operation log entry.
+func (r *Repo) InsertOperationLog(ctx context.Context, arg *auditlogdb.InsertOperationLogParams) error {
+	if err := r.queries.InsertOperationLog(ctx, *arg); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// GetOperationLogByID fetches a single operation log by ID.
+func (r *Repo) GetOperationLogByID(ctx context.Context, id uuid.UUID) (OperationLogDTO, error) {
+	row, err := r.queries.GetOperationLogByID(ctx, id)
+	if err != nil {
+		return OperationLogDTO{}, database.MapError(err)
+	}
+	return OperationLogDTO{
+		ID:           row.ID,
+		RequestID:    row.RequestID,
+		UserID:       row.UserID,
+		UserRole:     row.UserRole,
+		Module:       row.Module,
+		Action:       row.Action,
+		Method:       row.Method,
+		Path:         row.Path,
+		Query:        row.Query,
+		StatusCode:   row.StatusCode,
+		LatencyMs:    row.LatencyMs,
+		ClientIP:     row.ClientIp,
+		UserAgent:    row.UserAgent,
+		RequestBody:  row.RequestBody,
+		ErrorMessage: row.ErrorMessage,
+		CreatedAt:    row.CreatedAt,
+	}, nil
+}
+
+// ListOperationLogs returns paginated operation logs matching optional filters.
+func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]OperationLogDTO, int64, error) {
+	wb := database.NewWhereBuilder()
+	if f.Search != "" {
+		wb.And("(path ILIKE @search OR request_id ILIKE @search OR client_ip ILIKE @search OR error_message ILIKE @search)", "search", "%"+f.Search+"%")
+	}
+	if f.Module != "" {
+		wb.And("module = @module", "module", f.Module)
+	}
+	if f.Method != "" {
+		wb.And("method = @method", "method", f.Method)
+	}
+	switch f.Status {
+	case "success":
+		wb.And("status_code < @err_code", "err_code", 400)
+	case "failed":
+		wb.And("status_code >= @err_code", "err_code", 400)
+	}
+
+	whereSQL := wb.SQL()
+	args := wb.Args()
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM operation_logs %s", whereSQL)
+
+	var total int64
+	if err := r.pool.QueryRow(ctx, countSQL, args).Scan(&total); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	args["limit"] = f.Limit
+	args["offset"] = (f.Page - 1) * f.Limit
+	listSQL := fmt.Sprintf(`
+		SELECT
+			id, request_id, user_id, user_role, module, action, method, path,
+			query, status_code, latency_ms, client_ip, user_agent, request_body,
+			error_message, created_at
+		FROM operation_logs
+		%s
+		ORDER BY created_at DESC
+		LIMIT @limit OFFSET @offset
+	`, whereSQL)
+
+	rows, err := r.pool.Query(ctx, listSQL, args)
+	if err != nil {
+		return nil, 0, database.MapError(err)
+	}
+	defer rows.Close()
+
+	items := make([]OperationLogDTO, 0)
+	for rows.Next() {
+		var item OperationLogDTO
+		if err := rows.Scan(
+			&item.ID, &item.RequestID, &item.UserID, &item.UserRole,
+			&item.Module, &item.Action, &item.Method, &item.Path,
+			&item.Query, &item.StatusCode, &item.LatencyMs, &item.ClientIP,
+			&item.UserAgent, &item.RequestBody, &item.ErrorMessage, &item.CreatedAt,
+		); err != nil {
+			return nil, 0, database.MapError(err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	return items, total, nil
+}
+
+// InsertLoginLog persists a single login log entry.
+func (r *Repo) InsertLoginLog(ctx context.Context, arg *auditlogdb.InsertLoginLogParams) error {
+	if err := r.queries.InsertLoginLog(ctx, *arg); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// GetLoginLogByID fetches a single login log by ID.
+func (r *Repo) GetLoginLogByID(ctx context.Context, id uuid.UUID) (LoginLogDTO, error) {
+	row, err := r.queries.GetLoginLogByID(ctx, id)
+	if err != nil {
+		return LoginLogDTO{}, database.MapError(err)
+	}
+	return LoginLogDTO{
+		ID:         row.ID,
+		RequestID:  row.RequestID,
+		UserID:     row.UserID,
+		Email:      row.Email,
+		Event:      row.Event,
+		Status:     row.Status,
+		ClientIP:   row.ClientIp,
+		UserAgent:  row.UserAgent,
+		FailReason: row.FailReason,
+		CreatedAt:  row.CreatedAt,
+	}, nil
+}
+
+// ListLoginLogs returns paginated login logs matching optional filters.
+func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogDTO, int64, error) {
+	wb := database.NewWhereBuilder()
+	if f.Search != "" {
+		wb.And("(email ILIKE @search OR client_ip ILIKE @search OR request_id ILIKE @search OR fail_reason ILIKE @search)", "search", "%"+f.Search+"%")
+	}
+	if f.Event != "" {
+		wb.And("event = @event", "event", f.Event)
+	}
+	if f.Status != "" {
+		wb.And("status = @status", "status", f.Status)
+	}
+
+	whereSQL := wb.SQL()
+	args := wb.Args()
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM login_logs %s", whereSQL)
+
+	var total int64
+	if err := r.pool.QueryRow(ctx, countSQL, args).Scan(&total); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	args["limit"] = f.Limit
+	args["offset"] = (f.Page - 1) * f.Limit
+	listSQL := fmt.Sprintf(`
+		SELECT
+			id, request_id, user_id, email, event, status,
+			client_ip, user_agent, fail_reason, created_at
+		FROM login_logs
+		%s
+		ORDER BY created_at DESC
+		LIMIT @limit OFFSET @offset
+	`, whereSQL)
+
+	rows, err := r.pool.Query(ctx, listSQL, args)
+	if err != nil {
+		return nil, 0, database.MapError(err)
+	}
+	defer rows.Close()
+
+	items := make([]LoginLogDTO, 0)
+	for rows.Next() {
+		var item LoginLogDTO
+		if err := rows.Scan(
+			&item.ID, &item.RequestID, &item.UserID, &item.Email,
+			&item.Event, &item.Status, &item.ClientIP, &item.UserAgent,
+			&item.FailReason, &item.CreatedAt,
+		); err != nil {
+			return nil, 0, database.MapError(err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	return items, total, nil
+}
