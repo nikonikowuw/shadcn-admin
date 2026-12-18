@@ -17,6 +17,7 @@ import (
 	"tianshu/server/internal/modules/apikey"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
+	"tianshu/server/internal/modules/dashboard"
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
@@ -142,6 +143,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	apikeySvc := apikey.NewService(apikeyRepo)
 	apikeyHandler := apikey.NewHandler(apikeySvc, authSvc, res, authMW)
 
+	dashboardRepo := dashboard.NewRepo(pool)
+	dashboardSvc := dashboard.NewService(dashboardRepo)
+	dashboardHandler := dashboard.NewHandler(dashboardSvc, authSvc, res, authMW, permAnyMW)
+
 	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
 	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions)
 
@@ -170,6 +175,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			userHandler,
 			auditlogHandler,
 			apikeyHandler,
+			dashboardHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),

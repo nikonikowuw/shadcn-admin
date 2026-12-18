@@ -1,6 +1,6 @@
 # Go 后端工程与分层规范
 
-> 状态：平台基建、服务入口、模块化 `RouteRegistrar` 显式装配与 `auth`/`user`/`role`/`permission`/`auditlog`/`apikey`/`mcp` 模块均已落地验证。
+> 状态：平台基建、服务入口、模块化 `RouteRegistrar` 显式装配与 `auth`/`user`/`role`/`permission`/`auditlog`/`apikey`/`dashboard`/`mcp` 模块均已落地验证。
 
 ## 1. 目录分层与模块边界
 
