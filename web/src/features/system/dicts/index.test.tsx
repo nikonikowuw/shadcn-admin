@@ -85,7 +85,7 @@ const sampleTypes: DictTypeItem[] = [
     name: '订单状态',
     description: '支付状态',
     is_system: false,
-    status: 'active',
+    status: 'disabled',
     item_count: 1,
     created_at: '2026-04-01T00:00:00Z',
     updated_at: '2026-04-01T00:00:00Z',
@@ -103,7 +103,7 @@ const itemsByType: Record<string, DictItem[]> = {
       sort_order: 1,
       is_system: true,
       status: 'active',
-      remark: '',
+      remark: '默认可用',
       created_at: '2026-04-01T00:00:00Z',
       updated_at: '2026-04-01T00:00:00Z',
     },
@@ -134,7 +134,7 @@ describe('SystemDictsPage', () => {
     authState.permissions = []
   })
 
-  it('loads items for selected dictionary type and switches master-detail view', async () => {
+  it('loads items for selected dictionary type, displays remark and disabled badge', async () => {
     listDictTypesMock.mockResolvedValue(sampleTypes)
     listDictItemsMock.mockImplementation((typeId: string) =>
       Promise.resolve(itemsByType[typeId] ?? [])
@@ -150,28 +150,31 @@ describe('SystemDictsPage', () => {
     )
 
     await expect.element(screen.getByText('启用中')).toBeVisible()
+    await expect.element(screen.getByText('默认可用')).toBeVisible()
+    await expect.element(screen.getByText('禁用')).toBeVisible()
     await userEvent.click(screen.getByText('订单状态'))
     await expect.element(screen.getByText('已支付')).toBeVisible()
     expect(listDictItemsMock).toHaveBeenCalledWith('dt-2')
   })
 
-  it('blocks access without dict:read permission', async () => {
+  it('blocks access without dict:read permission and renders 403 page', async () => {
     authState.roles = ['member']
     authState.permissions = []
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
 
-    await render(
+    const screen = await render(
       <QueryClientProvider client={qc}>
         <SystemDictsPage />
       </QueryClientProvider>
     )
 
     expect(listDictTypesMock).not.toHaveBeenCalled()
+    await expect.element(screen.getByText('403')).toBeVisible()
   })
 
-  it('uses 4-column empty colSpan for read-only users', async () => {
+  it('uses 5-column empty colSpan and hides write buttons for read-only users', async () => {
     authState.roles = ['viewer']
     authState.permissions = ['dict:read']
     listDictTypesMock.mockResolvedValue([sampleTypes[0]])
@@ -188,7 +191,16 @@ describe('SystemDictsPage', () => {
 
     const emptyCell = screen.getByText('当前字典下暂无选项。')
     await expect.element(emptyCell).toBeVisible()
-    await expect.element(emptyCell).toHaveAttribute('colspan', '4')
+    await expect.element(emptyCell).toHaveAttribute('colspan', '5')
+    await expect
+      .element(screen.getByRole('button', { name: '新增字典' }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: '新增字典项' }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: '编辑' }).first())
+      .not.toBeInTheDocument()
   })
 
   it('follows filteredTypes when the active type is filtered out', async () => {
@@ -241,7 +253,57 @@ describe('SystemDictsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
 
     await expect
-      .element(screen.getByText('排序值须为有效的 32 位整数。'))
-      .toBeVisible()
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('排序值须为有效的 32 位整数。')
+  })
+
+  it('resets create dialog state and validation errors after close and reopen', async () => {
+    listDictTypesMock.mockResolvedValue(sampleTypes)
+    listDictItemsMock.mockResolvedValue(itemsByType['dt-1'])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '新增字典', exact: true })
+    )
+    await userEvent.fill(screen.getByLabelText('字典编码'), 'bad code!')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+    await expect
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent('仅支持字母、数字及 . _ : -，长度 2–64。')
+
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: '新增字典', exact: true })
+    )
+    await expect.element(screen.getByLabelText('字典编码')).toHaveValue('')
+    await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('renders error state with retry button when loading dictionary types fails', async () => {
+    listDictTypesMock
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(sampleTypes)
+    listDictItemsMock.mockResolvedValue(itemsByType['dt-1'])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('加载数据失败。')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    await expect.element(screen.getByText('通用状态').first()).toBeVisible()
   })
 })

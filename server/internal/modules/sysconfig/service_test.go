@@ -182,6 +182,9 @@ func (m *memoryStore) UpdateDictType(_ context.Context, arg *sysconfigdb.UpdateD
 	if !ok {
 		return DictTypeDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
 	}
+	if dt.IsSystem && arg.Status != StatusActive {
+		return DictTypeDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
+	}
 	dt.Name = arg.Name
 	dt.Description = arg.Description
 	dt.Status = arg.Status
@@ -197,7 +200,8 @@ func (m *memoryStore) UpdateDictType(_ context.Context, arg *sysconfigdb.UpdateD
 }
 
 func (m *memoryStore) DeleteDictType(_ context.Context, id uuid.UUID) (int64, error) {
-	if _, ok := m.types[id]; !ok {
+	dt, ok := m.types[id]
+	if !ok || dt.IsSystem {
 		return 0, nil
 	}
 	delete(m.types, id)
@@ -268,6 +272,14 @@ func (m *memoryStore) UpdateDictItem(_ context.Context, arg *sysconfigdb.UpdateD
 	if !ok {
 		return DictItemDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
 	}
+	if item.IsSystem && (arg.Value != item.Value || arg.Status != StatusActive) {
+		return DictItemDTO{}, apperr.NotFound(apperr.CodeNotFound, "not found")
+	}
+	for id, other := range m.items {
+		if id != arg.ID && other.TypeID == item.TypeID && other.Value == arg.Value {
+			return DictItemDTO{}, apperr.Conflict(apperr.CodeConflict, "conflict")
+		}
+	}
 	item.Label = arg.Label
 	item.Value = arg.Value
 	item.Color = arg.Color
@@ -279,7 +291,8 @@ func (m *memoryStore) UpdateDictItem(_ context.Context, arg *sysconfigdb.UpdateD
 }
 
 func (m *memoryStore) DeleteDictItem(_ context.Context, id uuid.UUID) (int64, error) {
-	if _, ok := m.items[id]; !ok {
+	item, ok := m.items[id]
+	if !ok || item.IsSystem {
 		return 0, nil
 	}
 	delete(m.items, id)
@@ -511,9 +524,89 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	if _, updErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "renamed", Status: StatusActive}); !isAppErrCode(updErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on value rename, got %v", updErr)
 	}
+	if _, disErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "active", Status: StatusDisabled}); !isAppErrCode(disErr, CodeDictItemSystemImmutable) {
+		t.Fatalf("expected system dict item immutable on disable, got %v", disErr)
+	}
 	if delErr := svc.DeleteDictItem(ctx, sysItemID); !isAppErrCode(delErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on delete, got %v", delErr)
 	}
+
+	// Invalid dictionary codes rejected.
+	for _, badCode := range []string{"a", "bad code", ".leading", strings.Repeat("a", 65)} {
+		if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: badCode, Name: "Bad"}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+			t.Fatalf("expected validation error for code %q, got %v", badCode, valErr)
+		}
+	}
+
+	// Concurrent parent deletion during CreateDictItem surfaces DICT_TYPE_NOT_FOUND, not duplicate conflict.
+	raceStore := &dictParentDeleteRaceStore{memoryStore: store}
+	raceSvc := NewService(raceStore)
+	if _, raceErr := raceSvc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Orphan", Value: "orphan"}); !isAppErrCode(raceErr, CodeDictTypeNotFound) {
+		t.Fatalf("expected DICT_TYPE_NOT_FOUND when parent disappears before insert, got %v", raceErr)
+	}
+
+	// Concurrent is_system flip detected on atomic SQL guard rejection.
+	flipStore := &dictSystemFlipRaceStore{memoryStore: newMemoryStore()}
+	flipTypeID := uuid.Must(uuid.NewV7())
+	flipItemID := uuid.Must(uuid.NewV7())
+	flipStore.types[flipTypeID] = DictTypeDTO{ID: flipTypeID, Code: "flip_type", Name: "Flip", Status: StatusActive}
+	flipStore.items[flipItemID] = DictItemDTO{ID: flipItemID, TypeID: flipTypeID, Label: "Flip", Value: "flip", Status: StatusActive}
+	flipSvc := NewService(flipStore)
+	if _, flipErr := flipSvc.UpdateDictType(ctx, flipTypeID, UpdateDictTypeRequest{Name: "Flip", Status: StatusDisabled}); !isAppErrCode(flipErr, CodeDictTypeSystemImmutable) {
+		t.Fatalf("expected concurrent is_system reject on UpdateDictType, got %v", flipErr)
+	}
+	flipStore.types[flipTypeID] = DictTypeDTO{ID: flipTypeID, Code: "flip_type", Name: "Flip", Status: StatusActive}
+	if flipErr := flipSvc.DeleteDictType(ctx, flipTypeID); !isAppErrCode(flipErr, CodeDictTypeSystemImmutable) {
+		t.Fatalf("expected concurrent is_system reject on DeleteDictType, got %v", flipErr)
+	}
+	if _, flipErr := flipSvc.UpdateDictItem(ctx, flipItemID, &UpdateDictItemRequest{Label: "Flip", Value: "renamed", Status: StatusActive}); !isAppErrCode(flipErr, CodeDictItemSystemImmutable) {
+		t.Fatalf("expected concurrent is_system reject on UpdateDictItem, got %v", flipErr)
+	}
+	flipStore.items[flipItemID] = DictItemDTO{ID: flipItemID, TypeID: flipTypeID, Label: "Flip", Value: "flip", Status: StatusActive}
+	if flipErr := flipSvc.DeleteDictItem(ctx, flipItemID); !isAppErrCode(flipErr, CodeDictItemSystemImmutable) {
+		t.Fatalf("expected concurrent is_system reject on DeleteDictItem, got %v", flipErr)
+	}
+}
+
+type dictParentDeleteRaceStore struct {
+	*memoryStore
+}
+
+func (s *dictParentDeleteRaceStore) CreateDictItem(_ context.Context, arg *sysconfigdb.CreateDictItemParams) (DictItemDTO, error) {
+	delete(s.types, arg.TypeID)
+	return DictItemDTO{}, apperr.Conflict(apperr.CodeConflict, "foreign key violation")
+}
+
+type dictSystemFlipRaceStore struct {
+	*memoryStore
+}
+
+func (s *dictSystemFlipRaceStore) UpdateDictType(ctx context.Context, arg *sysconfigdb.UpdateDictTypeParams) (DictTypeDTO, error) {
+	dt := s.types[arg.ID]
+	dt.IsSystem = true
+	s.types[arg.ID] = dt
+	return s.memoryStore.UpdateDictType(ctx, arg)
+}
+
+func (s *dictSystemFlipRaceStore) DeleteDictType(ctx context.Context, id uuid.UUID) (int64, error) {
+	dt := s.types[id]
+	dt.IsSystem = true
+	s.types[id] = dt
+	return s.memoryStore.DeleteDictType(ctx, id)
+}
+
+func (s *dictSystemFlipRaceStore) UpdateDictItem(ctx context.Context, arg *sysconfigdb.UpdateDictItemParams) (DictItemDTO, error) {
+	item := s.items[arg.ID]
+	item.IsSystem = true
+	s.items[arg.ID] = item
+	return s.memoryStore.UpdateDictItem(ctx, arg)
+}
+
+func (s *dictSystemFlipRaceStore) DeleteDictItem(ctx context.Context, id uuid.UUID) (int64, error) {
+	item := s.items[id]
+	item.IsSystem = true
+	s.items[id] = item
+	return s.memoryStore.DeleteDictItem(ctx, id)
 }
 
 func TestConfigCacheTTLExpiryAndBounds(t *testing.T) {

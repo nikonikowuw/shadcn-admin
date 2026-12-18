@@ -102,6 +102,16 @@ type DictItemDTO struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// DictLookupItemDTO exposes only the option fields needed by authenticated UI
+// clients to render dropdowns and status badges without leaking admin metadata.
+type DictLookupItemDTO struct {
+	Label     string `json:"label"`
+	Value     string `json:"value"`
+	Color     string `json:"color"`
+	SortOrder int32  `json:"sort_order"`
+	Remark    string `json:"remark"`
+}
+
 // CreateDictItemRequest creates a dictionary item under a type.
 type CreateDictItemRequest struct {
 	Label     string `json:"label" validate:"required,max=100"`

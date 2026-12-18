@@ -574,6 +574,9 @@ func (s *Service) ListDictTypes(ctx context.Context, search, status string) ([]D
 }
 
 // CreateDictType creates a new dictionary type.
+// Note: dict_types.code is unique case-insensitively (lower(code)), while
+// dict_items.value is unique case-sensitively per type so distinct enum tokens
+// such as "Active" and "active" remain unambiguous when mapped in callers.
 func (s *Service) CreateDictType(ctx context.Context, req CreateDictTypeRequest) (DictTypeDTO, error) {
 	code := strings.TrimSpace(req.Code)
 	if !dictCodePattern.MatchString(code) {
@@ -675,8 +678,8 @@ func (s *Service) ListDictItemsByType(ctx context.Context, typeID uuid.UUID) ([]
 	return s.repo.ListDictItemsByType(ctx, typeID)
 }
 
-// LookupActiveDictItems returns active enum items for an active dictionary type code.
-func (s *Service) LookupActiveDictItems(ctx context.Context, code string) ([]DictItemDTO, error) {
+// LookupActiveDictItems returns active enum options for an active dictionary type code.
+func (s *Service) LookupActiveDictItems(ctx context.Context, code string) ([]DictLookupItemDTO, error) {
 	dt, err := s.repo.GetDictTypeByCode(ctx, strings.TrimSpace(code))
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
@@ -687,7 +690,21 @@ func (s *Service) LookupActiveDictItems(ctx context.Context, code string) ([]Dic
 	if dt.Status != StatusActive {
 		return nil, errDictTypeNotFound()
 	}
-	return s.repo.ListActiveDictItemsByTypeCode(ctx, dt.Code)
+	items, err := s.repo.ListActiveDictItemsByTypeCode(ctx, dt.Code)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DictLookupItemDTO, 0, len(items))
+	for i := range items {
+		out = append(out, DictLookupItemDTO{
+			Label:     items[i].Label,
+			Value:     items[i].Value,
+			Color:     items[i].Color,
+			SortOrder: items[i].SortOrder,
+			Remark:    items[i].Remark,
+		})
+	}
+	return out, nil
 }
 
 // CreateDictItem creates a dictionary item under the specified type.
@@ -719,6 +736,15 @@ func (s *Service) CreateDictItem(ctx context.Context, typeID uuid.UUID, req *Cre
 	})
 	if err != nil {
 		if isAppErrCode(err, apperr.CodeConflict) {
+			// database.MapError collapses both unique (23505) and FK (23503) violations
+			// into CodeConflict; recheck the parent type to avoid misreporting deletion
+			// as a duplicate item value.
+			if _, getErr := s.repo.GetDictTypeByID(ctx, typeID); getErr != nil {
+				if isAppErrCode(getErr, apperr.CodeNotFound) {
+					return DictItemDTO{}, errDictTypeNotFound()
+				}
+				return DictItemDTO{}, getErr
+			}
 			return DictItemDTO{}, errDictItemAlreadyExists()
 		}
 		return DictItemDTO{}, err

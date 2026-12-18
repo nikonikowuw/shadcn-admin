@@ -15,6 +15,13 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Table,
   TableBody,
   TableCell,
@@ -57,6 +64,9 @@ export function SystemDictsPage() {
   const canDelete = usePermission('dict:delete')
 
   const [typeSearch, setTypeSearch] = useState('')
+  const [typeStatusFilter, setTypeStatusFilter] = useState<
+    'all' | 'active' | 'disabled'
+  >('all')
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null)
   const [createTypeOpen, setCreateTypeOpen] = useState(false)
   const [editType, setEditType] = useState<DictTypeItem | null>(null)
@@ -74,13 +84,16 @@ export function SystemDictsPage() {
   const filteredTypes = useMemo(() => {
     const q = typeSearch.trim().toLowerCase()
     return (typesQuery.data ?? []).filter((item) => {
+      if (typeStatusFilter !== 'all' && item.status !== typeStatusFilter) {
+        return false
+      }
       if (!q) return true
       return (
         item.code.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q)
       )
     })
-  }, [typesQuery.data, typeSearch])
+  }, [typesQuery.data, typeSearch, typeStatusFilter])
 
   const activeType = useMemo(() => {
     if (selectedTypeId) {
@@ -91,7 +104,7 @@ export function SystemDictsPage() {
   }, [filteredTypes, selectedTypeId])
 
   const showItemActions = canUpdate || canDelete
-  const itemColCount = 4 + (showItemActions ? 1 : 0)
+  const itemColCount = 5 + (showItemActions ? 1 : 0)
 
   const itemsQuery = useQuery({
     queryKey: ['system-dict-items', activeType?.id],
@@ -130,6 +143,7 @@ export function SystemDictsPage() {
       toast.success(t('system.dicts.typeDeleted'))
       setDeleteType(null)
       if (selectedTypeId === id) setSelectedTypeId(null)
+      queryClient.removeQueries({ queryKey: ['system-dict-items', id] })
       void queryClient.invalidateQueries({ queryKey: ['system-dict-types'] })
     },
   })
@@ -221,17 +235,57 @@ export function SystemDictsPage() {
         <div className='grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12'>
           <Card className='lg:col-span-4'>
             <CardHeader className='space-y-3 pb-3'>
-              <Input
-                value={typeSearch}
-                onChange={(e) => setTypeSearch(e.target.value)}
-                placeholder={t('system.dicts.searchTypePlaceholder')}
-              />
+              <div className='flex items-center gap-2'>
+                <Input
+                  value={typeSearch}
+                  onChange={(e) => setTypeSearch(e.target.value)}
+                  placeholder={t('system.dicts.searchTypePlaceholder')}
+                  className='min-w-0 flex-1'
+                />
+                <Select
+                  value={typeStatusFilter}
+                  onValueChange={(v) =>
+                    setTypeStatusFilter(v as 'all' | 'active' | 'disabled')
+                  }
+                >
+                  <SelectTrigger
+                    className='w-28 shrink-0'
+                    aria-label={t('system.common.status')}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='all'>
+                      {t('system.dicts.allStatuses')}
+                    </SelectItem>
+                    <SelectItem value='active'>
+                      {t('system.common.active')}
+                    </SelectItem>
+                    <SelectItem value='disabled'>
+                      {t('system.common.disabled')}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </CardHeader>
             <CardContent className='space-y-2'>
               {typesQuery.isLoading ? (
                 <p className='py-6 text-center text-sm text-muted-foreground'>
                   {t('system.common.loading')}
                 </p>
+              ) : typesQuery.isError ? (
+                <div className='flex flex-col items-center gap-2 py-6 text-center'>
+                  <p className='text-sm text-destructive'>
+                    {t('system.dicts.loadError')}
+                  </p>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => void typesQuery.refetch()}
+                  >
+                    {t('system.dicts.retry')}
+                  </Button>
+                </div>
               ) : filteredTypes.length === 0 ? (
                 <p className='py-6 text-center text-sm text-muted-foreground'>
                   {t('system.dicts.emptyTypes')}
@@ -239,11 +293,13 @@ export function SystemDictsPage() {
               ) : (
                 filteredTypes.map((dt) => {
                   const isActive = activeType?.id === dt.id
+                  const isDisabled = dt.status === 'disabled'
                   return (
                     <div
                       key={dt.id}
                       role='button'
                       tabIndex={0}
+                      aria-pressed={isActive}
                       onClick={() => setSelectedTypeId(dt.id)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -255,17 +311,23 @@ export function SystemDictsPage() {
                         'flex cursor-pointer items-center justify-between gap-2 rounded-md border p-3 transition-colors',
                         isActive
                           ? 'border-primary bg-primary/5'
-                          : 'hover:bg-muted/50'
+                          : 'hover:bg-muted/50',
+                        isDisabled && 'opacity-70'
                       )}
                     >
                       <div className='min-w-0 flex-1 space-y-0.5'>
-                        <div className='flex items-center gap-1.5'>
+                        <div className='flex flex-wrap items-center gap-1.5'>
                           <span className='truncate text-sm font-medium'>
                             {dt.name}
                           </span>
                           {dt.is_system && (
                             <Badge variant='outline' className='text-[10px]'>
                               {t('system.dicts.systemBadge')}
+                            </Badge>
+                          )}
+                          {isDisabled && (
+                            <Badge variant='secondary' className='text-[10px]'>
+                              {t('system.common.disabled')}
                             </Badge>
                           )}
                         </div>
@@ -316,9 +378,16 @@ export function SystemDictsPage() {
           <Card className='lg:col-span-8'>
             <CardHeader className='flex flex-row items-start justify-between gap-2 space-y-0'>
               <div className='space-y-1'>
-                <CardTitle>
-                  {activeType ? activeType.name : t('system.dicts.title')}
-                </CardTitle>
+                <div className='flex items-center gap-2'>
+                  <CardTitle>
+                    {activeType ? activeType.name : t('system.dicts.title')}
+                  </CardTitle>
+                  {activeType?.status === 'disabled' && (
+                    <Badge variant='secondary'>
+                      {t('system.common.disabled')}
+                    </Badge>
+                  )}
+                </div>
                 <CardDescription>
                   {activeType
                     ? `${activeType.code}${activeType.description ? ` · ${activeType.description}` : ''}`
@@ -348,6 +417,7 @@ export function SystemDictsPage() {
                         <TableHead>{t('system.dicts.value')}</TableHead>
                         <TableHead>{t('system.dicts.sortOrder')}</TableHead>
                         <TableHead>{t('system.common.status')}</TableHead>
+                        <TableHead>{t('system.dicts.remark')}</TableHead>
                         {(canUpdate || canDelete) && (
                           <TableHead className='text-end'>
                             {t('system.common.actions')}
@@ -363,6 +433,26 @@ export function SystemDictsPage() {
                             className='h-24 text-center'
                           >
                             {t('system.common.loading')}
+                          </TableCell>
+                        </TableRow>
+                      ) : itemsQuery.isError ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={itemColCount}
+                            className='h-24 text-center'
+                          >
+                            <div className='flex flex-col items-center gap-2'>
+                              <p className='text-sm text-destructive'>
+                                {t('system.dicts.loadError')}
+                              </p>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                onClick={() => void itemsQuery.refetch()}
+                              >
+                                {t('system.dicts.retry')}
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ) : (itemsQuery.data ?? []).length === 0 ? (
@@ -419,6 +509,12 @@ export function SystemDictsPage() {
                                 {t(`system.common.${item.status}`)}
                               </Badge>
                             </TableCell>
+                            <TableCell
+                              className='max-w-[200px] truncate text-xs text-muted-foreground'
+                              title={item.remark || undefined}
+                            >
+                              {item.remark || '-'}
+                            </TableCell>
                             {(canUpdate || canDelete) && (
                               <TableCell className='text-end'>
                                 <div className='inline-flex items-center gap-1'>
@@ -456,51 +552,57 @@ export function SystemDictsPage() {
           </Card>
         </div>
 
-        <DictTypeDialog
-          key='create-type'
-          open={createTypeOpen}
-          mode='create'
-          isPending={createTypeMutation.isPending}
-          onClose={() => setCreateTypeOpen(false)}
-          onCreate={(body) => createTypeMutation.mutate(body)}
-          onUpdate={() => undefined}
-        />
+        {createTypeOpen && (
+          <DictTypeDialog
+            open
+            mode='create'
+            isPending={createTypeMutation.isPending}
+            onClose={() => setCreateTypeOpen(false)}
+            onCreate={(body) => createTypeMutation.mutate(body)}
+            onUpdate={() => undefined}
+          />
+        )}
 
-        <DictTypeDialog
-          key={editType?.id ?? 'edit-type-none'}
-          open={!!editType}
-          mode='edit'
-          initial={editType}
-          isPending={updateTypeMutation.isPending}
-          onClose={() => setEditType(null)}
-          onCreate={() => undefined}
-          onUpdate={(id, body) => updateTypeMutation.mutate({ id, body })}
-        />
+        {editType && (
+          <DictTypeDialog
+            key={editType.id}
+            open
+            mode='edit'
+            initial={editType}
+            isPending={updateTypeMutation.isPending}
+            onClose={() => setEditType(null)}
+            onCreate={() => undefined}
+            onUpdate={(id, body) => updateTypeMutation.mutate({ id, body })}
+          />
+        )}
 
-        <DictItemDialog
-          key='create-item'
-          open={createItemOpen}
-          mode='create'
-          isPending={createItemMutation.isPending}
-          onClose={() => setCreateItemOpen(false)}
-          onCreate={(body) => {
-            if (activeType) {
-              createItemMutation.mutate({ typeId: activeType.id, body })
-            }
-          }}
-          onUpdate={() => undefined}
-        />
+        {createItemOpen && (
+          <DictItemDialog
+            open
+            mode='create'
+            isPending={createItemMutation.isPending}
+            onClose={() => setCreateItemOpen(false)}
+            onCreate={(body) => {
+              if (activeType) {
+                createItemMutation.mutate({ typeId: activeType.id, body })
+              }
+            }}
+            onUpdate={() => undefined}
+          />
+        )}
 
-        <DictItemDialog
-          key={editItem?.id ?? 'edit-item-none'}
-          open={!!editItem}
-          mode='edit'
-          initial={editItem}
-          isPending={updateItemMutation.isPending}
-          onClose={() => setEditItem(null)}
-          onCreate={() => undefined}
-          onUpdate={(id, body) => updateItemMutation.mutate({ id, body })}
-        />
+        {editItem && (
+          <DictItemDialog
+            key={editItem.id}
+            open
+            mode='edit'
+            initial={editItem}
+            isPending={updateItemMutation.isPending}
+            onClose={() => setEditItem(null)}
+            onCreate={() => undefined}
+            onUpdate={(id, body) => updateItemMutation.mutate({ id, body })}
+          />
+        )}
 
         <ConfirmDialog
           open={!!deleteType}

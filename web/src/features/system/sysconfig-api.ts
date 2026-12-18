@@ -56,6 +56,14 @@ export interface DictItem {
   updated_at: string
 }
 
+export interface DictLookupItem {
+  label: string
+  value: string
+  color: DictColor
+  sort_order: number
+  remark: string
+}
+
 export const STRICT_NUMBER_PATTERN =
   /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
 
@@ -223,7 +231,7 @@ export const sysconfigApi = {
 
   // Data Dictionaries
   lookupDict: (code: string) =>
-    apiRequest<DictItem[]>(`/dicts/lookup/${encodeURIComponent(code)}`),
+    apiRequest<DictLookupItem[]>(`/dicts/lookup/${encodeURIComponent(code)}`),
   listDictTypes: (params?: { search?: string; status?: string }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)

@@ -176,7 +176,11 @@ export function DictTypeDialog({
                 </p>
               )}
             </div>
-            {error && <p className='text-xs text-destructive'>{error}</p>}
+            {error && (
+              <p role='alert' className='text-xs text-destructive'>
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type='button' variant='outline' onClick={onClose}>
@@ -387,7 +391,11 @@ export function DictItemDialog({
               />
             </div>
 
-            {error && <p className='text-xs text-destructive'>{error}</p>}
+            {error && (
+              <p role='alert' className='text-xs text-destructive'>
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type='button' variant='outline' onClick={onClose}>
