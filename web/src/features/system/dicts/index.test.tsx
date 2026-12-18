@@ -1,0 +1,173 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { setAppLocale } from '@/i18n'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render } from 'vitest-browser-react'
+import { userEvent } from 'vitest/browser'
+import type { DictItem, DictTypeItem } from '../sysconfig-api'
+import { SystemDictsPage } from './index'
+
+const { listDictTypesMock, listDictItemsMock, authState } = vi.hoisted(() => ({
+  listDictTypesMock: vi.fn(),
+  listDictItemsMock: vi.fn(),
+  authState: {
+    roles: ['super_admin'] as string[],
+    permissions: [] as string[],
+  },
+}))
+
+vi.mock('../sysconfig-api', () => ({
+  sysconfigApi: {
+    listDictTypes: (...args: unknown[]) => listDictTypesMock(...args),
+    listDictItems: (...args: unknown[]) => listDictItemsMock(...args),
+    createDictType: vi.fn(),
+    updateDictType: vi.fn(),
+    deleteDictType: vi.fn(),
+    createDictItem: vi.fn(),
+    updateDictItem: vi.fn(),
+    deleteDictItem: vi.fn(),
+  },
+}))
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    useRouter: () => ({ history: { go: vi.fn() } }),
+  }
+})
+
+vi.mock('@/stores/auth-store', () => ({
+  useAuthStore: (
+    selector: (state: {
+      auth: { user: { roles: string[]; permissions: string[] } }
+    }) => unknown
+  ) =>
+    selector({
+      auth: {
+        user: { roles: authState.roles, permissions: authState.permissions },
+      },
+    }),
+}))
+
+vi.mock('@/components/layout/header', () => ({
+  Header: ({ children }: { children?: React.ReactNode }) => (
+    <header>{children}</header>
+  ),
+}))
+vi.mock('@/components/layout/main', () => ({
+  Main: ({ children }: { children?: React.ReactNode }) => (
+    <main>{children}</main>
+  ),
+}))
+vi.mock('@/components/search', () => ({ Search: () => null }))
+vi.mock('@/components/language-switch', () => ({ LanguageSwitch: () => null }))
+vi.mock('@/components/theme-switch', () => ({ ThemeSwitch: () => null }))
+vi.mock('@/components/profile-dropdown', () => ({
+  ProfileDropdown: () => null,
+}))
+
+const sampleTypes: DictTypeItem[] = [
+  {
+    id: 'dt-1',
+    code: 'common_status',
+    name: '通用状态',
+    description: '生命周期状态',
+    is_system: true,
+    status: 'active',
+    item_count: 1,
+    created_at: '2026-04-01T00:00:00Z',
+    updated_at: '2026-04-01T00:00:00Z',
+  },
+  {
+    id: 'dt-2',
+    code: 'order_status',
+    name: '订单状态',
+    description: '支付状态',
+    is_system: false,
+    status: 'active',
+    item_count: 1,
+    created_at: '2026-04-01T00:00:00Z',
+    updated_at: '2026-04-01T00:00:00Z',
+  },
+]
+
+const itemsByType: Record<string, DictItem[]> = {
+  'dt-1': [
+    {
+      id: 'di-1',
+      type_id: 'dt-1',
+      label: '启用中',
+      value: 'active',
+      color: 'emerald',
+      sort_order: 1,
+      is_system: true,
+      status: 'active',
+      remark: '',
+      created_at: '2026-04-01T00:00:00Z',
+      updated_at: '2026-04-01T00:00:00Z',
+    },
+  ],
+  'dt-2': [
+    {
+      id: 'di-2',
+      type_id: 'dt-2',
+      label: '已支付',
+      value: 'paid',
+      color: 'blue',
+      sort_order: 1,
+      is_system: false,
+      status: 'active',
+      remark: '',
+      created_at: '2026-04-01T00:00:00Z',
+      updated_at: '2026-04-01T00:00:00Z',
+    },
+  ],
+}
+
+describe('SystemDictsPage', () => {
+  beforeEach(async () => {
+    await setAppLocale('zh-CN')
+    listDictTypesMock.mockReset()
+    listDictItemsMock.mockReset()
+    authState.roles = ['super_admin']
+    authState.permissions = []
+  })
+
+  it('loads items for selected dictionary type and switches master-detail view', async () => {
+    listDictTypesMock.mockResolvedValue(sampleTypes)
+    listDictItemsMock.mockImplementation((typeId: string) =>
+      Promise.resolve(itemsByType[typeId] ?? [])
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('启用中')).toBeVisible()
+    await userEvent.click(screen.getByText('订单状态'))
+    await expect.element(screen.getByText('已支付')).toBeVisible()
+    expect(listDictItemsMock).toHaveBeenCalledWith('dt-2')
+  })
+
+  it('blocks access without dict:read permission', async () => {
+    authState.roles = ['member']
+    authState.permissions = []
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    expect(listDictTypesMock).not.toHaveBeenCalled()
+  })
+})
