@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
@@ -22,6 +22,22 @@ export function Setup() {
   const [displayName, setDisplayName] = useState('Super Admin')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    apiRequest<{ initialized: boolean }>('/auth/setup-status')
+      .then((res) => {
+        if (active && res.initialized) {
+          void navigate({ to: '/sign-in', replace: true })
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors on initial check.
+      })
+    return () => {
+      active = false
+    }
+  }, [navigate])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

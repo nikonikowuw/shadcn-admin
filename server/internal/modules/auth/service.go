@@ -397,6 +397,10 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 		Role:         "admin",
 	})
 	if err != nil {
+		var appErr *apperr.AppError
+		if errors.As(err, &appErr) && appErr.Code == apperr.CodeConflict {
+			return UserResponse{}, errEmailAlreadyExists()
+		}
 		return UserResponse{}, err
 	}
 	return toUserResponse(&u), nil
