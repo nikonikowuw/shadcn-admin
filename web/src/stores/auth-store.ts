@@ -1,21 +1,17 @@
 import { create } from 'zustand'
 import {
   apiRequest,
-  refreshAccessToken,
+  refreshSession,
   setAccessToken as setClientAccessToken,
+  type ApiUser,
 } from '@/lib/api-client'
+import { queryClient, resetSessionExpiredGuard } from '@/lib/query-client'
 
-export interface AuthUser {
-  id: string
-  email: string
-  display_name: string
-  role: string
-  created_at?: string
-  updated_at?: string
-}
+export type AuthUser = ApiUser
 
 interface AuthResponse {
   access_token: string
+  expires_in?: number
   user: AuthUser
 }
 
@@ -23,9 +19,6 @@ interface AuthState {
   auth: {
     user: AuthUser | null
     setUser: (user: AuthUser | null) => void
-    accessToken: string
-    setAccessToken: (accessToken: string) => void
-    resetAccessToken: () => void
     reset: () => void
     login: (input: { email: string; password: string }) => Promise<AuthUser>
     register: (input: {
@@ -43,20 +36,12 @@ export const useAuthStore = create<AuthState>()((set) => ({
     user: null,
     setUser: (user) =>
       set((state) => ({ ...state, auth: { ...state.auth, user } })),
-    accessToken: '',
-    setAccessToken: (accessToken) => {
-      setClientAccessToken(accessToken || null)
-      set((state) => ({ ...state, auth: { ...state.auth, accessToken } }))
-    },
-    resetAccessToken: () => {
-      setClientAccessToken(null)
-      set((state) => ({ ...state, auth: { ...state.auth, accessToken: '' } }))
-    },
     reset: () => {
       setClientAccessToken(null)
+      queryClient.clear()
       set((state) => ({
         ...state,
-        auth: { ...state.auth, user: null, accessToken: '' },
+        auth: { ...state.auth, user: null },
       }))
     },
     login: async (input) => {
@@ -66,13 +51,12 @@ export const useAuthStore = create<AuthState>()((set) => ({
         skipAuthRefresh: true,
       })
       setClientAccessToken(data.access_token)
+      // Drop any cached server state from the previous account before switching users.
+      queryClient.clear()
+      resetSessionExpiredGuard()
       set((state) => ({
         ...state,
-        auth: {
-          ...state.auth,
-          user: data.user,
-          accessToken: data.access_token,
-        },
+        auth: { ...state.auth, user: data.user },
       }))
       return data.user
     },
@@ -83,13 +67,11 @@ export const useAuthStore = create<AuthState>()((set) => ({
         skipAuthRefresh: true,
       })
       setClientAccessToken(data.access_token)
+      queryClient.clear()
+      resetSessionExpiredGuard()
       set((state) => ({
         ...state,
-        auth: {
-          ...state.auth,
-          user: data.user,
-          accessToken: data.access_token,
-        },
+        auth: { ...state.auth, user: data.user },
       }))
       return data.user
     },
@@ -103,28 +85,30 @@ export const useAuthStore = create<AuthState>()((set) => ({
         // Ignore backend logout errors and always clear local session
       } finally {
         setClientAccessToken(null)
+        queryClient.clear()
         set((state) => ({
           ...state,
-          auth: { ...state.auth, user: null, accessToken: '' },
+          auth: { ...state.auth, user: null },
         }))
       }
     },
     fetchMe: async () => {
-      const token = await refreshAccessToken()
-      if (!token) {
-        return null
-      }
-      try {
-        const user = await apiRequest<AuthUser>('/auth/me')
+      // /auth/refresh already returns the authenticated user, avoiding an extra /auth/me round-trip.
+      const session = await refreshSession()
+      if (!session || !session.user) {
+        setClientAccessToken(null)
         set((state) => ({
           ...state,
-          auth: { ...state.auth, user, accessToken: token },
+          auth: { ...state.auth, user: null },
         }))
-        return user
-      } catch {
-        setClientAccessToken(null)
         return null
       }
+      resetSessionExpiredGuard()
+      set((state) => ({
+        ...state,
+        auth: { ...state.auth, user: session.user },
+      }))
+      return session.user
     },
   },
 }))

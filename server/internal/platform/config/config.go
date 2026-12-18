@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -19,6 +20,9 @@ import (
 )
 
 const envPrefix = "TIANSHU_"
+
+// devDefaultJWTSecret is the placeholder shipped in server/configs/config.yaml for local development.
+const devDefaultJWTSecret = "dev-only-change-me-at-least-32-bytes-secret" //nolint:gosec // G101: placeholder constant used to reject insecure defaults
 
 // Config is the root validated configuration structure for Tianshu.
 type Config struct {
@@ -47,6 +51,8 @@ type ServerConfig struct {
 	CSRFAllowedOrigins []string      `koanf:"csrf_allowed_origins"`
 	RateLimitRPS       float64       `koanf:"rate_limit_rps" validate:"gt=0"`
 	RateLimitBurst     int           `koanf:"rate_limit_burst" validate:"gte=1"`
+	// TrustedProxies lists reverse-proxy IPs or CIDRs whose X-Forwarded-For headers are honored.
+	TrustedProxies []string `koanf:"trusted_proxies"`
 }
 
 // Address returns the formatted host:port listen address.
@@ -97,6 +103,7 @@ func Default() Config {
 			CSRFAllowedOrigins: []string{"http://localhost:5173", "http://localhost:8080"},
 			RateLimitRPS:       20,
 			RateLimitBurst:     40,
+			TrustedProxies:     []string{},
 		},
 		Database: DatabaseConfig{
 			MaxConns:        20,
@@ -178,8 +185,37 @@ func Validate(cfg *Config) error {
 	if cfg.Database.MinConns > cfg.Database.MaxConns {
 		return errors.New("validate config: database.min_conns must not exceed database.max_conns")
 	}
-	if cfg.App.Env == "production" && !cfg.Auth.CookieSecure {
-		return errors.New("validate config: auth.cookie_secure must be true in production")
+	if err := validateTrustedProxies(cfg.Server.TrustedProxies); err != nil {
+		return err
+	}
+	if cfg.App.Env == "production" {
+		if !cfg.Auth.CookieSecure {
+			return errors.New("validate config: auth.cookie_secure must be true in production")
+		}
+		if cfg.Database.AutoMigrate {
+			return errors.New("validate config: database.auto_migrate must be false in production; run migrations with -migrate-only")
+		}
+		if strings.TrimSpace(cfg.Auth.JWTSecret) == devDefaultJWTSecret {
+			return errors.New("validate config: auth.jwt_secret must not use the development default in production")
+		}
+	}
+	return nil
+}
+
+// validateTrustedProxies accepts only bare IPs or CIDR prefixes to keep proxy trust explicit and unambiguous.
+func validateTrustedProxies(proxies []string) error {
+	for i, raw := range proxies {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			return fmt.Errorf("validate config: server.trusted_proxies[%d] must not be empty", i)
+		}
+		if _, err := netip.ParsePrefix(entry); err == nil {
+			continue
+		}
+		addr, err := netip.ParseAddr(entry)
+		if err != nil || addr.Zone() != "" {
+			return fmt.Errorf("validate config: server.trusted_proxies[%d] %q must be a valid IP or CIDR", i, raw)
+		}
 	}
 	return nil
 }

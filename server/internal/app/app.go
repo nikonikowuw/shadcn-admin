@@ -41,7 +41,6 @@ type Dependencies struct {
 	DB          *pgxpool.Pool
 	Pinger      ReadinessPinger
 	Catalog     *i18n.Catalog
-	JWT         *security.JWTManager
 	WebHandler  http.Handler
 	Modules     []RouteRegistrar
 	Workers     []Worker
@@ -75,6 +74,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		return nil, fmt.Errorf("init jwt manager: %w", err)
 	}
 
+	ipResolver, err := middleware.NewIPResolver(cfg.Server.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("init client ip resolver: %w", err)
+	}
+
 	pool, err := database.NewPool(ctx, cfg.Database)
 	if err != nil {
 		return nil, fmt.Errorf("init database pool: %w", err)
@@ -101,7 +105,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	itemSvc := item.NewService(itemRepo)
 	itemHandler := item.NewHandler(itemSvc, res, authMW)
 
-	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst)
+	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
 
 	return NewWithDependencies(&Dependencies{
 		Config:     *cfg,
@@ -109,7 +113,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		DB:         pool,
 		Pinger:     pool,
 		Catalog:    catalog,
-		JWT:        jwtMgr,
 		WebHandler: web.Handler(),
 		Modules: []RouteRegistrar{
 			authHandler,

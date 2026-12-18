@@ -9,22 +9,67 @@ if [[ "${first_line}" =~ ^(Merge\ |Revert\ \"|fixup!\ |squash!\ ) ]]; then
   exit 0
 fi
 
-pattern='^(feat|fix|refactor|perf|test|docs|chore|ci|build|style|revert)(\([a-z0-9._/-]+\))?!?: .+$'
+# Conventional Commits v1.0.0 header: <type>[(<scope>)][!]: <description>
+pattern='^(feat|fix|refactor|perf|test|docs|chore|ci|build|style|revert)(\([a-z0-9._/-]+\))?(!)?: .+$'
 if ! [[ "${first_line}" =~ ${pattern} ]]; then
   cat >&2 <<'EOF'
-[commit-msg] Commit title must follow Conventional Commits:
-  <type>(<scope>): <subject>
+[commit-msg] Header must follow Conventional Commits v1.0.0:
+  <type>[optional (<scope>)][optional !]: <description>
 
 Allowed types:
   feat | fix | refactor | perf | test | docs | chore | ci | build | style | revert
 
 Example:
   feat(auth): add refresh token rotation and reuse detection
+
+  Rotate refresh tokens inside a FOR UPDATE transaction on /auth/refresh
+  and revoke the entire token family when an already-revoked token is
+  replayed, preventing silent reuse of stolen tokens.
 EOF
   exit 1
 fi
 
+commit_type="${BASH_REMATCH[1]}"
+is_breaking="${BASH_REMATCH[3]:-}"
+
 if [[ "${first_line}" =~ \.$ ]]; then
-  echo "[commit-msg] Commit title must not end with a period." >&2
+  echo "[commit-msg] Header must not end with a period." >&2
+  exit 1
+fi
+
+# Strip comment lines and inspect the message body (everything after line 1).
+body_lines=$(tail -n +2 "${msg_file}" | grep -v '^[[:space:]]*#' || true)
+non_empty_body=$(printf '%s\n' "${body_lines}" | grep -v '^[[:space:]]*$' || true)
+
+# Conventional Commits v1.0.0: a body MUST begin one blank line after the description.
+if [[ -n "${non_empty_body}" ]]; then
+  second_line=$(sed -n '2p' "${msg_file}")
+  if [[ -n "${second_line}" ]]; then
+    echo "[commit-msg] Separate the header from the body with a blank line." >&2
+    exit 1
+  fi
+fi
+
+# Require a non-empty body for substantive changes and breaking changes.
+requires_body=false
+case "${commit_type}" in
+  feat|fix|refactor|perf)
+    requires_body=true
+    ;;
+esac
+if [[ -n "${is_breaking}" ]]; then
+  requires_body=true
+fi
+
+if [[ "${requires_body}" == "true" && -z "${non_empty_body}" ]]; then
+  cat >&2 <<EOF
+[commit-msg] '${commit_type}' / breaking commits must include a body after a blank line.
+Explain what changed and why (do not just restate the diff).
+
+Example:
+  ${first_line}
+
+  Explain the motivation and key behavioral changes here.
+EOF
   exit 1
 fi

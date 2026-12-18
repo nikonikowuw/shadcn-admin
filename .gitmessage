@@ -1,0 +1,18 @@
+# <type>[optional (<scope>)][optional !]: <description>
+#
+# [optional body: explain what changed and why, wrapped at 72 chars]
+#
+# [optional footer(s): standard Git trailers]
+# BREAKING CHANGE: <description>
+# Refs: #<issue>
+#
+# Conventional Commits v1.0.0:
+#   https://www.conventionalcommits.org/en/v1.0.0/
+#
+# Allowed types:
+#   feat | fix | refactor | perf | test | docs | chore | ci | build | style | revert
+#
+# Rules:
+#   - Header <= 72 chars, imperative mood, no trailing period.
+#   - Separate header from body with a blank line.
+#   - Body is required for feat, fix, refactor, perf, and breaking (!) commits.

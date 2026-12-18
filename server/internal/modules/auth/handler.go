@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
@@ -86,7 +87,12 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 
 	result, err := h.svc.Refresh(r.Context(), cookie.Value, extractSessionMeta(r))
 	if err != nil {
-		h.clearRefreshCookie(w)
+		// A stale token means another tab already received a fresh cookie within the
+		// grace window; preserve that cookie instead of clearing the session. All
+		// other failures invalidate the client-side cookie.
+		if appErr, ok := apperr.As(err); !ok || appErr.Code != CodeRefreshStale {
+			h.clearRefreshCookie(w)
+		}
 		return err
 	}
 

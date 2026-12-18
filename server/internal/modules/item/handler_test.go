@@ -83,6 +83,35 @@ func TestHandlerValidationAndBadUUID(t *testing.T) {
 	if badQueryRec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 for invalid status query, got %d", badQueryRec.Code)
 	}
+
+	// Whitespace-only title passes struct validation but is rejected by Service -> 422 required.
+	blankTitleRec := httptest.NewRecorder()
+	r.ServeHTTP(blankTitleRec, httptest.NewRequest(http.MethodPost, "/items", strings.NewReader(`{"title":"   "}`)))
+	if blankTitleRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for whitespace-only title, got %d: %s", blankTitleRec.Code, blankTitleRec.Body.String())
+	}
+	var blankTitleErr apperr.AppError
+	if err := json.Unmarshal(blankTitleRec.Body.Bytes(), &blankTitleErr); err != nil {
+		t.Fatalf("decode blank title error: %v", err)
+	}
+	if blankTitleErr.Code != apperr.CodeValidationFailed || len(blankTitleErr.Details) != 1 ||
+		blankTitleErr.Details[0].Field != "title" || blankTitleErr.Details[0].Tag != "required" {
+		t.Fatalf("unexpected blank title error body: %+v", blankTitleErr)
+	}
+
+	// Page beyond the sanity cap -> 422 VALIDATION_FAILED.
+	pageCapRec := httptest.NewRecorder()
+	r.ServeHTTP(pageCapRec, httptest.NewRequest(http.MethodGet, "/items?page=10001", nil))
+	if pageCapRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for page > 10000, got %d: %s", pageCapRec.Code, pageCapRec.Body.String())
+	}
+	var pageCapErr apperr.AppError
+	if err := json.Unmarshal(pageCapRec.Body.Bytes(), &pageCapErr); err != nil {
+		t.Fatalf("decode page cap error: %v", err)
+	}
+	if pageCapErr.Code != apperr.CodeValidationFailed || len(pageCapErr.Details) != 1 || pageCapErr.Details[0].Field != "page" {
+		t.Fatalf("unexpected page cap error body: %+v", pageCapErr)
+	}
 }
 
 func TestHandlerUnauthorizedAndCreateSuccess(t *testing.T) {

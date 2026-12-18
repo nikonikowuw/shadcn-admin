@@ -43,6 +43,16 @@
     "lastPage": "末页",
     "selected": "已选"
   },
+  "command": {
+    "placeholder": "输入命令或搜索...",
+    "empty": "未找到结果。",
+    "theme": {
+      "heading": "主题",
+      "light": "浅色",
+      "dark": "深色",
+      "system": "跟随系统"
+    }
+  },
   "errors": {
     "notFoundTitle": "哎呀，页面走丢了！",
     "notFoundDesc": "您访问的页面不存在，或可能已被移除。",
@@ -53,6 +63,30 @@
     "somethingWentWrong": "请求出错，请稍后重试",
     "noContent": "暂无内容",
     "notModified": "内容未变更",
-    "sessionExpired": "登录状态已过期，请重新登录"
+    "sessionExpired": "登录状态已过期，请重新登录",
+    "requestId": "请求 ID：{{id}}",
+    "codes": {
+      "BAD_REQUEST": "请求参数格式有误",
+      "VALIDATION_FAILED": "请求参数校验失败",
+      "UNAUTHORIZED": "请先登录后再访问",
+      "FORBIDDEN": "无权执行此操作",
+      "RESOURCE_NOT_FOUND": "请求的资源不存在",
+      "RESOURCE_CONFLICT": "资源已存在或与当前状态冲突",
+      "RATE_LIMITED": "请求过于频繁，请稍后再试",
+      "SERVICE_UNAVAILABLE": "服务暂时不可用，请稍后再试",
+      "INTERNAL_ERROR": "服务器内部错误，请稍后再试",
+      "METHOD_NOT_ALLOWED": "请求方法不被允许",
+      "PAYLOAD_TOO_LARGE": "请求内容过大",
+      "AUTH_INVALID_CREDENTIALS": "邮箱或密码错误",
+      "AUTH_EMAIL_ALREADY_EXISTS": "该邮箱已被注册",
+      "AUTH_TOKEN_INVALID": "访问令牌无效",
+      "AUTH_TOKEN_EXPIRED": "访问令牌已过期",
+      "AUTH_REFRESH_INVALID": "登录会话已失效，请重新登录",
+      "AUTH_REFRESH_REUSED": "检测到异常会话复用，已强制登出，请重新登录",
+      "AUTH_REFRESH_STALE": "会话已在其他标签页刷新，请重试",
+      "AUTH_FORBIDDEN_ROLE": "当前角色无权执行此操作",
+      "ITEM_NOT_FOUND": "目标条目不存在",
+      "ITEM_FORBIDDEN": "无权访问或修改此条目"
+    }
   }
 }

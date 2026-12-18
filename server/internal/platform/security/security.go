@@ -54,6 +54,22 @@ func HashPassword(password string) (string, error) {
 		argon2.Version, argonMemory, argonIterations, argonParallelism, b64Salt, b64Hash), nil
 }
 
+// DummyPasswordHash is a valid PHC argon2id hash using the same parameters as
+// HashPassword (m=65536,t=3,p=2,keyLen=32). It does not correspond to any real
+// credential and exists solely to equalize verification cost on failure paths.
+//
+//nolint:gosec // Fixed dummy hash for timing equalization, not a credential.
+const DummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$WbdH/l6kd/Rk/BwQSNO6YA$hdvls7bVe/r/3Ty5lUYvmsl3H6dQYUy6zSz7xZo4h9o"
+
+// VerifyDummyPassword performs the same argon2id verification work as
+// VerifyPassword against DummyPasswordHash and discards the outcome. Callers
+// invoke it on authentication failure paths (such as unknown accounts) so
+// response timing does not disclose whether an account exists.
+func VerifyDummyPassword(password string) {
+	// Result and error are intentionally discarded: only the argon2id cost matters.
+	_, _ = VerifyPassword(password, DummyPasswordHash) //nolint:errcheck // verification outcome intentionally discarded
+}
+
 // VerifyPassword compares a plaintext password against a PHC-formatted argon2id hash in constant time.
 func VerifyPassword(password, encoded string) (bool, error) {
 	parts := strings.Split(encoded, "$")

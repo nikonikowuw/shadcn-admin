@@ -28,7 +28,7 @@ type ListQuery struct {
 	Keyword  string `form:"keyword" validate:"omitempty,max=100"`
 	SortBy   string `form:"sort_by" validate:"omitempty,max=32"`
 	SortDir  string `form:"sort_dir" validate:"omitempty,oneof=asc desc ASC DESC"`
-	Page     int    `form:"page" validate:"omitempty,min=1"`
+	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	PageSize int    `form:"page_size" validate:"omitempty,min=1,max=100"`
 }
 

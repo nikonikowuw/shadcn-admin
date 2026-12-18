@@ -100,10 +100,16 @@ func (r *Repo) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) e
 	return nil
 }
 
+// refreshReuseGrace is the window after a rotation during which replaying the
+// just-revoked token is treated as a benign concurrent-tab race (stale) rather
+// than token theft. Replays outside this window still revoke the whole family.
+const refreshReuseGrace = 10 * time.Second
+
 // RotateOutcome captures the committed result of an atomic refresh token rotation attempt.
 type RotateOutcome struct {
 	User          authdb.User
 	ReuseDetected bool
+	Stale         bool
 	Expired       bool
 }
 
@@ -131,9 +137,16 @@ func (r *Repo) RotateRefreshToken(
 			return database.MapError(err)
 		}
 
-		// Re-submission of an already revoked token indicates theft or replay:
-		// revoke the entire token family and commit before returning error.
+		// A revoked token whose replacement happened within the grace window is
+		// most likely a concurrent tab replaying the previous cookie: commit with
+		// no mutations and let the handler answer STALE without clearing the new
+		// cookie. Reuse outside the window (or a revocation without replacement,
+		// e.g. logout or family revocation) triggers full family revocation.
 		if stored.RevokedAt != nil {
+			if stored.ReplacedBy != nil && now.Sub(*stored.RevokedAt) <= refreshReuseGrace {
+				outcome.Stale = true
+				return nil
+			}
 			if revErr := q.RevokeRefreshTokenFamily(ctx, stored.FamilyID); revErr != nil {
 				return database.MapError(revErr)
 			}

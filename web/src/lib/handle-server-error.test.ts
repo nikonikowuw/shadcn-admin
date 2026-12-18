@@ -1,3 +1,4 @@
+import i18n from '@/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api-client'
 import { handleServerError } from './handle-server-error'
@@ -10,7 +11,8 @@ vi.mock('sonner', () => ({
   },
 }))
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('en-US')
   vi.mocked(toastError).mockClear()
 })
 
@@ -36,7 +38,7 @@ describe('handleServerError', () => {
 
     handleServerError(error)
 
-    expect(toastError).toHaveBeenCalledWith('Validation failed', {
+    expect(toastError).toHaveBeenCalledWith('Request validation failed', {
       description: 'Request ID: req-123',
     })
   })
@@ -49,7 +51,7 @@ describe('handleServerError', () => {
 
     handleServerError(error)
 
-    expect(toastError).toHaveBeenCalledWith('Bad input')
+    expect(toastError).toHaveBeenCalledWith('Invalid request')
   })
 
   it('logs the error to the console in development', () => {

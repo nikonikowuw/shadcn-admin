@@ -34,6 +34,10 @@ fi
 
 APP_SLUG="${APP_NAME//-/_}"
 
+# Environment variable prefix derived from the app name: acme-console -> ACME_CONSOLE_.
+# tr keeps this compatible with the stock macOS bash 3.2 (no ${var^^} there).
+ENV_PREFIX="$(printf '%s' "${APP_NAME}" | tr '[:lower:]' '[:upper:]' | tr '-' '_')_"
+
 if [[ -z "${DISPLAY_NAME}" ]]; then
   DISPLAY_NAME="$(node -e '
     const name = process.argv[1];
@@ -56,14 +60,15 @@ fi
 echo "Initializing project:"
 echo "  App Name:     ${APP_NAME}"
 echo "  App Slug:     ${APP_SLUG}"
+echo "  Env Prefix:   ${ENV_PREFIX}"
 echo "  Display Name: ${DISPLAY_NAME}"
 echo "  Go Module:    ${CURRENT_MODULE} -> ${GO_MODULE}"
 
-node - "${ROOT_DIR}" "${CURRENT_MODULE}" "${GO_MODULE}" "${APP_NAME}" "${APP_SLUG}" "${DISPLAY_NAME}" "${JWT_SECRET}" <<'NODE'
+node - "${ROOT_DIR}" "${CURRENT_MODULE}" "${GO_MODULE}" "${APP_NAME}" "${APP_SLUG}" "${DISPLAY_NAME}" "${JWT_SECRET}" "${ENV_PREFIX}" <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
 
-const [rootDir, oldModule, newModule, appName, appSlug, displayName, jwtSecret] = process.argv.slice(2);
+const [rootDir, oldModule, newModule, appName, appSlug, displayName, jwtSecret, envPrefix] = process.argv.slice(2);
 
 function walkGoFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -87,6 +92,23 @@ function replaceFile(relPath, transform) {
   if (before !== after) {
     fs.writeFileSync(full, after, "utf8");
   }
+}
+
+// Merge key=value entries into an env file without clobbering unrelated keys.
+function upsertEnvFile(relPath, header, entries) {
+  const full = path.join(rootDir, relPath);
+  const exists = fs.existsSync(full);
+  let lines = exists ? fs.readFileSync(full, "utf8").split("\n") : [header, ""];
+  for (const [key, value] of Object.entries(entries)) {
+    const index = lines.findIndex((line) => line.startsWith(`${key}=`));
+    if (index >= 0) {
+      lines[index] = `${key}=${value}`;
+    } else {
+      lines.push(`${key}=${value}`);
+    }
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  fs.writeFileSync(full, `${lines.join("\n")}\n`, "utf8");
 }
 
 // 1. Update go.mod and all Go import paths.
@@ -132,23 +154,27 @@ replaceFile("scripts/postgres/init-test-db.sql", (s) =>
 );
 
 // 5. Update backend config files and defaults.
+// The tracked config.yaml stays a dev placeholder (no generated secret written here);
+// the real local secret goes to the gitignored root .env below.
 replaceFile("server/configs/config.yaml", (s) =>
   s
     .replace(/^  name: .*$/m, `  name: ${appName}`)
     .replace(/^  dsn: .*$/m, `  dsn: postgres://${appSlug}:${appSlug}@localhost:5432/${appSlug}?sslmode=disable`)
-    .replace(/^  jwt_secret: .*$/m, `  jwt_secret: ${jwtSecret}`)
     .replace(/^  jwt_issuer: .*$/m, `  jwt_issuer: ${appName}`),
 );
 replaceFile("server/configs/.env.example", (s) =>
   s
-    .replace(/TIANSHU_DATABASE__DSN=.*$/m, `TIANSHU_DATABASE__DSN=postgres://${appSlug}:${appSlug}@localhost:5432/${appSlug}?sslmode=disable`)
-    .replace(/TIANSHU_AUTH__JWT_SECRET=.*$/m, `TIANSHU_AUTH__JWT_SECRET=${jwtSecret}`),
+    .replaceAll("TIANSHU_", envPrefix)
+    .replace(new RegExp(`^${envPrefix}DATABASE__DSN=.*$`, "m"), `${envPrefix}DATABASE__DSN=postgres://${appSlug}:${appSlug}@localhost:5432/${appSlug}?sslmode=disable`)
+    .replace(new RegExp(`^${envPrefix}AUTH__JWT_SECRET=.*$`, "m"), `${envPrefix}AUTH__JWT_SECRET=replace-with-openssl-rand-hex-24`),
 );
 replaceFile("server/internal/platform/config/config.go", (s) =>
   s
+    .replaceAll("TIANSHU_", envPrefix)
     .replace(/Name:\s*"[^"]+"/, `Name: "${appName}"`)
     .replace(/JWTIssuer:\s*"[^"]+"/, `JWTIssuer:       "${appName}"`),
 );
+replaceFile("server/internal/platform/config/config_test.go", (s) => s.replaceAll("TIANSHU_", envPrefix));
 replaceFile("server/internal/modules/auth/handler.go", (s) =>
   s.replace(/const RefreshCookieName = "[^"]+"/, `const RefreshCookieName = "${appSlug}_refresh_token"`),
 );
@@ -186,11 +212,47 @@ for (const localeFile of ["web/src/i18n/locales/en-US.json", "web/src/i18n/local
 for (const localeFile of ["web/src/features/auth/locales/en-US.json", "web/src/features/auth/locales/zh-CN.json"]) {
   replaceFile(localeFile, (s) => s.replaceAll("Tianshu", displayName));
 }
+
+// 7. Sync environment variable prefix in config, Dockerfile, and CI.
+replaceFile("Dockerfile", (s) =>
+  s.replaceAll("TIANSHU_", envPrefix).replaceAll("tianshu:latest", `${appName}:latest`),
+);
+replaceFile(".github/workflows/ci.yml", (s) =>
+  s
+    .replaceAll("TIANSHU_", envPrefix)
+    .replaceAll(
+      "postgres://tianshu:tianshu@localhost:5432/tianshu_test",
+      `postgres://${appSlug}:${appSlug}@localhost:5432/${appSlug}_test`,
+    )
+    .replaceAll("POSTGRES_USER: tianshu", `POSTGRES_USER: ${appSlug}`)
+    .replaceAll("POSTGRES_PASSWORD: tianshu", `POSTGRES_PASSWORD: ${appSlug}`)
+    .replaceAll("POSTGRES_DB: tianshu_test", `POSTGRES_DB: ${appSlug}_test`)
+    .replaceAll("pg_isready -U tianshu -d tianshu_test", `pg_isready -U ${appSlug} -d ${appSlug}_test`)
+    .replaceAll("tianshu_test", `${appSlug}_test`)
+    .replaceAll("tianshu:ci", `${appName}:ci`),
+);
+
+// 8. Write local dev secrets to the gitignored root .env (merge with existing keys).
+upsertEnvFile(
+  ".env",
+  "# Local development environment generated by scripts/init.sh (gitignored; never commit).",
+  {
+    [`${envPrefix}DATABASE__DSN`]: `postgres://${appSlug}:${appSlug}@localhost:5432/${appSlug}?sslmode=disable`,
+    [`${envPrefix}AUTH__JWT_SECRET`]: jwtSecret,
+    [`${envPrefix}AUTH__COOKIE_SECURE`]: "false",
+  },
+);
 NODE
 
 echo ""
+echo "  Local .env:   ${ROOT_DIR}/.env (gitignored; generated JWT secret + local DSN)"
+echo ""
 echo "Initialization complete! Next steps:"
 echo "  1. make hooks"
-echo "  2. make db-up"
-echo "  3. make check"
-echo "  4. make dev"
+echo "  2. pnpm --dir web install"
+echo "  3. make db-up"
+echo "  4. make migrate-up"
+echo "  5. make dev"
+echo ""
+echo "Note: git history and remotes were not modified. If you are starting a fresh"
+echo "repository, reset git manually (e.g. rm -rf .git && git init)."

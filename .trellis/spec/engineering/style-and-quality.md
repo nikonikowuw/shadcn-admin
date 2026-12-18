@@ -29,7 +29,7 @@
 - 根目录 `Makefile` 作为人机共用的唯一标准命令入口，至少提供：
   - `make dev`：起本地 Docker PG → 执行迁移 → 并行启动 Go（`air`）与 Vite 热重载。
   - `make init`：一键初始化新项目标识（Go module、项目名、环境变量前缀、Docker 名，可选重置 Git）。
-  - `make clean-example`：一键干净剥离 `items` 示例模块（后端、迁移、前端、测试）。
+  - `make clean-example`：一键干净剥离 `item` 示例模块（后端、迁移、前端、测试）。
   - `make sqlc` / `make migrate-up`：重新生成 `sqlc` 代码 / 执行数据库迁移。
   - `make test-unit` / `make test-int`：分跑单测与真实 PG 集成测试。
   - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `test-unit` + 前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）。
@@ -37,6 +37,6 @@
 
 ## 5. 本地 Git Hook 与 CI
 
-- **本地 pre-commit Hook**（轻量配置，如 `lefthook`）：提交时仅执行毫秒级格式与 Lint 检查，不阻塞日常提交；重测试与全量构建留给 `make check` 与远程 CI。
+- **本地 pre-commit Hook**（`.githooks/pre-commit`，通过 `make hooks` 启用）：提交时仅执行毫秒级格式与 Lint 检查，不阻塞日常提交；重测试与全量构建留给 `make check` 与远程 CI。
 - **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并执行完整 `make check` 与 `make build`。
 - **AI 协作护栏**：仓库内置派生项目 `AGENTS.md`，要求每次代码改动交付前必须通过 `make check`。

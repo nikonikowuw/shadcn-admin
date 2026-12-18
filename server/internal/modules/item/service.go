@@ -20,6 +20,8 @@ type Store interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	BatchDelete(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID) (int64, error)
 	BatchUpdateStatus(ctx context.Context, ids []uuid.UUID, ownerID uuid.UUID, status string) (int64, error)
+	BatchDeleteByIDs(ctx context.Context, ids []uuid.UUID) (int64, error)
+	BatchUpdateStatusByIDs(ctx context.Context, ids []uuid.UUID, status string) (int64, error)
 	List(ctx context.Context, filter *ListFilter) ([]itemdb.Item, int64, error)
 }
 
@@ -35,6 +37,11 @@ func NewService(repo Store) *Service {
 
 // Create creates a new item owned by caller.
 func (s *Service) Create(ctx context.Context, caller security.Principal, req CreateRequest) (Response, error) {
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return Response{}, errTitleRequired()
+	}
+
 	id, err := security.NewID()
 	if err != nil {
 		return Response{}, apperr.Internal(err)
@@ -48,7 +55,7 @@ func (s *Service) Create(ctx context.Context, caller security.Principal, req Cre
 	row, err := s.repo.Create(ctx, &itemdb.CreateItemParams{
 		ID:          id,
 		OwnerID:     caller.UserID,
-		Title:       strings.TrimSpace(req.Title),
+		Title:       title,
 		Description: strings.TrimSpace(req.Description),
 		Status:      status,
 	})
@@ -66,7 +73,8 @@ func (s *Service) Get(ctx context.Context, caller security.Principal, id uuid.UU
 		return Response{}, err
 	}
 	if !canAccess(caller, row.OwnerID) {
-		return Response{}, errForbidden()
+		// Hide existence of other users' items to prevent ID enumeration (404 instead of 403).
+		return Response{}, errNotFound()
 	}
 	return toResponse(&row), nil
 }
@@ -115,12 +123,15 @@ func (s *Service) Update(ctx context.Context, caller security.Principal, id uuid
 		return Response{}, err
 	}
 	if !canAccess(caller, existing.OwnerID) {
-		return Response{}, errForbidden()
+		return Response{}, errNotFound()
 	}
 
 	title := existing.Title
 	if req.Title != nil {
 		title = strings.TrimSpace(*req.Title)
+		if title == "" {
+			return Response{}, errTitleRequired()
+		}
 	}
 	description := existing.Description
 	if req.Description != nil {
@@ -151,18 +162,24 @@ func (s *Service) Delete(ctx context.Context, caller security.Principal, id uuid
 		return err
 	}
 	if !canAccess(caller, existing.OwnerID) {
-		return errForbidden()
+		return errNotFound()
 	}
 	return s.repo.Delete(ctx, existing.ID)
 }
 
-// BatchDelete deletes multiple items owned by the caller.
+// BatchDelete deletes multiple items; admins may delete across owners while users stay owner-scoped.
 func (s *Service) BatchDelete(ctx context.Context, caller security.Principal, req *BatchDeleteRequest) (int64, error) {
+	if caller.Role == security.RoleAdmin {
+		return s.repo.BatchDeleteByIDs(ctx, req.IDs)
+	}
 	return s.repo.BatchDelete(ctx, req.IDs, caller.UserID)
 }
 
-// BatchUpdateStatus updates status for multiple items owned by the caller.
+// BatchUpdateStatus updates status for multiple items; admins may update across owners.
 func (s *Service) BatchUpdateStatus(ctx context.Context, caller security.Principal, req *BatchUpdateStatusRequest) (int64, error) {
+	if caller.Role == security.RoleAdmin {
+		return s.repo.BatchUpdateStatusByIDs(ctx, req.IDs, req.Status)
+	}
 	return s.repo.BatchUpdateStatus(ctx, req.IDs, caller.UserID, req.Status)
 }
 

@@ -22,11 +22,13 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Locale)
-	r.Use(middleware.Recover(log, res))
+	// AccessLog must wrap Recover so panic responses are still recorded with status 500.
 	r.Use(middleware.AccessLog(log))
+	r.Use(middleware.Recover(log, res))
 	r.Use(middleware.CORS(deps.Config.Server.CORSAllowedOrigins))
-	if deps.RateLimiter != nil {
-		r.Use(deps.RateLimiter.Middleware(res))
+
+	methodNotAllowed := func(w http.ResponseWriter, r *http.Request) {
+		res.WriteError(w, r, apperr.MethodNotAllowed(apperr.CodeMethodNotAllowed, "method not allowed"))
 	}
 
 	// Liveness probe: confirms the Go process is responsive without external I/O.
@@ -52,7 +54,12 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 	}))
 
 	// Mount every registered business module cleanly under /api/v1.
+	// Rate limiting is scoped to API traffic so probes and embedded SPA assets stay reachable.
 	r.Route("/api/v1", func(api chi.Router) {
+		if deps.RateLimiter != nil {
+			api.Use(deps.RateLimiter.Middleware(res))
+		}
+		api.MethodNotAllowed(methodNotAllowed)
 		for _, mod := range deps.Modules {
 			mod.RegisterRoutes(api)
 		}
@@ -60,6 +67,8 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 			res.WriteError(w, r, apperr.NotFound(apperr.CodeNotFound, "endpoint not found"))
 		})
 	})
+
+	r.MethodNotAllowed(methodNotAllowed)
 
 	if deps.WebHandler != nil {
 		r.NotFound(deps.WebHandler.ServeHTTP)

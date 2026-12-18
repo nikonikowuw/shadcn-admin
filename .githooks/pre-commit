@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run fast format and lint checks on staged files only to keep commits responsive.
+# Lightweight local commit gate.
+# - Go: when any staged .go file exists, runs `golangci-lint run --new-from-rev=HEAD ./...`.
+#   Note: `--new-from-rev=HEAD` reports findings introduced after HEAD across the whole
+#   working tree (staged + unstaged tracked changes), not strictly staged lines.
+# - Web: when any staged web/src file exists, runs the frontend ESLint config for the repo.
 staged_go=$(git diff --cached --name-only --diff-filter=ACM -- '*.go' || true)
 if [ -n "${staged_go}" ]; then
   if command -v golangci-lint >/dev/null 2>&1; then
@@ -17,4 +21,32 @@ fi
 staged_web=$(git diff --cached --name-only --diff-filter=ACM -- 'web/src/*' || true)
 if [ -n "${staged_web}" ] && [ -f "web/package.json" ] && command -v pnpm >/dev/null 2>&1; then
   pnpm --dir web run lint
+fi
+
+# Commit size guard (excludes lockfiles and generated code) to keep diffs reviewable.
+if [ "${ALLOW_LARGE_COMMIT:-0}" != "1" ]; then
+  warn_lines=400
+  max_lines=800
+  changed_lines=$(
+    git diff --cached --numstat -- \
+      . \
+      ':(exclude)go.sum' \
+      ':(exclude)pnpm-lock.yaml' \
+      ':(exclude)package-lock.json' \
+      ':(exclude)web/pnpm-lock.yaml' \
+      ':(exclude)web/src/routeTree.gen.ts' \
+      ':(exclude)server/internal/modules/*/internal/*db/*' \
+    | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { sum += $1 + $2 } END { print sum + 0 }'
+  )
+
+  if [ "${changed_lines}" -gt "${max_lines}" ]; then
+    cat >&2 <<EOF
+[pre-commit] Staged hand-written diff is ${changed_lines} lines (hard limit: ${max_lines}).
+Split into smaller atomic commits for easier review, or bypass explicitly when justified:
+  ALLOW_LARGE_COMMIT=1 git commit ...
+EOF
+    exit 1
+  elif [ "${changed_lines}" -gt "${warn_lines}" ]; then
+    echo "[pre-commit] Warning: staged hand-written diff is ${changed_lines} lines (recommended <= ${warn_lines}). Consider splitting for easier review." >&2
+  fi
 fi

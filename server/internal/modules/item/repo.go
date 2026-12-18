@@ -104,7 +104,8 @@ func (r *Repo) List(ctx context.Context, filter *ListFilter) ([]itemdb.Item, int
 		wb.And("status = @status", "status", status)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		wb.And("title ILIKE @keyword", "keyword", "%"+kw+"%")
+		// Escape LIKE metacharacters and declare the escape character so keyword search matches literally.
+		wb.And(`title ILIKE @keyword ESCAPE '\'`, "keyword", "%"+escapeLikePattern(kw)+"%")
 	}
 
 	whereSQL := wb.SQL()
@@ -173,4 +174,32 @@ func (r *Repo) BatchUpdateStatus(ctx context.Context, ids []uuid.UUID, ownerID u
 		return 0, database.MapError(err)
 	}
 	return affected, nil
+}
+
+// BatchDeleteByIDs deletes items across all owners; callers must enforce admin authorization.
+func (r *Repo) BatchDeleteByIDs(ctx context.Context, ids []uuid.UUID) (int64, error) {
+	affected, err := r.queries.BatchDeleteItemsByIDs(ctx, ids)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return affected, nil
+}
+
+// BatchUpdateStatusByIDs updates status across all owners; callers must enforce admin authorization.
+func (r *Repo) BatchUpdateStatusByIDs(ctx context.Context, ids []uuid.UUID, status string) (int64, error) {
+	affected, err := r.queries.BatchUpdateItemsStatusByIDs(ctx, itemdb.BatchUpdateItemsStatusByIDsParams{
+		Column1: ids,
+		Status:  status,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return affected, nil
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// escapeLikePattern escapes LIKE/ILIKE metacharacters so user keywords are matched literally under ESCAPE '\'.
+func escapeLikePattern(keyword string) string {
+	return likeEscaper.Replace(keyword)
 }

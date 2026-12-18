@@ -13,6 +13,20 @@ export interface ApiErrorPayload {
   details?: FieldErrorDetail[]
 }
 
+export interface ApiUser {
+  id: string
+  email: string
+  display_name: string
+  role: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface RefreshSessionResult {
+  accessToken: string
+  user: ApiUser | null
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -48,11 +62,97 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(
   ''
 )
 
+const REFRESH_LOCK_NAME = 'tianshu-auth-refresh'
+const AUTH_CHANNEL_NAME = 'tianshu-auth'
+const REFRESH_STALE_CODE = 'AUTH_REFRESH_STALE'
+const STALE_RETRY_DELAYS_MS = [150, 300, 500] as const
+
 let accessToken: string | null = null
-let refreshPromise: Promise<string | null> | null = null
+let refreshPromise: Promise<RefreshSessionResult | null> | null = null
+let lastSession: RefreshSessionResult | null = null
+let authChannel: BroadcastChannel | null = null
+
+type AuthChannelMessage = {
+  type: 'session'
+  accessToken: string
+  user: ApiUser | null
+}
+
+function isApiUser(value: unknown): value is ApiUser {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as Partial<Record<keyof ApiUser, unknown>>
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.email === 'string' &&
+    typeof candidate.display_name === 'string' &&
+    typeof candidate.role === 'string'
+  )
+}
+
+function ensureAuthChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null
+  if (authChannel) return authChannel
+  try {
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME)
+    channel.onmessage = (event: MessageEvent<AuthChannelMessage>) => {
+      const data = event.data
+      if (
+        !data ||
+        data.type !== 'session' ||
+        typeof data.accessToken !== 'string' ||
+        data.accessToken.length === 0
+      ) {
+        return
+      }
+      // Another tab just refreshed: adopt its token so this tab replays instead of refreshing again.
+      accessToken = data.accessToken
+      lastSession = {
+        accessToken: data.accessToken,
+        user: isApiUser(data.user) ? data.user : null,
+      }
+    }
+    authChannel = channel
+    return channel
+  } catch {
+    return null
+  }
+}
+
+function broadcastSession(session: RefreshSessionResult) {
+  const channel = ensureAuthChannel()
+  if (!channel) return
+  try {
+    channel.postMessage({
+      type: 'session',
+      accessToken: session.accessToken,
+      user: session.user,
+    } satisfies AuthChannelMessage)
+  } catch {
+    // Ignore broadcast failures (e.g. channel closed by the browser).
+  }
+}
+
+function sessionForToken(token: string): RefreshSessionResult {
+  if (lastSession && lastSession.accessToken === token) {
+    return lastSession
+  }
+  return { accessToken: token, user: null }
+}
+
+function applySession(session: RefreshSessionResult) {
+  accessToken = session.accessToken
+  lastSession = session
+  broadcastSession(session)
+}
+
+function clearSession() {
+  accessToken = null
+  lastSession = null
+}
 
 export function setAccessToken(token: string | null) {
   accessToken = token
+  lastSession = null
 }
 
 export function getAccessToken(): string | null {
@@ -84,36 +184,124 @@ async function parseError(res: Response): Promise<ApiError> {
   }
 }
 
-export async function refreshAccessToken(): Promise<string | null> {
-  if (refreshPromise) {
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+type RefreshAttemptOutcome =
+  | { kind: 'ok'; session: RefreshSessionResult }
+  | { kind: 'stale' }
+  | { kind: 'failed' }
+
+async function requestRefreshOnce(): Promise<RefreshAttemptOutcome> {
+  let res: Response
+  try {
+    res = await fetch(`${BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Accept-Language': getActiveLocale(),
+      },
+    })
+  } catch {
+    return { kind: 'failed' }
+  }
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      try {
+        const body = (await res.json()) as { code?: string } | null
+        if (body?.code === REFRESH_STALE_CODE) {
+          return { kind: 'stale' }
+        }
+      } catch {
+        // Non-JSON error body falls through to a generic failure.
+      }
+    }
+    return { kind: 'failed' }
+  }
+
+  try {
+    const data = (await res.json()) as {
+      access_token?: unknown
+      user?: unknown
+    } | null
+    const token =
+      typeof data?.access_token === 'string' ? data.access_token : ''
+    if (!token) return { kind: 'failed' }
+    return {
+      kind: 'ok',
+      session: {
+        accessToken: token,
+        user: isApiUser(data?.user) ? data.user : null,
+      },
+    }
+  } catch {
+    return { kind: 'failed' }
+  }
+}
+
+/**
+ * Refresh the session with the HttpOnly cookie. A concurrent rotation in another
+ * tab can surface as AUTH_REFRESH_STALE; retry a few times with the latest cookie
+ * before giving up and clearing the in-memory token.
+ */
+async function runRefreshWithRetry(): Promise<RefreshSessionResult | null> {
+  for (let attempt = 0; attempt <= STALE_RETRY_DELAYS_MS.length; attempt++) {
+    const outcome = await requestRefreshOnce()
+    if (outcome.kind === 'ok') {
+      applySession(outcome.session)
+      return outcome.session
+    }
+    if (outcome.kind === 'stale' && attempt < STALE_RETRY_DELAYS_MS.length) {
+      await delay(STALE_RETRY_DELAYS_MS[attempt])
+      continue
+    }
+    break
+  }
+  clearSession()
+  return null
+}
+
+function hasWebLocks(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.locks?.request === 'function'
+  )
+}
+
+export async function refreshSession(): Promise<RefreshSessionResult | null> {
+  // Subscribe before taking the lock so a refresh broadcast from another tab can
+  // be observed while this one is queued.
+  ensureAuthChannel()
+  const tokenBeforeRefresh = accessToken
+
+  if (!hasWebLocks()) {
+    if (refreshPromise) return refreshPromise
+    refreshPromise = (async () => {
+      // Another caller in this tab may have refreshed while we waited.
+      if (accessToken && accessToken !== tokenBeforeRefresh) {
+        return sessionForToken(accessToken)
+      }
+      return runRefreshWithRetry()
+    })().finally(() => {
+      refreshPromise = null
+    })
     return refreshPromise
   }
 
-  refreshPromise = (async () => {
-    try {
-      const res = await fetch(`${BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Accept-Language': getActiveLocale(),
-        },
-      })
-      if (!res.ok) {
-        accessToken = null
-        return null
-      }
-      const data = (await res.json()) as { access_token?: string }
-      accessToken = data.access_token ?? null
-      return accessToken
-    } catch {
-      accessToken = null
-      return null
-    } finally {
-      refreshPromise = null
+  return navigator.locks.request(REFRESH_LOCK_NAME, async () => {
+    // Another tab may have completed its refresh while we waited for the lock.
+    if (accessToken && accessToken !== tokenBeforeRefresh) {
+      return sessionForToken(accessToken)
     }
-  })()
+    return runRefreshWithRetry()
+  })
+}
 
-  return refreshPromise
+export async function refreshAccessToken(): Promise<string | null> {
+  const session = await refreshSession()
+  return session?.accessToken ?? null
 }
 
 export async function apiRequest<T>(
@@ -140,14 +328,27 @@ export async function apiRequest<T>(
     return h
   }
 
+  // Snapshot the token used for this request so a late 401 can detect that a
+  // refresh (local or from another tab) already rotated it.
+  const tokenUsed = accessToken
   let res = await fetch(`${BASE_URL}${path}`, {
     ...rest,
     credentials: 'include',
-    headers: buildHeaders(accessToken),
+    headers: buildHeaders(tokenUsed),
   })
 
   if (res.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
-    const newToken = await refreshAccessToken()
+    let newToken: string | null
+    if (accessToken !== tokenUsed) {
+      // The token changed while the request was in flight: replay with the
+      // current token instead of triggering another refresh.
+      newToken = accessToken
+    } else {
+      const session = await refreshSession()
+      newToken =
+        session?.accessToken ?? (accessToken !== tokenUsed ? accessToken : null)
+    }
+
     if (newToken) {
       res = await fetch(`${BASE_URL}${path}`, {
         ...rest,

@@ -121,7 +121,7 @@ func TestRateLimiter(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	rl := middleware.NewRateLimiter(ctx, 1, 2)
+	rl := middleware.NewRateLimiter(ctx, 1, 2, nil)
 	h := rl.Middleware(res)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -142,5 +142,165 @@ func TestRateLimiter(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 on burst exhaustion, got %d", rec.Code)
+	}
+}
+
+func TestIPResolverClientIP(t *testing.T) {
+	resolver, err := middleware.NewIPResolver([]string{"10.0.0.0/8", "192.0.2.10", "2001:db8::/32"})
+	if err != nil {
+		t.Fatalf("NewIPResolver failed: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		remote string
+		xff    string
+		realIP string
+		want   string
+	}{
+		{
+			name:   "direct peer without forwarding headers",
+			remote: "203.0.113.5:4321",
+			want:   "203.0.113.5",
+		},
+		{
+			name:   "untrusted peer XFF is ignored",
+			remote: "203.0.113.5:4321",
+			xff:    "198.51.100.1",
+			want:   "203.0.113.5",
+		},
+		{
+			name:   "trusted peer uses XFF",
+			remote: "10.1.2.3:443",
+			xff:    "198.51.100.9",
+			want:   "198.51.100.9",
+		},
+		{
+			name:   "trusted peer skips trusted hops",
+			remote: "10.1.2.3:443",
+			xff:    "198.51.100.1, 192.0.2.10, 10.9.8.7",
+			want:   "198.51.100.1",
+		},
+		{
+			name:   "rightmost untrusted hop wins over spoofed leftmost",
+			remote: "10.1.2.3:443",
+			xff:    "1.1.1.1, 198.51.100.7",
+			want:   "198.51.100.7",
+		},
+		{
+			name:   "all trusted hops fall back to remote peer",
+			remote: "10.1.2.3:443",
+			xff:    "192.0.2.10",
+			want:   "10.1.2.3",
+		},
+		{
+			name:   "malformed rightmost XFF fails closed to remote peer",
+			remote: "10.1.2.3:443",
+			xff:    "198.51.100.7, not-an-ip",
+			want:   "10.1.2.3",
+		},
+		{
+			name:   "malformed leftmost XFF is ignored when rightmost hop is untrusted",
+			remote: "10.1.2.3:443",
+			xff:    "not-an-ip, 198.51.100.7",
+			want:   "198.51.100.7",
+		},
+		{
+			name:   "X-Real-IP fallback for trusted peer",
+			remote: "10.1.2.3:443",
+			realIP: "198.51.100.8",
+			want:   "198.51.100.8",
+		},
+		{
+			name:   "XFF takes precedence over X-Real-IP",
+			remote: "10.1.2.3:443",
+			xff:    "198.51.100.9",
+			realIP: "198.51.100.8",
+			want:   "198.51.100.9",
+		},
+		{
+			name:   "IPv6 trusted peer and client",
+			remote: "[2001:db8::1]:443",
+			xff:    "2001:db9::5",
+			want:   "2001:db9::5",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.realIP != "" {
+				req.Header.Set("X-Real-IP", tc.realIP)
+			}
+			if got := resolver.ClientIP(req); got != tc.want {
+				t.Fatalf("ClientIP() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIPResolverNilAndInvalidConfig(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "203.0.113.9:8080"
+	req.Header.Set("X-Forwarded-For", "198.51.100.1")
+	req.Header.Set("X-Real-IP", "198.51.100.2")
+
+	var nilResolver *middleware.IPResolver
+	if got := nilResolver.ClientIP(req); got != "203.0.113.9" {
+		t.Fatalf("nil resolver must fall back to RemoteAddr, got %q", got)
+	}
+
+	for _, bad := range []string{"", "not-an-ip", "10.0.0.0/33", "fe80::1%eth0"} {
+		if _, err := middleware.NewIPResolver([]string{bad}); err == nil {
+			t.Errorf("expected invalid trusted proxy %q to be rejected", bad)
+		}
+	}
+}
+
+func TestRateLimiterUsesResolvedClientIP(t *testing.T) {
+	_, res := newTestResponder(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	resolver, err := middleware.NewIPResolver([]string{"10.0.0.1"})
+	if err != nil {
+		t.Fatalf("NewIPResolver failed: %v", err)
+	}
+	rl := middleware.NewRateLimiter(ctx, 0.001, 1, resolver)
+	h := rl.Middleware(res)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	serve := func(remote, xff string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+		req.RemoteAddr = remote
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := serve("10.0.0.1:1000", "198.51.100.1"); rec.Code != http.StatusOK {
+		t.Fatalf("expected first request from client 1 to pass, got %d", rec.Code)
+	}
+	if rec := serve("10.0.0.1:1001", "198.51.100.1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected second request from same forwarded client to be limited, got %d", rec.Code)
+	}
+	if rec := serve("10.0.0.1:1002", "198.51.100.2"); rec.Code != http.StatusOK {
+		t.Fatalf("expected distinct forwarded client to have its own bucket, got %d", rec.Code)
+	}
+
+	// Spoofed XFF from an untrusted peer must not escape the peer's own bucket.
+	if rec := serve("203.0.113.9:2000", "198.51.100.3"); rec.Code != http.StatusOK {
+		t.Fatalf("expected first untrusted peer request to pass, got %d", rec.Code)
+	}
+	if rec := serve("203.0.113.9:2001", "198.51.100.4"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected untrusted peer XFF spoof to share the peer bucket, got %d", rec.Code)
 	}
 }

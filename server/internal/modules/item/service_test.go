@@ -15,14 +15,19 @@ import (
 )
 
 type stubItemStore struct {
-	createdParams *itemdb.CreateItemParams
-	updatedParams *itemdb.UpdateItemParams
-	deletedID     uuid.UUID
-	lastFilter    *ListFilter
-	existing      itemdb.Item
-	getErr        error
-	listRows      []itemdb.Item
-	listTotal     int64
+	createdParams        *itemdb.CreateItemParams
+	updatedParams        *itemdb.UpdateItemParams
+	deletedID            uuid.UUID
+	lastFilter           *ListFilter
+	existing             itemdb.Item
+	getErr               error
+	listRows             []itemdb.Item
+	listTotal            int64
+	batchDeleteOwner     *uuid.UUID
+	batchDeleteAllIDs    []uuid.UUID
+	batchUpdateOwner     *uuid.UUID
+	batchUpdateAllIDs    []uuid.UUID
+	batchUpdateAllStatus string
 }
 
 func (s *stubItemStore) Create(_ context.Context, params *itemdb.CreateItemParams) (itemdb.Item, error) {
@@ -102,15 +107,34 @@ func TestServiceOwnershipAndAdminAccess(t *testing.T) {
 	}
 	svc := NewService(store)
 
-	// Other standard user is forbidden from GET / PATCH / DELETE.
+	// Other standard user gets 404 on GET / PATCH / DELETE to avoid leaking item existence.
 	otherUser := security.Principal{UserID: otherID, Role: security.RoleUser}
-	if _, err := svc.Get(context.Background(), otherUser, itemID); err == nil {
-		t.Fatal("expected forbidden on cross-user Get")
-	} else if appErr, ok := apperr.As(err); !ok || appErr.HTTPStatus != http.StatusForbidden || appErr.Code != CodeForbidden {
-		t.Fatalf("expected 403 ITEM_FORBIDDEN, got %v", err)
+	stolenTitle := "Stolen"
+	crossUserCalls := []struct {
+		name string
+		call func() error
+	}{
+		{name: "Get", call: func() error {
+			_, err := svc.Get(context.Background(), otherUser, itemID)
+			return err
+		}},
+		{name: "Update", call: func() error {
+			_, err := svc.Update(context.Background(), otherUser, itemID, UpdateRequest{Title: &stolenTitle})
+			return err
+		}},
+		{name: "Delete", call: func() error {
+			return svc.Delete(context.Background(), otherUser, itemID)
+		}},
 	}
-	if err := svc.Delete(context.Background(), otherUser, itemID); err == nil {
-		t.Fatal("expected forbidden on cross-user Delete")
+	for _, tc := range crossUserCalls {
+		err := tc.call()
+		if err == nil {
+			t.Fatalf("expected not found on cross-user %s", tc.name)
+		}
+		appErr, ok := apperr.As(err)
+		if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
+			t.Fatalf("expected 404 %s on cross-user %s, got %v", CodeNotFound, tc.name, err)
+		}
 	}
 
 	// Admin can read and partially update another user's item without overwriting omitted fields.
@@ -161,10 +185,117 @@ func TestServiceListScopingAndPagination(t *testing.T) {
 	}
 }
 
-func (s *stubItemStore) BatchDelete(_ context.Context, ids []uuid.UUID, _ uuid.UUID) (int64, error) {
+func (s *stubItemStore) BatchDelete(_ context.Context, ids []uuid.UUID, ownerID uuid.UUID) (int64, error) {
+	s.batchDeleteOwner = &ownerID
 	return int64(len(ids)), nil
 }
 
-func (s *stubItemStore) BatchUpdateStatus(_ context.Context, ids []uuid.UUID, _ uuid.UUID, _ string) (int64, error) {
+func (s *stubItemStore) BatchUpdateStatus(_ context.Context, ids []uuid.UUID, ownerID uuid.UUID, _ string) (int64, error) {
+	s.batchUpdateOwner = &ownerID
 	return int64(len(ids)), nil
+}
+
+func (s *stubItemStore) BatchDeleteByIDs(_ context.Context, ids []uuid.UUID) (int64, error) {
+	s.batchDeleteAllIDs = ids
+	return int64(len(ids)), nil
+}
+
+func (s *stubItemStore) BatchUpdateStatusByIDs(_ context.Context, ids []uuid.UUID, status string) (int64, error) {
+	s.batchUpdateAllIDs = ids
+	s.batchUpdateAllStatus = status
+	return int64(len(ids)), nil
+}
+
+func TestServiceRejectsBlankTitle(t *testing.T) {
+	ownerID, _ := security.NewID()
+	itemID, _ := security.NewID()
+	now := time.Now().UTC()
+	store := &stubItemStore{
+		existing: itemdb.Item{
+			ID:          itemID,
+			OwnerID:     ownerID,
+			Title:       "Original",
+			Description: "Keep Me",
+			Status:      StatusDraft,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		},
+	}
+	svc := NewService(store)
+	caller := security.Principal{UserID: ownerID, Role: security.RoleUser}
+
+	for _, title := range []string{"   ", "\t\n "} {
+		_, err := svc.Create(context.Background(), caller, CreateRequest{Title: title})
+		assertTitleValidationError(t, err)
+	}
+	if store.createdParams != nil {
+		t.Fatalf("blank title must not reach repository, got %+v", store.createdParams)
+	}
+
+	blank := "  \t  "
+	_, err := svc.Update(context.Background(), caller, itemID, UpdateRequest{Title: &blank})
+	assertTitleValidationError(t, err)
+	if store.updatedParams != nil {
+		t.Fatalf("blank title update must not reach repository, got %+v", store.updatedParams)
+	}
+}
+
+func assertTitleValidationError(t *testing.T, err error) {
+	t.Helper()
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected 422 %s, got %v", apperr.CodeValidationFailed, err)
+	}
+	if len(appErr.Details) != 1 || appErr.Details[0].Field != "title" || appErr.Details[0].Tag != "required" {
+		t.Fatalf("unexpected title validation details: %+v", appErr.Details)
+	}
+}
+
+func TestServiceBatchOperationsByRole(t *testing.T) {
+	ctx := context.Background()
+	userID, _ := security.NewID()
+	ownerID, _ := security.NewID()
+	ids := []uuid.UUID{ownerID}
+
+	t.Run("regular user stays owner scoped", func(t *testing.T) {
+		store := &stubItemStore{}
+		svc := NewService(store)
+		caller := security.Principal{UserID: userID, Role: security.RoleUser}
+
+		if _, err := svc.BatchDelete(ctx, caller, &BatchDeleteRequest{IDs: ids}); err != nil {
+			t.Fatalf("BatchDelete failed: %v", err)
+		}
+		if store.batchDeleteOwner == nil || *store.batchDeleteOwner != userID || store.batchDeleteAllIDs != nil {
+			t.Fatalf("expected owner-scoped batch delete for user, got owner=%v all=%v", store.batchDeleteOwner, store.batchDeleteAllIDs)
+		}
+
+		if _, err := svc.BatchUpdateStatus(ctx, caller, &BatchUpdateStatusRequest{IDs: ids, Status: StatusArchived}); err != nil {
+			t.Fatalf("BatchUpdateStatus failed: %v", err)
+		}
+		if store.batchUpdateOwner == nil || *store.batchUpdateOwner != userID || store.batchUpdateAllIDs != nil {
+			t.Fatalf("expected owner-scoped batch status update for user, got owner=%v all=%v", store.batchUpdateOwner, store.batchUpdateAllIDs)
+		}
+	})
+
+	t.Run("admin bypasses owner scope", func(t *testing.T) {
+		store := &stubItemStore{}
+		svc := NewService(store)
+		caller := security.Principal{UserID: userID, Role: security.RoleAdmin}
+
+		if _, err := svc.BatchDelete(ctx, caller, &BatchDeleteRequest{IDs: ids}); err != nil {
+			t.Fatalf("admin BatchDelete failed: %v", err)
+		}
+		if store.batchDeleteOwner != nil || len(store.batchDeleteAllIDs) != 1 || store.batchDeleteAllIDs[0] != ownerID {
+			t.Fatalf("expected unscoped batch delete for admin, got owner=%v all=%v", store.batchDeleteOwner, store.batchDeleteAllIDs)
+		}
+
+		if _, err := svc.BatchUpdateStatus(ctx, caller, &BatchUpdateStatusRequest{IDs: ids, Status: StatusArchived}); err != nil {
+			t.Fatalf("admin BatchUpdateStatus failed: %v", err)
+		}
+		if store.batchUpdateOwner != nil || store.batchUpdateAllStatus != StatusArchived ||
+			len(store.batchUpdateAllIDs) != 1 || store.batchUpdateAllIDs[0] != ownerID {
+			t.Fatalf("expected unscoped batch status update for admin, got owner=%v all=%v status=%q",
+				store.batchUpdateOwner, store.batchUpdateAllIDs, store.batchUpdateAllStatus)
+		}
+	})
 }

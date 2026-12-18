@@ -1,4 +1,19 @@
 # syntax=docker/dockerfile:1
+#
+# Tianshu production image (single binary with embedded SPA assets).
+#
+# The runtime image is driven purely by environment variables:
+#   - No YAML config is copied into the image. The server defaults to
+#     `-config server/configs/config.yaml`, which does not exist in the image and
+#     is silently ignored by config.Load (defaults + env vars only).
+#   - Required runtime environment (supply with `--env-file` / orchestrator secrets):
+#       TIANSHU_DATABASE__DSN=<postgres dsn>
+#       TIANSHU_AUTH__JWT_SECRET=<random >=32-byte secret, never the dev default>
+#     Production validation also requires TIANSHU_AUTH__COOKIE_SECURE=true and
+#     rejects TIANSHU_DATABASE__AUTO_MIGRATE=true.
+#   - Migrations are NOT applied on startup in production. Run them once before
+#     starting the app (reads the same environment variables):
+#       docker run --rm --env-file .env.production tianshu:latest -migrate-only
 
 FROM node:24-alpine AS web-builder
 WORKDIR /app/web
@@ -28,21 +43,27 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -tags embed_web -ldflags="-s -w"
 FROM alpine:3.21 AS runtime
 WORKDIR /app
 
+LABEL org.opencontainers.image.title="tianshu" \
+      org.opencontainers.image.description="Tianshu single-binary admin console (Go API + embedded React SPA)"
+
 RUN apk add --no-cache ca-certificates tzdata \
   && addgroup -S tianshu \
   && adduser -S -G tianshu tianshu
 
 COPY --from=go-builder /out/tianshu /app/tianshu
-COPY server/configs/config.yaml /app/config.yaml
 
 USER tianshu
 
-ENV TIANSHU_SERVER__HOST=0.0.0.0 \
-    TIANSHU_SERVER__PORT=8080
+# Production defaults. TIANSHU_DATABASE__DSN and TIANSHU_AUTH__JWT_SECRET must be
+# provided at runtime; auth.cookie_secure=true is also enforced by production validation.
+ENV TIANSHU_APP__ENV=production \
+    TIANSHU_SERVER__HOST=0.0.0.0 \
+    TIANSHU_SERVER__PORT=8080 \
+    TIANSHU_AUTH__COOKIE_SECURE=true
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
 
-ENTRYPOINT ["/app/tianshu", "-config", "/app/config.yaml"]
+ENTRYPOINT ["/app/tianshu"]

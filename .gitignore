@@ -37,6 +37,7 @@ server/configs/config.local.yaml
 coverage.out
 coverage.html
 *.coverprofile
+.gocache/
 
 # Frontend (web/)
 node_modules/
@@ -49,13 +50,17 @@ node_modules/
 /web/blob-report/
 /web/playwright/.cache/
 *.tsbuildinfo
+**/__screenshots__/
+web/src/context/__screenshots__/
 
 # Logs & Temporary Files
 *.log
 npm-debug.log*
 pnpm-debug.log*
+.pnpm-store/
 /logs/
 /tmp/
+tmp/
 
 # AI Host Runtime Directories (keep plain-text .trellis/ only)
 .dsh/

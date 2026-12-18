@@ -24,6 +24,7 @@ const (
 	CodeTokenExpired       = "AUTH_TOKEN_EXPIRED"
 	CodeRefreshInvalid     = "AUTH_REFRESH_INVALID"
 	CodeRefreshReused      = "AUTH_REFRESH_REUSED"
+	CodeRefreshStale       = "AUTH_REFRESH_STALE"
 	CodeForbiddenRole      = "AUTH_FORBIDDEN_ROLE"
 )
 
@@ -49,6 +50,18 @@ func errRefreshInvalid() *apperr.AppError {
 
 func errRefreshReused() *apperr.AppError {
 	return apperr.Unauthorized(CodeRefreshReused, "suspicious session activity detected, please sign in again")
+}
+
+// errRefreshStale signals that the presented refresh token was already rotated
+// by a concurrent request within the grace window; the client should retry with
+// the newer cookie instead of clearing its session.
+func errRefreshStale() *apperr.AppError {
+	return apperr.Unauthorized(CodeRefreshStale, "session was refreshed concurrently, please retry")
+}
+
+// errDisplayNameRequired rejects display names that are empty after trimming.
+func errDisplayNameRequired() *apperr.AppError {
+	return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "display_name", Tag: "required"}})
 }
 
 func errForbiddenRole() *apperr.AppError {

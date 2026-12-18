@@ -182,6 +182,71 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 	}
 }
 
+func TestServiceLoginUnknownUserRunsDummyHash(t *testing.T) {
+	store := &stubAuthStore{userByEmailEr: apperr.NotFound("", "missing")}
+	svc, _ := newUnitAuthService(t, store)
+
+	start := time.Now()
+	_, err := svc.Login(context.Background(), LoginRequest{Email: "ghost@example.com", Password: "AnyPassword!1"}, SessionMetadata{})
+	elapsed := time.Since(start)
+
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnauthorized || appErr.Code != CodeInvalidCredentials {
+		t.Fatalf("expected 401 AUTH_INVALID_CREDENTIALS for unknown user, got %v", err)
+	}
+	// A full argon2id verification with the configured parameters (64 MiB, t=3)
+	// cannot finish in under a millisecond; this catches a skipped dummy verify.
+	if elapsed < time.Millisecond {
+		t.Fatalf("unknown-user login returned in %v; dummy argon2id verification was skipped", elapsed)
+	}
+}
+
+func TestServiceDisplayNameWhitespaceValidation(t *testing.T) {
+	store := &stubAuthStore{}
+	svc, _ := newUnitAuthService(t, store)
+
+	// Register with whitespace-only display_name -> 422 VALIDATION_FAILED + details, nothing persisted.
+	_, err := svc.Register(context.Background(), RegisterRequest{
+		Email:       "blank@example.com",
+		Password:    "MyS3cretPass!",
+		DisplayName: "   \t ",
+	}, SessionMetadata{})
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected 422 VALIDATION_FAILED on blank display_name, got %v", err)
+	}
+	if len(appErr.Details) != 1 || appErr.Details[0].Field != "display_name" || appErr.Details[0].Tag != "required" {
+		t.Fatalf("unexpected validation details: %+v", appErr.Details)
+	}
+	if store.createdUser != nil {
+		t.Fatal("register with blank display_name must not persist a user")
+	}
+
+	// UpdateMe with whitespace-only display_name -> 422 and repo untouched.
+	uid, _ := security.NewID()
+	store.userByID = authdb.User{ID: uid, Email: "blank@example.com", DisplayName: "Blank", Role: RoleUser}
+	_, err = svc.UpdateMe(context.Background(), uid, UpdateMeRequest{DisplayName: "  \n "})
+	appErr, ok = apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected 422 VALIDATION_FAILED on blank display_name update, got %v", err)
+	}
+	if len(appErr.Details) != 1 || appErr.Details[0].Field != "display_name" || appErr.Details[0].Tag != "required" {
+		t.Fatalf("unexpected validation details: %+v", appErr.Details)
+	}
+	if store.updatedName != "" {
+		t.Fatalf("UpdateMe with blank display_name must not call repo, got %q", store.updatedName)
+	}
+
+	// Valid display_name is trimmed and persisted.
+	user, err := svc.UpdateMe(context.Background(), uid, UpdateMeRequest{DisplayName: "  Blank Updated  "})
+	if err != nil {
+		t.Fatalf("UpdateMe failed: %v", err)
+	}
+	if store.updatedName != "Blank Updated" || user.DisplayName != "Blank Updated" {
+		t.Fatalf("expected trimmed display_name, store=%q response=%q", store.updatedName, user.DisplayName)
+	}
+}
+
 func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 	store := &stubAuthStore{}
 	svc, _ := newUnitAuthService(t, store)
@@ -191,10 +256,18 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 		t.Fatal("expected error for empty refresh token")
 	}
 
-	// Reuse detected -> AUTH_REFRESH_REUSED.
-	store.rotateOutcome = RotateOutcome{ReuseDetected: true}
+	// Stale (concurrent rotation within grace window) -> AUTH_REFRESH_STALE.
+	store.rotateOutcome = RotateOutcome{Stale: true}
 	_, err := svc.Refresh(context.Background(), "raw-token", SessionMetadata{})
 	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnauthorized || appErr.Code != CodeRefreshStale {
+		t.Fatalf("expected 401 AUTH_REFRESH_STALE, got %v", err)
+	}
+
+	// Reuse detected -> AUTH_REFRESH_REUSED.
+	store.rotateOutcome = RotateOutcome{ReuseDetected: true}
+	_, err = svc.Refresh(context.Background(), "raw-token", SessionMetadata{})
+	appErr, ok = apperr.As(err)
 	if !ok || appErr.Code != CodeRefreshReused {
 		t.Fatalf("expected AUTH_REFRESH_REUSED, got %v", err)
 	}

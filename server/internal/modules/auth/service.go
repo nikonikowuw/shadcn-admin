@@ -64,6 +64,9 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 func (s *Service) Register(ctx context.Context, req RegisterRequest, meta SessionMetadata) (SessionResult, error) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		return SessionResult{}, errDisplayNameRequired()
+	}
 
 	passwordHash, err := security.HashPassword(req.Password)
 	if err != nil {
@@ -134,6 +137,9 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 	if err != nil {
 		var appErr *apperr.AppError
 		if errors.As(err, &appErr) && appErr.Code == apperr.CodeNotFound {
+			// Equalize timing with the existing-account path: unknown emails still
+			// pay for one argon2id verification before returning invalid credentials.
+			security.VerifyDummyPassword(req.Password)
 			return SessionResult{}, errInvalidCredentials()
 		}
 		return SessionResult{}, err
@@ -213,6 +219,12 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 	if err != nil {
 		return SessionResult{}, err
 	}
+	if outcome.Stale {
+		// A concurrent request already rotated this token within the grace window;
+		// the family stays intact and the client should retry with the newer cookie.
+		s.log.DebugContext(ctx, "refresh token replay within grace window treated as stale")
+		return SessionResult{}, errRefreshStale()
+	}
 	if outcome.ReuseDetected {
 		s.log.WarnContext(ctx, "refresh token reuse detected; token family revoked")
 		return SessionResult{}, errRefreshReused()
@@ -255,7 +267,12 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, er
 
 // UpdateMe updates the authenticated user's display name.
 func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRequest) (UserResponse, error) {
-	user, err := s.repo.UpdateUserDisplayName(ctx, userID, strings.TrimSpace(req.DisplayName))
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		return UserResponse{}, errDisplayNameRequired()
+	}
+
+	user, err := s.repo.UpdateUserDisplayName(ctx, userID, displayName)
 	if err != nil {
 		return UserResponse{}, err
 	}

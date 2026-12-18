@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,10 @@ app:
   env: test
 server:
   port: 9090
+  trusted_proxies:
+    - 10.0.0.0/8
+    - 192.0.2.10
+    - ::1
 database:
   dsn: postgres://yaml-user:pass@localhost:5432/yaml_db
 auth:
@@ -52,6 +57,9 @@ log:
 	if cfg.Log.Level != "warn" {
 		t.Fatalf("expected yaml log.level warn, got %q", cfg.Log.Level)
 	}
+	if len(cfg.Server.TrustedProxies) != 3 || cfg.Server.TrustedProxies[0] != "10.0.0.0/8" || cfg.Server.TrustedProxies[2] != "::1" {
+		t.Fatalf("unexpected trusted_proxies loaded from yaml: %+v", cfg.Server.TrustedProxies)
+	}
 }
 
 func TestLoadFailFastOnMissingRequiredAndProdInvariants(t *testing.T) {
@@ -66,5 +74,59 @@ func TestLoadFailFastOnMissingRequiredAndProdInvariants(t *testing.T) {
 
 	if _, err := config.Load(config.LoadOptions{}); err == nil {
 		t.Fatal("expected production invariant error when cookie_secure=false")
+	}
+}
+
+func validProductionConfig() config.Config {
+	cfg := config.Default()
+	cfg.App.Env = "production"
+	cfg.Database.DSN = "postgres://u:p@localhost:5432/db"
+	cfg.Database.AutoMigrate = false
+	cfg.Auth.JWTSecret = "prod-secret-value-must-be-at-least-32-chars"
+	cfg.Auth.CookieSecure = true
+	return cfg
+}
+
+func TestValidateProductionInvariants(t *testing.T) {
+	cfg := validProductionConfig()
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected valid production config, got %v", err)
+	}
+
+	autoMigrate := cfg
+	autoMigrate.Database.AutoMigrate = true
+	if err := config.Validate(&autoMigrate); err == nil || !strings.Contains(err.Error(), "auto_migrate") {
+		t.Fatalf("expected production auto_migrate rejection, got %v", err)
+	}
+
+	defaultSecret := cfg
+	defaultSecret.Auth.JWTSecret = "dev-only-change-me-at-least-32-bytes-secret"
+	if err := config.Validate(&defaultSecret); err == nil || !strings.Contains(err.Error(), "jwt_secret") {
+		t.Fatalf("expected production default JWT secret rejection, got %v", err)
+	}
+
+	// Development keeps the convenient defaults (auto_migrate + placeholder secret).
+	dev := config.Default()
+	dev.Database.DSN = "postgres://u:p@localhost:5432/db"
+	dev.Database.AutoMigrate = true
+	dev.Auth.JWTSecret = "dev-only-change-me-at-least-32-bytes-secret"
+	if err := config.Validate(&dev); err != nil {
+		t.Fatalf("expected development defaults to validate, got %v", err)
+	}
+}
+
+func TestValidateTrustedProxies(t *testing.T) {
+	cfg := validProductionConfig()
+	cfg.Server.TrustedProxies = []string{"10.0.0.0/8", "192.168.1.10", "::1", "2001:db8::/32"}
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected valid trusted_proxies to pass, got %v", err)
+	}
+
+	for _, bad := range []string{"", "not-an-ip", "10.0.0.0/33", "192.168.1.1/24/8", "fe80::1%eth0"} {
+		invalid := cfg
+		invalid.Server.TrustedProxies = []string{bad}
+		if err := config.Validate(&invalid); err == nil {
+			t.Errorf("expected trusted proxy %q to be rejected", bad)
+		}
 	}
 }

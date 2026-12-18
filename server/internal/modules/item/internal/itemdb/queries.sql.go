@@ -29,6 +29,19 @@ func (q *Queries) BatchDeleteItems(ctx context.Context, arg BatchDeleteItemsPara
 	return result.RowsAffected(), nil
 }
 
+const batchDeleteItemsByIDs = `-- name: BatchDeleteItemsByIDs :execrows
+DELETE FROM items
+WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) BatchDeleteItemsByIDs(ctx context.Context, dollar_1 []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, batchDeleteItemsByIDs, dollar_1)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const batchUpdateItemsStatus = `-- name: BatchUpdateItemsStatus :execrows
 UPDATE items
 SET status = $3,
@@ -44,6 +57,26 @@ type BatchUpdateItemsStatusParams struct {
 
 func (q *Queries) BatchUpdateItemsStatus(ctx context.Context, arg BatchUpdateItemsStatusParams) (int64, error) {
 	result, err := q.db.Exec(ctx, batchUpdateItemsStatus, arg.Column1, arg.OwnerID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const batchUpdateItemsStatusByIDs = `-- name: BatchUpdateItemsStatusByIDs :execrows
+UPDATE items
+SET status = $2,
+    updated_at = NOW()
+WHERE id = ANY($1::uuid[])
+`
+
+type BatchUpdateItemsStatusByIDsParams struct {
+	Column1 []uuid.UUID `json:"column_1"`
+	Status  string      `json:"status"`
+}
+
+func (q *Queries) BatchUpdateItemsStatusByIDs(ctx context.Context, arg BatchUpdateItemsStatusByIDsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, batchUpdateItemsStatusByIDs, arg.Column1, arg.Status)
 	if err != nil {
 		return 0, err
 	}

@@ -28,6 +28,17 @@ func TestAppErrorWrapAndAs(t *testing.T) {
 	}
 }
 
+func TestMethodNotAllowedAndPayloadTooLargeConstructors(t *testing.T) {
+	methodErr := apperr.MethodNotAllowed("", "method not allowed")
+	if methodErr.HTTPStatus != http.StatusMethodNotAllowed || methodErr.Code != apperr.CodeMethodNotAllowed {
+		t.Fatalf("unexpected 405 error: %+v", methodErr)
+	}
+	largeErr := apperr.PayloadTooLarge("", "too large")
+	if largeErr.HTTPStatus != http.StatusRequestEntityTooLarge || largeErr.Code != apperr.CodePayloadTooLarge {
+		t.Fatalf("unexpected 413 error: %+v", largeErr)
+	}
+}
+
 func TestValidationFailed(t *testing.T) {
 	err := apperr.ValidationFailed([]apperr.FieldDetail{
 		{Field: "email", Tag: "email"},

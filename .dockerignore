@@ -1,11 +1,36 @@
+# VCS & local tooling state
 .git
 .gitignore
+.github/
+.githooks/
+.golangci.yml
+.trellis/
+.dsh/
+.gocache/
+.pnpm-store/
 bin/
-web/node_modules/
-web/dist/
-web/coverage/
-.trellis/workspace/
+tmp/
 *.log
+
+# Local env files and secrets (never baked into the image)
 .env
 .env.*
-!.env.example
+server/configs/.env*
+*.pem
+*.key
+*.crt
+
+# Frontend dependencies, build output, test artifacts, and stale upstream workflows
+web/node_modules/
+web/dist/
+web/dist-ssr/
+web/coverage/
+web/test-results/
+web/playwright-report/
+web/blob-report/
+web/playwright/.cache/
+web/.github/
+web/.vite/
+web/*.tsbuildinfo
+web/__screenshots__/
+web/src/**/__screenshots__/

@@ -19,6 +19,7 @@ server:
     - http://127.0.0.1:8080
   rate_limit_rps: 20
   rate_limit_burst: 40
+  trusted_proxies: []
 
 database:
   dsn: postgres://tianshu:tianshu@localhost:5432/tianshu?sslmode=disable

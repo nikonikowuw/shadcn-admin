@@ -95,6 +95,34 @@ func TestBindJSONUnknownFieldRejected(t *testing.T) {
 	}
 }
 
+func TestBindJSONPayloadTooLarge(t *testing.T) {
+	res := newTestResponder(t)
+	h := res.Wrap(func(w http.ResponseWriter, r *http.Request) error {
+		_, err := httpx.BindJSON[sampleCreateReq](w, r)
+		return err
+	})
+
+	oversized := `{"email":"a@b.com","title":"` + strings.Repeat("x", 2<<20) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/items", strings.NewReader(oversized))
+	req = req.WithContext(i18n.WithLocale(req.Context(), i18n.LocaleZhCN))
+	rec := httptest.NewRecorder()
+	h(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var errBody apperr.AppError
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode error body: %v", err)
+	}
+	if errBody.Code != apperr.CodePayloadTooLarge {
+		t.Fatalf("expected %s, got %s", apperr.CodePayloadTooLarge, errBody.Code)
+	}
+	if errBody.Message != "请求体大小超出限制" {
+		t.Fatalf("expected zh-CN payload-too-large message, got %q", errBody.Message)
+	}
+}
+
 func TestBindQuery(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/items?page=2&page_size=50&sort_by=created_at", nil)
 	q, err := httpx.BindQuery[sampleListQuery](req)

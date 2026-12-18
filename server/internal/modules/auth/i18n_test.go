@@ -22,6 +22,7 @@ func TestLocaleBundlesCoverAuthErrorCodes(t *testing.T) {
 		auth.CodeTokenExpired,
 		auth.CodeRefreshInvalid,
 		auth.CodeRefreshReused,
+		auth.CodeRefreshStale,
 		auth.CodeForbiddenRole,
 	}
 	byLocale := make(map[string]map[string]string, len(bundles))

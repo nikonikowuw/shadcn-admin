@@ -68,11 +68,19 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) (
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
+	committed := false
 	defer func() {
-		if retErr != nil {
-			if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+		if committed {
+			return
+		}
+		// Always roll back unless the transaction committed: this covers both returned errors
+		// and panics (the deferred call runs before the panic continues unwinding, so the
+		// original panic is never swallowed).
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+			if retErr != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("rollback transaction: %w", rbErr))
 			}
+			// On the panic path retErr is nil; keep the original panic as the surviving failure.
 		}
 	}()
 
@@ -82,5 +90,6 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) (
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	committed = true
 	return nil
 }

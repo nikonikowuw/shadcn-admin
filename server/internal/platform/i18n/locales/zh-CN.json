@@ -3,6 +3,8 @@
   "VALIDATION_FAILED": "请求参数校验失败",
   "UNAUTHORIZED": "请先登录后再访问",
   "FORBIDDEN": "无权执行此操作",
+  "METHOD_NOT_ALLOWED": "不支持该请求方法",
+  "PAYLOAD_TOO_LARGE": "请求体大小超出限制",
   "RESOURCE_NOT_FOUND": "请求的资源不存在",
   "RESOURCE_CONFLICT": "资源已存在或与当前状态冲突",
   "RATE_LIMITED": "请求过于频繁，请稍后再试",

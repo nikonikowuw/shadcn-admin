@@ -5,7 +5,6 @@ package middleware
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"runtime/debug"
@@ -106,7 +105,7 @@ func AccessLog(log *slog.Logger) func(http.Handler) http.Handler {
 				slog.Int("status", rec.status),
 				slog.Int("bytes", rec.bytes),
 				slog.Duration("duration", time.Since(start)),
-				slog.String("remote_ip", clientIP(r)),
+				slog.String("remote_ip", remoteIP(r.RemoteAddr)),
 			)
 		})
 	}
@@ -238,15 +237,18 @@ type visitor struct {
 type RateLimiter struct {
 	rps      rate.Limit
 	burst    int
+	resolver *IPResolver
 	mu       sync.Mutex
 	visitors map[string]*visitor
 }
 
 // NewRateLimiter starts an in-memory per-IP rate limiter whose cleanup goroutine stops when ctx is cancelled.
-func NewRateLimiter(ctx context.Context, rps float64, burst int) *RateLimiter {
+// A nil resolver falls back to RemoteAddr so tests and direct construction stay safe.
+func NewRateLimiter(ctx context.Context, rps float64, burst int, resolver *IPResolver) *RateLimiter {
 	rl := &RateLimiter{
 		rps:      rate.Limit(rps),
 		burst:    burst,
+		resolver: resolver,
 		visitors: make(map[string]*visitor),
 	}
 	go rl.cleanupLoop(ctx)
@@ -257,7 +259,7 @@ func NewRateLimiter(ctx context.Context, rps float64, burst int) *RateLimiter {
 func (rl *RateLimiter) Middleware(res *httpx.Responder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !rl.allow(clientIP(r)) {
+			if !rl.allow(rl.resolver.ClientIP(r)) {
 				res.WriteError(w, r, apperr.RateLimited())
 				return
 			}
@@ -300,12 +302,4 @@ func (rl *RateLimiter) cleanupLoop(ctx context.Context) {
 			rl.mu.Unlock()
 		}
 	}
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(r.RemoteAddr)
 }

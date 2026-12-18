@@ -13,6 +13,8 @@ const (
 	CodeValidationFailed   = "VALIDATION_FAILED"
 	CodeUnauthorized       = "UNAUTHORIZED"
 	CodeForbidden          = "FORBIDDEN"
+	CodeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+	CodePayloadTooLarge    = "PAYLOAD_TOO_LARGE"
 	CodeNotFound           = "RESOURCE_NOT_FOUND"
 	CodeConflict           = "RESOURCE_CONFLICT"
 	CodeRateLimited        = "RATE_LIMITED"
@@ -106,6 +108,22 @@ func Forbidden(code, message string) *AppError {
 		code = CodeForbidden
 	}
 	return New(http.StatusForbidden, code, message)
+}
+
+// MethodNotAllowed creates a 405 error.
+func MethodNotAllowed(code, message string) *AppError {
+	if code == "" {
+		code = CodeMethodNotAllowed
+	}
+	return New(http.StatusMethodNotAllowed, code, message)
+}
+
+// PayloadTooLarge creates a 413 error.
+func PayloadTooLarge(code, message string) *AppError {
+	if code == "" {
+		code = CodePayloadTooLarge
+	}
+	return New(http.StatusRequestEntityTooLarge, code, message)
 }
 
 // NotFound creates a 404 error.

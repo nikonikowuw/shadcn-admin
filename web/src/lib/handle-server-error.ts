@@ -23,14 +23,27 @@ export function handleServerError(error: unknown) {
   }
 
   if (isApiError(error)) {
-    if (error.message.trim().length > 0) {
-      errMsg = error.message
-    }
+    // Prefer the frontend dictionary by error code; fall back to the backend's
+    // localized message when a code has not been mapped yet.
+    const backendMessage = error.message.trim()
+    const fallbackMessage =
+      backendMessage ||
+      i18n.t('errors.somethingWentWrong', {
+        defaultValue: 'Something went wrong!',
+      })
+    errMsg = i18n.t(`errors.codes.${error.code}`, {
+      defaultValue: fallbackMessage,
+    })
     requestId = error.requestId
   }
 
   if (requestId) {
-    toast.error(errMsg, { description: `Request ID: ${requestId}` })
+    toast.error(errMsg, {
+      description: i18n.t('errors.requestId', {
+        id: requestId,
+        defaultValue: `Request ID: ${requestId}`,
+      }),
+    })
     return
   }
 

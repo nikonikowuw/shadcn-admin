@@ -172,7 +172,7 @@ func BindJSON[T any](w http.ResponseWriter, r *http.Request) (T, error) {
 	if err := dec.Decode(&dst); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			return dst, apperr.New(http.StatusRequestEntityTooLarge, apperr.CodeBadRequest, "request body exceeds size limit")
+			return dst, apperr.New(http.StatusRequestEntityTooLarge, apperr.CodePayloadTooLarge, "request body exceeds size limit")
 		}
 		return dst, apperr.BadRequest(apperr.CodeBadRequest, "invalid JSON payload").WithCause(err)
 	}

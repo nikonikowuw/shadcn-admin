@@ -35,6 +35,21 @@ func TestPasswordHashAndVerify(t *testing.T) {
 	}
 }
 
+func TestDummyPasswordHashAndVerify(t *testing.T) {
+	// The dummy hash must be a valid PHC argon2id string with production parameters,
+	// otherwise the timing equalization would fail fast instead of doing the work.
+	ok, err := security.VerifyPassword("any-candidate-password", security.DummyPasswordHash)
+	if err != nil {
+		t.Fatalf("DummyPasswordHash must be a valid PHC argon2id hash: %v", err)
+	}
+	if ok {
+		t.Fatal("DummyPasswordHash must not accept arbitrary candidate passwords")
+	}
+
+	// VerifyDummyPassword must complete without panicking and return nothing.
+	security.VerifyDummyPassword("any-candidate-password")
+}
+
 func TestJWTIssueParseAndExpiry(t *testing.T) {
 	mgr, err := security.NewJWTManager("test-secret-that-is-at-least-32-bytes-long", "tianshu", 15*time.Minute)
 	if err != nil {

@@ -14,7 +14,7 @@ func TestLocaleBundlesCoverItemErrorCodes(t *testing.T) {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
 
-	codes := []string{CodeNotFound, CodeForbidden}
+	codes := []string{CodeNotFound}
 	byLocale := make(map[string]map[string]string, len(bundles))
 	for _, bundle := range bundles {
 		byLocale[bundle.Locale] = bundle.Messages
@@ -55,7 +55,7 @@ func TestModuleCatalogTranslatesItemCodes(t *testing.T) {
 	if got := cat.Translate(i18n.LocaleZhCN, CodeNotFound, "fallback"); got != "目标条目不存在" {
 		t.Fatalf("unexpected zh-CN item translation: %q", got)
 	}
-	if got := cat.Translate(i18n.LocaleEnUS, CodeForbidden, "fallback"); got != "You do not have permission to access this item" {
+	if got := cat.Translate(i18n.LocaleEnUS, CodeNotFound, "fallback"); got != "Item was not found" {
 		t.Fatalf("unexpected en-US item translation: %q", got)
 	}
 }

@@ -1,0 +1,22 @@
+root = "."
+tmp_dir = "tmp"
+testdata_dir = "testdata"
+
+[build]
+  # Air runs from the repository root so the server loads .env and
+  # server/configs/config.yaml with the same relative paths as `make dev-server`.
+  cmd = "go build -o ./tmp/tianshu ./server/cmd/server"
+  bin = "./tmp/tianshu"
+  args_bin = ["-config", "server/configs/config.yaml"]
+  include_ext = ["go"]
+  exclude_dir = ["web", "tmp", "bin", "node_modules", ".git", ".trellis", ".dsh", ".gocache", "server/data", "server/uploads"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 500
+  stop_on_error = true
+  send_interrupt = true
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = true

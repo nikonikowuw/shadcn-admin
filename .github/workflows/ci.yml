@@ -45,6 +45,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
+      - name: Add Go bin to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Install web dependencies
         run: pnpm --dir web install --frozen-lockfile
 
@@ -55,15 +58,30 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
-          skip-run: true
 
       - name: Install sqlc
         run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
       - name: Run quality gate
         env:
           TEST_DATABASE_URL: postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
         run: make check
 
+      - name: Run PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
+        run: make test-int
+
+      - name: Run govulncheck
+        run: make vuln
+
       - name: Build single-binary application
         run: make build
+
+      - name: Build container image
+        run: |
+          docker build -t tianshu:ci .
+          docker image inspect tianshu:ci >/dev/null

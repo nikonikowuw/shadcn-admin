@@ -36,3 +36,13 @@ UPDATE items
 SET status = $3,
     updated_at = NOW()
 WHERE id = ANY($1::uuid[]) AND owner_id = $2;
+
+-- name: BatchDeleteItemsByIDs :execrows
+DELETE FROM items
+WHERE id = ANY($1::uuid[]);
+
+-- name: BatchUpdateItemsStatusByIDs :execrows
+UPDATE items
+SET status = $2,
+    updated_at = NOW()
+WHERE id = ANY($1::uuid[]);

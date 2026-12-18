@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,12 +9,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"tianshu/server/internal/app"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/logger"
 	"tianshu/server/internal/platform/middleware"
 )
 
@@ -25,6 +30,16 @@ func (s stubPinger) Ping(_ context.Context) error {
 	return s.err
 }
 
+type testModuleFunc func(r chi.Router)
+
+func (f testModuleFunc) RegisterRoutes(r chi.Router) {
+	f(r)
+}
+
+func newDiscardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
 func newTestApp(t *testing.T, pinger app.ReadinessPinger) *app.App {
 	t.Helper()
 	cat, err := i18n.NewDefaultCatalog()
@@ -33,7 +48,7 @@ func newTestApp(t *testing.T, pinger app.ReadinessPinger) *app.App {
 	}
 	return app.NewWithDependencies(&app.Dependencies{
 		Config:  config.Default(),
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:  newDiscardLogger(),
 		Pinger:  pinger,
 		Catalog: cat,
 	})
@@ -90,5 +105,194 @@ func TestLocalizedNotFoundError(t *testing.T) {
 	}
 	if body.Code != apperr.CodeNotFound || body.Message != "请求的资源不存在" {
 		t.Fatalf("unexpected localized 404 body: %+v", body)
+	}
+}
+
+func TestRateLimiterScopedToAPIRoutes(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	rl := middleware.NewRateLimiter(ctx, 0.001, 1, nil)
+	demo := testModuleFunc(func(r chi.Router) {
+		r.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+	})
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:      config.Default(),
+		Logger:      newDiscardLogger(),
+		Pinger:      stubPinger{},
+		Catalog:     cat,
+		Modules:     []app.RouteRegistrar{demo},
+		RateLimiter: rl,
+		WebHandler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("<html>spa</html>"))
+		}),
+	})
+	h := a.Handler()
+
+	// Exhaust the API bucket: first request passes, second returns 429 JSON RATE_LIMITED.
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil))
+	if first.Code != http.StatusOK {
+		t.Fatalf("expected first /api/v1/ping 200, got %d: %s", first.Code, first.Body.String())
+	}
+
+	limitedReq := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+	limitedReq.Header.Set("Accept-Language", "zh-CN")
+	limited := httptest.NewRecorder()
+	h.ServeHTTP(limited, limitedReq)
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected second /api/v1/ping 429, got %d: %s", limited.Code, limited.Body.String())
+	}
+	if limited.Header().Get(middleware.HeaderRequestID) == "" {
+		t.Fatal("expected X-Request-ID header on 429 response")
+	}
+	var limitBody apperr.AppError
+	if err := json.Unmarshal(limited.Body.Bytes(), &limitBody); err != nil {
+		t.Fatalf("decode 429 body: %v", err)
+	}
+	if limitBody.Code != apperr.CodeRateLimited || limitBody.Message != "请求过于频繁，请稍后再试" {
+		t.Fatalf("unexpected 429 body: %+v", limitBody)
+	}
+
+	// Probes and SPA assets bypass rate limiting even while the API bucket is empty.
+	for _, path := range []string{"/healthz", "/readyz", "/", "/index.html"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected %s to bypass API rate limit, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestMethodNotAllowedJSONContract(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	demo := testModuleFunc(func(r chi.Router) {
+		r.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+	})
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:  config.Default(),
+		Logger:  newDiscardLogger(),
+		Catalog: cat,
+		Modules: []app.RouteRegistrar{demo},
+	})
+	h := a.Handler()
+
+	for _, target := range []string{"/healthz", "/api/v1/ping"} {
+		req := httptest.NewRequest(http.MethodPost, target, nil)
+		req.Header.Set("Accept-Language", "en-US")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("expected 405 for POST %s, got %d: %s", target, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get(middleware.HeaderRequestID) == "" {
+			t.Fatalf("expected X-Request-ID header on 405 for %s", target)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+			t.Fatalf("expected JSON content type on 405, got %q", ct)
+		}
+		var body apperr.AppError
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode 405 body for %s: %v", target, err)
+		}
+		if body.Code != apperr.CodeMethodNotAllowed || body.Message != "HTTP method not allowed" {
+			t.Fatalf("unexpected 405 body for %s: %+v", target, body)
+		}
+	}
+}
+
+func TestPanicRecoveredAndAccessLogged(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	var logBuf bytes.Buffer
+	log := logger.New(logger.Options{Level: "info", Format: "json", Output: &logBuf})
+	panicModule := testModuleFunc(func(r chi.Router) {
+		r.Get("/panic", func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		})
+	})
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:  config.Default(),
+		Logger:  log,
+		Catalog: cat,
+		Modules: []app.RouteRegistrar{panicModule},
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/panic", nil)
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected recovered panic 500, got %d", rec.Code)
+	}
+	reqID := rec.Header().Get(middleware.HeaderRequestID)
+	if reqID == "" {
+		t.Fatal("expected X-Request-ID on panic response")
+	}
+	var body apperr.AppError
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode panic response: %v", err)
+	}
+	if body.Code != apperr.CodeInternal {
+		t.Fatalf("expected %s, got %+v", apperr.CodeInternal, body)
+	}
+
+	var accessLogged, panicLogged bool
+	for _, line := range strings.Split(strings.TrimSpace(logBuf.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("decode log line %q: %v", line, err)
+		}
+		switch entry["msg"] {
+		case "panic recovered":
+			if entry["request_id"] == reqID {
+				panicLogged = true
+			}
+		case "http request":
+			if entry["path"] == "/api/v1/panic" {
+				accessLogged = true
+				status, ok := entry["status"].(float64)
+				if !ok || int(status) != http.StatusInternalServerError {
+					t.Fatalf("expected access log status 500, got %v", entry["status"])
+				}
+			}
+		}
+	}
+	if !panicLogged {
+		t.Fatalf("expected panic log with request_id %s, logs: %s", reqID, logBuf.String())
+	}
+	if !accessLogged {
+		t.Fatalf("expected access log for panicked request, logs: %s", logBuf.String())
+	}
+}
+
+func TestNewRejectsInvalidTrustedProxies(t *testing.T) {
+	cfg := config.Default()
+	cfg.Database.DSN = "postgres://u:p@127.0.0.1:1/none?sslmode=disable"
+	cfg.Auth.JWTSecret = "test-secret-value-must-be-at-least-32-chars"
+	cfg.Server.TrustedProxies = []string{"not-an-ip"}
+
+	_, err := app.New(context.Background(), &cfg, newDiscardLogger())
+	if err == nil || !strings.Contains(err.Error(), "client ip resolver") {
+		t.Fatalf("expected client ip resolver error, got %v", err)
 	}
 }
