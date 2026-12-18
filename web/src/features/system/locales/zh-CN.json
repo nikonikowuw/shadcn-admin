@@ -170,6 +170,16 @@
     "empty": "暂无审计日志。",
     "view": "查看",
     "copy": "复制",
+    "copyFailed": "复制失败，请检查剪贴板权限。",
+    "pretty": "格式化",
+    "raw": "原文",
+    "modules": {
+      "users": "用户",
+      "roles": "角色",
+      "permissions": "权限",
+      "apiKeys": "API 密钥",
+      "auth": "认证"
+    },
     "events": {
       "login": "登录",
       "logout": "登出",

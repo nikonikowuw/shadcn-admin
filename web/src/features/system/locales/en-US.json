@@ -170,6 +170,16 @@
     "empty": "No audit logs found.",
     "view": "View",
     "copy": "Copy",
+    "copyFailed": "Failed to copy to clipboard.",
+    "pretty": "Pretty",
+    "raw": "Raw",
+    "modules": {
+      "users": "Users",
+      "roles": "Roles",
+      "permissions": "Permissions",
+      "apiKeys": "API Keys",
+      "auth": "Auth"
+    },
     "events": {
       "login": "Login",
       "logout": "Logout",

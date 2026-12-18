@@ -1,16 +1,27 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
+import { usePermission } from '@/components/permission-guard'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { ForbiddenError } from '@/features/errors/forbidden'
 import { LoginLogsTable } from './components/login-logs-table'
 import { OperationLogsTable } from './components/operation-logs-table'
 
+type AuditTab = 'operations' | 'logins'
+
 export function SystemAuditLogsPage() {
   const { t } = useTranslation()
+  const canReadAuditLogs = usePermission('audit_log:read')
+  const [activeTab, setActiveTab] = useState<AuditTab>('operations')
+
+  if (!canReadAuditLogs) {
+    return <ForbiddenError />
+  }
 
   return (
     <>
@@ -35,7 +46,11 @@ export function SystemAuditLogsPage() {
           </div>
         </div>
 
-        <Tabs defaultValue='operations' className='flex flex-1 flex-col'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as AuditTab)}
+          className='flex flex-1 flex-col'
+        >
           <TabsList className='w-fit'>
             <TabsTrigger value='operations'>
               {t('system.auditLogs.tabs.operations')}
@@ -45,12 +60,23 @@ export function SystemAuditLogsPage() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value='operations' className='mt-4 flex flex-1 flex-col'>
-            <OperationLogsTable />
+          {/* 保留双标签页挂载以维持筛选与分页状态，仅对激活页开启数据查询 */}
+          <TabsContent
+            value='operations'
+            forceMount
+            hidden={activeTab !== 'operations'}
+            className='mt-4 flex flex-1 flex-col data-[state=inactive]:hidden'
+          >
+            <OperationLogsTable enabled={activeTab === 'operations'} />
           </TabsContent>
 
-          <TabsContent value='logins' className='mt-4 flex flex-1 flex-col'>
-            <LoginLogsTable />
+          <TabsContent
+            value='logins'
+            forceMount
+            hidden={activeTab !== 'logins'}
+            className='mt-4 flex flex-1 flex-col data-[state=inactive]:hidden'
+          >
+            <LoginLogsTable enabled={activeTab === 'logins'} />
           </TabsContent>
         </Tabs>
       </Main>

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { formatDateTime } from '@/lib/datetime'
 import {
   Sheet,
@@ -46,17 +47,40 @@ function StatusPill({ ok, label }: { ok: boolean; label: string | number }) {
 }
 
 function InlineCopy({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
   if (!value) return null
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+      }
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false)
+        timerRef.current = null
+      }, 1500)
+    } catch {
+      toast.error(t('system.auditLogs.copyFailed'))
+    }
+  }
 
   return (
     <button
       type='button'
-      onClick={() => {
-        void navigator.clipboard.writeText(value)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      }}
+      onClick={() => void handleCopy()}
       className='inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
       aria-label={label}
     >
@@ -74,7 +98,7 @@ function InfoRow({
   value,
   mono = false,
   copyable,
-  copyLabel = 'Copy',
+  copyLabel,
 }: {
   label: string
   value: React.ReactNode
@@ -82,6 +106,7 @@ function InfoRow({
   copyable?: string
   copyLabel?: string
 }) {
+  const { t } = useTranslation()
   return (
     <div className='grid grid-cols-[112px_1fr] items-baseline gap-4 py-2 text-sm'>
       <dt className='text-muted-foreground'>{label}</dt>
@@ -95,7 +120,12 @@ function InfoRow({
         >
           {value || '-'}
         </span>
-        {copyable ? <InlineCopy value={copyable} label={copyLabel} /> : null}
+        {copyable ? (
+          <InlineCopy
+            value={copyable}
+            label={copyLabel ?? t('system.auditLogs.copy')}
+          />
+        ) : null}
       </dd>
     </div>
   )

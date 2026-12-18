@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type ColumnDef,
@@ -30,23 +30,61 @@ import {
 import { systemApi, type OperationLogItem } from '../../api'
 import { OperationLogDetailSheet } from './audit-log-detail-sheets'
 
-function firstFilterValue(
+const SINGLE_SELECT_FILTER_IDS = new Set(['module', 'method'])
+
+function normalizeColumnFilters(
+  filters: ColumnFiltersState
+): ColumnFiltersState {
+  return filters.map((entry) => {
+    if (
+      !SINGLE_SELECT_FILTER_IDS.has(entry.id) ||
+      !Array.isArray(entry.value)
+    ) {
+      return entry
+    }
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    // 后端仅支持单值查询时保留最新选中项，防止 UI 多选徽标与实际查询条件不一致
+    if (values.length <= 1) return entry
+    return { ...entry, value: [values[values.length - 1]] }
+  })
+}
+
+function extractSingleFilterValue(
   filters: ColumnFiltersState,
   id: string
 ): string | undefined {
   const entry = filters.find((f) => f.id === id)
   if (!entry) return undefined
   if (Array.isArray(entry.value)) {
-    return typeof entry.value[0] === 'string' ? entry.value[0] : undefined
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    return values.length > 0 ? values[values.length - 1] : undefined
   }
   return typeof entry.value === 'string' && entry.value
     ? entry.value
     : undefined
 }
 
-export function OperationLogsTable() {
+function extractBinaryStatusFilter(
+  filters: ColumnFiltersState,
+  id: string
+): string | undefined {
+  const entry = filters.find((f) => f.id === id)
+  if (!entry || !Array.isArray(entry.value)) return undefined
+  const values = entry.value.filter(
+    (v): v is string => typeof v === 'string' && v.length > 0
+  )
+  // 同时选中 success 与 failed 等价于不限状态
+  return values.length === 1 ? values[0] : undefined
+}
+
+export function OperationLogsTable({ enabled = true }: { enabled?: boolean }) {
   const { t } = useTranslation()
   const [globalFilter, setGlobalFilter] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = useState<PaginationState>({
@@ -55,14 +93,28 @@ export function OperationLogsTable() {
   })
   const [selectedLog, setSelectedLog] = useState<OperationLogItem | null>(null)
 
-  const method = firstFilterValue(columnFilters, 'method')
-  const status = firstFilterValue(columnFilters, 'status_code')
+  useEffect(() => {
+    const trimmed = globalFilter.trim()
+    if (!trimmed) {
+      setDebouncedSearch('')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [globalFilter])
+
+  const mod = extractSingleFilterValue(columnFilters, 'module')
+  const method = extractSingleFilterValue(columnFilters, 'method')
+  const status = extractBinaryStatusFilter(columnFilters, 'status_code')
 
   const query = useQuery({
     queryKey: [
       'audit-logs',
       'operations',
-      globalFilter,
+      debouncedSearch,
+      mod,
       method,
       status,
       pagination.pageIndex,
@@ -70,12 +122,14 @@ export function OperationLogsTable() {
     ],
     queryFn: () =>
       systemApi.listOperationLogs({
-        search: globalFilter || undefined,
+        search: debouncedSearch || undefined,
+        module: mod,
         method,
         status,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
+    enabled,
     placeholderData: keepPreviousData,
   })
 
@@ -211,7 +265,11 @@ export function OperationLogsTable() {
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
-      setColumnFilters(updater)
+      setColumnFilters((prev) =>
+        normalizeColumnFilters(
+          typeof updater === 'function' ? updater(prev) : updater
+        )
+      )
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
     },
     onGlobalFilterChange: (updater) => {
@@ -227,6 +285,23 @@ export function OperationLogsTable() {
         table={table}
         searchPlaceholder={t('system.auditLogs.filters.searchOperations')}
         filters={[
+          {
+            columnId: 'module',
+            title: t('system.auditLogs.columns.module'),
+            options: [
+              { label: t('system.auditLogs.modules.users'), value: 'users' },
+              { label: t('system.auditLogs.modules.roles'), value: 'roles' },
+              {
+                label: t('system.auditLogs.modules.permissions'),
+                value: 'permissions',
+              },
+              {
+                label: t('system.auditLogs.modules.apiKeys'),
+                value: 'api-keys',
+              },
+              { label: t('system.auditLogs.modules.auth'), value: 'auth' },
+            ],
+          },
           {
             columnId: 'method',
             title: t('system.auditLogs.columns.method'),
@@ -260,7 +335,11 @@ export function OperationLogsTable() {
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} colSpan={header.colSpan}>
+                  <TableHead
+                    key={header.id}
+                    colSpan={header.colSpan}
+                    className='first:ps-2.5'
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -286,7 +365,7 @@ export function OperationLogsTable() {
               table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} className='first:ps-2.5'>
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext()

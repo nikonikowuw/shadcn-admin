@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type ColumnDef,
@@ -30,23 +30,59 @@ import {
 import { systemApi, type LoginLogItem } from '../../api'
 import { LoginLogDetailSheet } from './audit-log-detail-sheets'
 
-function firstFilterValue(
+const SINGLE_SELECT_FILTER_IDS = new Set(['event'])
+
+function normalizeColumnFilters(
+  filters: ColumnFiltersState
+): ColumnFiltersState {
+  return filters.map((entry) => {
+    if (
+      !SINGLE_SELECT_FILTER_IDS.has(entry.id) ||
+      !Array.isArray(entry.value)
+    ) {
+      return entry
+    }
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    if (values.length <= 1) return entry
+    return { ...entry, value: [values[values.length - 1]] }
+  })
+}
+
+function extractSingleFilterValue(
   filters: ColumnFiltersState,
   id: string
 ): string | undefined {
   const entry = filters.find((f) => f.id === id)
   if (!entry) return undefined
   if (Array.isArray(entry.value)) {
-    return typeof entry.value[0] === 'string' ? entry.value[0] : undefined
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    return values.length > 0 ? values[values.length - 1] : undefined
   }
   return typeof entry.value === 'string' && entry.value
     ? entry.value
     : undefined
 }
 
-export function LoginLogsTable() {
+function extractBinaryStatusFilter(
+  filters: ColumnFiltersState,
+  id: string
+): string | undefined {
+  const entry = filters.find((f) => f.id === id)
+  if (!entry || !Array.isArray(entry.value)) return undefined
+  const values = entry.value.filter(
+    (v): v is string => typeof v === 'string' && v.length > 0
+  )
+  return values.length === 1 ? values[0] : undefined
+}
+
+export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
   const { t } = useTranslation()
   const [globalFilter, setGlobalFilter] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = useState<PaginationState>({
@@ -55,14 +91,26 @@ export function LoginLogsTable() {
   })
   const [selectedLog, setSelectedLog] = useState<LoginLogItem | null>(null)
 
-  const event = firstFilterValue(columnFilters, 'event')
-  const status = firstFilterValue(columnFilters, 'status')
+  useEffect(() => {
+    const trimmed = globalFilter.trim()
+    if (!trimmed) {
+      setDebouncedSearch('')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [globalFilter])
+
+  const event = extractSingleFilterValue(columnFilters, 'event')
+  const status = extractBinaryStatusFilter(columnFilters, 'status')
 
   const query = useQuery({
     queryKey: [
       'audit-logs',
       'logins',
-      globalFilter,
+      debouncedSearch,
       event,
       status,
       pagination.pageIndex,
@@ -70,12 +118,13 @@ export function LoginLogsTable() {
     ],
     queryFn: () =>
       systemApi.listLoginLogs({
-        search: globalFilter || undefined,
+        search: debouncedSearch || undefined,
         event,
         status,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
+    enabled,
     placeholderData: keepPreviousData,
   })
 
@@ -204,7 +253,11 @@ export function LoginLogsTable() {
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
-      setColumnFilters(updater)
+      setColumnFilters((prev) =>
+        normalizeColumnFilters(
+          typeof updater === 'function' ? updater(prev) : updater
+        )
+      )
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
     },
     onGlobalFilterChange: (updater) => {
@@ -260,7 +313,11 @@ export function LoginLogsTable() {
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id} colSpan={header.colSpan}>
+                  <TableHead
+                    key={header.id}
+                    colSpan={header.colSpan}
+                    className='first:ps-2.5'
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -286,7 +343,7 @@ export function LoginLogsTable() {
               table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
+                    <TableCell key={cell.id} className='first:ps-2.5'>
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext()

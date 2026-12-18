@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
 interface JsonViewerProps {
@@ -101,6 +102,15 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<'pretty' | 'raw'>('pretty')
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
 
   const trimmed = raw.trim()
   let parsed: unknown = undefined
@@ -117,11 +127,23 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
     }
   }
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!trimmed) return
-    void navigator.clipboard.writeText(mode === 'pretty' ? formatted : trimmed)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+    try {
+      await navigator.clipboard.writeText(
+        mode === 'pretty' ? formatted : trimmed
+      )
+      setCopied(true)
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+      }
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false)
+        timerRef.current = null
+      }, 1500)
+    } catch {
+      toast.error(t('system.auditLogs.copyFailed'))
+    }
   }
 
   return (
@@ -142,7 +164,7 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Pretty
+                {t('system.auditLogs.pretty')}
               </button>
               <button
                 type='button'
@@ -153,7 +175,7 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Raw
+                {t('system.auditLogs.raw')}
               </button>
             </div>
           )}
@@ -163,7 +185,7 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
               variant='ghost'
               size='icon'
               className='h-7 w-7 text-muted-foreground hover:text-foreground'
-              onClick={handleCopy}
+              onClick={() => void handleCopy()}
               aria-label={t('system.auditLogs.copy')}
             >
               {copied ? (
