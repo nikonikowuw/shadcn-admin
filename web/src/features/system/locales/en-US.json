@@ -125,6 +125,18 @@
       "empty": "None"
     },
     "empty": "No audit logs found.",
-    "view": "View"
+    "view": "View",
+    "copy": "Copy",
+    "events": {
+      "login": "Login",
+      "logout": "Logout",
+      "register": "Register",
+      "setup": "Setup",
+      "refresh_failed": "Refresh Failed"
+    },
+    "statuses": {
+      "success": "Success",
+      "failed": "Failed"
+    }
   }
 }

@@ -203,6 +203,7 @@ export function OperationLogsTable() {
   const table = useReactTable({
     data: query.data?.items ?? [],
     columns,
+    defaultColumn: { enableSorting: false },
     rowCount: query.data?.total ?? 0,
     state: { pagination, globalFilter, columnFilters, columnVisibility },
     manualPagination: true,

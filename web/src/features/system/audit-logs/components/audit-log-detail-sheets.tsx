@@ -45,7 +45,7 @@ function StatusPill({ ok, label }: { ok: boolean; label: string | number }) {
   )
 }
 
-function InlineCopy({ value }: { value: string }) {
+function InlineCopy({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
   if (!value) return null
 
@@ -58,7 +58,7 @@ function InlineCopy({ value }: { value: string }) {
         setTimeout(() => setCopied(false), 1500)
       }}
       className='inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
-      aria-label='Copy'
+      aria-label={label}
     >
       {copied ? (
         <Check className='h-3.5 w-3.5 text-emerald-500' />
@@ -74,11 +74,13 @@ function InfoRow({
   value,
   mono = false,
   copyable,
+  copyLabel = 'Copy',
 }: {
   label: string
   value: React.ReactNode
   mono?: boolean
   copyable?: string
+  copyLabel?: string
 }) {
   return (
     <div className='grid grid-cols-[112px_1fr] items-baseline gap-4 py-2 text-sm'>
@@ -93,7 +95,7 @@ function InfoRow({
         >
           {value || '-'}
         </span>
-        {copyable ? <InlineCopy value={copyable} /> : null}
+        {copyable ? <InlineCopy value={copyable} label={copyLabel} /> : null}
       </dd>
     </div>
   )
@@ -149,7 +151,10 @@ export function OperationLogDetailSheet({
                   {fullPath}
                 </code>
               </div>
-              <InlineCopy value={`${log.method} ${fullPath}`} />
+              <InlineCopy
+                value={`${log.method} ${fullPath}`}
+                label={t('system.auditLogs.copy')}
+              />
             </div>
 
             {log.error_message && (
@@ -178,12 +183,14 @@ export function OperationLogDetailSheet({
                 value={log.request_id || '-'}
                 mono
                 copyable={log.request_id}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userId')}
                 value={log.user_id || '-'}
                 mono
                 copyable={log.user_id ?? undefined}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userRole')}
@@ -194,6 +201,7 @@ export function OperationLogDetailSheet({
                 value={log.client_ip || '-'}
                 mono
                 copyable={log.client_ip}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userAgent')}
@@ -238,7 +246,12 @@ export function LoginLogDetailSheet({
               {t('system.auditLogs.detail.loginTitle')}
             </SheetTitle>
             {log && (
-              <StatusPill ok={log.status === 'success'} label={log.status} />
+              <StatusPill
+                ok={log.status === 'success'}
+                label={t(`system.auditLogs.statuses.${log.status}`, {
+                  defaultValue: log.status,
+                })}
+              />
             )}
           </div>
           {log && (
@@ -265,31 +278,37 @@ export function LoginLogDetailSheet({
             <dl className='space-y-1'>
               <InfoRow
                 label={t('system.auditLogs.columns.event')}
-                value={log.event}
+                value={t(`system.auditLogs.events.${log.event}`, {
+                  defaultValue: log.event,
+                })}
                 mono
               />
               <InfoRow
                 label={t('system.auditLogs.columns.email')}
                 value={log.email || '-'}
                 copyable={log.email}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.requestId')}
                 value={log.request_id || '-'}
                 mono
                 copyable={log.request_id}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userId')}
                 value={log.user_id || '-'}
                 mono
                 copyable={log.user_id ?? undefined}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.columns.clientIp')}
                 value={log.client_ip || '-'}
                 mono
                 copyable={log.client_ip}
+                copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userAgent')}

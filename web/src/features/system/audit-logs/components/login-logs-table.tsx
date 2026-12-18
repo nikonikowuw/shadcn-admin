@@ -117,7 +117,13 @@ export function LoginLogsTable() {
           title={t('system.auditLogs.columns.event')}
         />
       ),
-      cell: ({ row }) => <Badge variant='outline'>{row.original.event}</Badge>,
+      cell: ({ row }) => (
+        <Badge variant='outline'>
+          {t(`system.auditLogs.events.${row.original.event}`, {
+            defaultValue: row.original.event,
+          })}
+        </Badge>
+      ),
     },
     {
       accessorKey: 'status',
@@ -134,7 +140,9 @@ export function LoginLogsTable() {
             row.original.status === 'success' ? 'default' : 'destructive'
           }
         >
-          {row.original.status}
+          {t(`system.auditLogs.statuses.${row.original.status}`, {
+            defaultValue: row.original.status,
+          })}
         </Badge>
       ),
     },
@@ -188,6 +196,7 @@ export function LoginLogsTable() {
   const table = useReactTable({
     data: query.data?.items ?? [],
     columns,
+    defaultColumn: { enableSorting: false },
     rowCount: query.data?.total ?? 0,
     state: { pagination, globalFilter, columnFilters, columnVisibility },
     manualPagination: true,
@@ -215,11 +224,17 @@ export function LoginLogsTable() {
             columnId: 'event',
             title: t('system.auditLogs.columns.event'),
             options: [
-              { label: 'login', value: 'login' },
-              { label: 'logout', value: 'logout' },
-              { label: 'register', value: 'register' },
-              { label: 'setup', value: 'setup' },
-              { label: 'refresh_failed', value: 'refresh_failed' },
+              { label: t('system.auditLogs.events.login'), value: 'login' },
+              { label: t('system.auditLogs.events.logout'), value: 'logout' },
+              {
+                label: t('system.auditLogs.events.register'),
+                value: 'register',
+              },
+              { label: t('system.auditLogs.events.setup'), value: 'setup' },
+              {
+                label: t('system.auditLogs.events.refresh_failed'),
+                value: 'refresh_failed',
+              },
             ],
           },
           {

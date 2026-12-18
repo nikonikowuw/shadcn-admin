@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 
 interface JsonViewerProps {
@@ -97,6 +98,7 @@ function renderJsonValue(value: unknown, depth = 0): React.ReactNode {
 }
 
 export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
+  const { t } = useTranslation()
   const [mode, setMode] = useState<'pretty' | 'raw'>('pretty')
   const [copied, setCopied] = useState(false)
 
@@ -162,6 +164,7 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
               size='icon'
               className='h-7 w-7 text-muted-foreground hover:text-foreground'
               onClick={handleCopy}
+              aria-label={t('system.auditLogs.copy')}
             >
               {copied ? (
                 <Check className='h-4 w-4 text-emerald-500' />
