@@ -1,6 +1,6 @@
 # 认证与安全规范
 
-> 状态：已在 `server/internal/modules/auth/` 落地并通过真实 PostgreSQL 集成测试（含注册/登录/刷新轮换/复用检测家族吊销/CSRF 防护/`argon2id`/角色守卫）。
+> 状态：已在 `server/internal/modules/auth/`、`role/`、`permission/`、`apikey/` 与 `mcp/` 落地并通过单测与真实 PostgreSQL 集成测试（含注册/登录/刷新轮换/复用检测家族吊销/CSRF 防护/`argon2id`/RBAC 守卫/个人 API Key 与无状态 MCP 鉴权）。
 
 ## 1. 双 Token 认证机制
 
@@ -19,5 +19,15 @@
 ## 3. 密码与权限边界
 
 - 密码哈希统一使用 **`argon2id`**（使用 `crypto/rand` 生成随机盐，比较采用恒定时间比对）。
-- 底座内置最小角色集合（`user` / `admin`）与路由级角色守卫中间件，角色声明随鉴权上下文写入 `r.Context()`。
+- 底座内置基础角色（`user` / `admin`）与数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），通过 `auth.RequirePermission` 中间件与 `RequireRole` 守卫执行接口鉴权。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
+
+## 4. 个人 API Key 与 MCP 鉴权契约
+
+- **个人 API Key（`apikey`）**：
+  - 使用 `sk_` 固定前缀 + `crypto/rand` 生成；数据库仅持久化 SHA-256 哈希与脱敏前后缀，原始密钥仅在创建响应返回一次。
+  - 同一用户下的未吊销 Key 名称按大小写不敏感唯一；签发时强制校验申请 `scopes` 为调用者当前有效权限的子集；用户被禁用时同步吊销其名下全部有效 API Key 与 Refresh Session。
+- **MCP Streamable HTTP 鉴权（`mcp`）**：
+  - `AuthenticateMCP` 接受个人 API Key（`sk_...`）或 Bearer Access JWT；校验失败统一返回标准 `AppError` 401。
+  - `NewHTTPHandler` 必须启用 `Stateless: true, JSONResponse: true`，确保每次 `tools/call` 均使用当次 HTTP 请求的认证上下文与 `scopes`（防止有状态模式下初始化上下文冻结、跨用户 `Mcp-Session-Id` 劫持，以及长连接 SSE 与 `http.Server.WriteTimeout` 冲突）。
+  - 工具执行前必须经 `checkToolPermission` 取 **API Key `scopes`（如使用 `sk_`）与用户实时 RBAC 权限（`HasPermission`）的交集**；`/mcp` 路由组与 `/api/v1` 一致启用 `RateLimiter`。

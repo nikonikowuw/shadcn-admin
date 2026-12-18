@@ -36,7 +36,7 @@
 ## 2. 错误码规范
 
 - 业务错误码采用 `SCREAMING_SNAKE_CASE` 语义化字符串（如 `VALIDATION_FAILED`、`AUTH_TOKEN_EXPIRED`、`AUTH_INVALID_CREDENTIALS`、`RESOURCE_NOT_FOUND`、`RESOURCE_CONFLICT`、`INTERNAL_ERROR`）。
-- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`ITEM_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
+- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`USER_*`、`ROLE_*`、`PERMISSION_*`、`AUDIT_LOG_*`、`API_KEY_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
 - 模块专属错误码词条由模块自身持有并内嵌（`server/internal/modules/<domain>/locales/`），不得写入 `server/internal/platform/i18n/locales/`；模块导出 `LocaleBundles()`，由 `server/internal/app` 装配阶段显式合并进统一 `i18n.Catalog`，同 locale 重复 Key 启动期 fail-fast。
 
 ## 3. 全链路 5 层统一错误处理
@@ -54,3 +54,8 @@
    - `401` 交由 Single-Flight 并发刷新锁处理（登录与刷新接口本身除外）。
    - TanStack Query 全局 `QueryCache` / `MutationCache` `onError` 默认弹出带 `requestId`（源自 `X-Request-ID` 头）的统一 Toast；表单自行处理 `VALIDATION_FAILED` 字段回显时不重复弹全局 Toast。
    - 顶层 React `ErrorBoundary` 兜底渲染异常，禁止白屏崩溃。
+
+## 4. `/mcp` Streamable HTTP 契约
+
+- `/mcp` 端点独立于 `/api/v1` REST 路由，运行在无状态 JSON-RPC 模式（`Stateless: true, JSONResponse: true`），经 `RateLimiter` 与 `AuthenticateMCP` 中间件守卫。
+- HTTP 认证与限流阶段失败通过 `httpx.Responder` 输出标准 `AppError` JSON 与 `X-Request-ID`；MCP 工具执行失败必须在返回 `CallToolResult` 前经 `sanitizeToolError` 脱敏，仅暴露 `4xx` 安全错误码与文案，对 `5xx` 或非 `AppError` 仅服务端记录日志并固定返回 `INTERNAL_ERROR: internal server error`，严禁泄露 `AppError.Cause`（如底层 SQL 错误）。

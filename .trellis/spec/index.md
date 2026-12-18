@@ -1,6 +1,6 @@
 # Tianshu 项目规范总索引
 
-> 状态：阶段 1–4 全部落地验证（工程地基与门禁、`auth`/`item` 模块与独立 `sqlc`、React 管理控制台与单二进制嵌入、`init.sh`/`clean-example.sh`/`make dev`/多阶段 `Dockerfile` 与 `AGENTS.md`）。
+> 状态：已落地验证（工程地基与门禁、`auth`/`user`/`role`/`permission`/`auditlog`/`apikey`/`mcp` 模块与独立 `sqlc`、React 管理控制台与单二进制嵌入、`init.sh`/`make dev`/多阶段 `Dockerfile` 与 `AGENTS.md`）。
 
 | 规范域       | 索引路径                                         | 覆盖内容                                                                        |
 | :----------- | :----------------------------------------------- | :------------------------------------------------------------------------------ |

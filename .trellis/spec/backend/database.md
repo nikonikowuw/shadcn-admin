@@ -1,6 +1,6 @@
 # 数据库与持久化规范
 
-> 状态：已落地验证（`server/migrations/00001–00003`、`sqlc` 强类型生成、`pgx.NamedArgs` 动态筛选排序与真实 PG 集成测试全部通过）。
+> 状态：已落地验证（`server/migrations/00001–00011`、`sqlc` 按模块强类型生成、`pgx.NamedArgs` 动态筛选排序与真实 PG 集成测试全部通过）。
 
 ## 1. 数据库引擎与迁移
 

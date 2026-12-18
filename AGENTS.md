@@ -34,9 +34,10 @@ Start from [`.trellis/spec/index.md`](.trellis/spec/index.md) before modifying a
 
 - **Backend (`server/`)**:
   - `server/internal/platform/` contains cross-cutting packages (`apperr`, `config`, `database`, `httpx`, `i18n`, `logger`, `middleware`, `security`). Platform packages must NEVER import `server/internal/modules/*` (enforced by `.golangci.yml` `depguard`).
-  - `server/internal/modules/<domain>/` holds self-contained vertical slices (`routes.go`, `handler.go`, `service.go`, `repo.go`, `dto.go`, `errors.go`, `queries.sql`, `internal/<domain>db/`).
+  - `server/internal/modules/<domain>/` holds self-contained vertical slices (`auth`, `user`, `role`, `permission`, `auditlog`, `apikey`: `routes.go`, `handler.go`, `service.go`, `repo.go`, `dto.go`, `errors.go`, `queries.sql`, `internal/<domain>db/`). Pure protocol adapters such as `mcp` omit DB/migrations/`sqlc` and consume narrow service interfaces.
+  - `server/internal/app/` wires `/api/v1` modules and mounts `/mcp` behind `RateLimiter` + `mcp.AuthenticateMCP`.
   - `server/migrations/` is the single database schema source of truth (`goose` embedded migrations).
-  - Each module defines its own `sqlc` target in `sqlc.yaml` generating into `internal/<domain>db/`.
+  - Each DB-backed module defines its own `sqlc` target in `sqlc.yaml` generating into `internal/<domain>db/`.
 - **Frontend (`web/`)**:
   - `web/src/lib/api-client.ts` is the sole HTTP entrypoint (`baseUrl` defaults to `/api/v1`, attaches `Accept-Language`, holds Access JWT in memory only, enforces Single-Flight 401 refresh lock).
   - `web/src/lib/datetime.ts` converts backend UTC RFC3339 timestamps into the user's browser timezone and active `react-i18next` locale via native `Intl`.
@@ -44,9 +45,9 @@ Start from [`.trellis/spec/index.md`](.trellis/spec/index.md) before modifying a
 
 ## Non-Negotiable Contracts
 
-- **HTTP & Errors**: Pure HTTP status codes (`200`/`201`/`204`/`4xx`/`5xx`) with NO `{ data, meta, request_id }` envelope. Every response carries `X-Request-ID`. Errors return `{ code, message, details? }`.
+- **HTTP & Errors**: Pure HTTP status codes (`200`/`201`/`204`/`4xx`/`5xx`) with NO `{ data, meta, request_id }` envelope. Every response carries `X-Request-ID`. Errors return `{ code, message, details? }`. `/mcp` runs stateless Streamable HTTP (`Stateless: true, JSONResponse: true`) and must sanitize tool errors via `sanitizeToolError` so `AppError.Cause` is never exposed to MCP clients.
 - **SQL & PostgreSQL 17**: Explicit column lists (no `SELECT *`), UUIDv7 primary keys, `TIMESTAMPTZ` everywhere, `pgx.NamedArgs` via `WhereBuilder` + static sort allowlists for dynamic queries, no N+1 loops.
-- **Auth & Security**: Short-lived Access JWT in browser memory only (never `localStorage`), opaque Refresh Token in `HttpOnly; SameSite=Lax` cookie rotated with `FOR UPDATE` + family revocation on reuse, `OriginCSRF` middleware, `argon2id` passwords.
+- **Auth & Security**: Short-lived Access JWT in browser memory only (never `localStorage`), opaque Refresh Token in `HttpOnly; SameSite=Lax` cookie rotated with `FOR UPDATE` + family revocation on reuse, `OriginCSRF` middleware, `argon2id` passwords, RBAC (`auth.RequirePermission`), SHA-256 hashed scoped `sk_` personal API keys (auto-revoked on user disable), and stateless per-request MCP auth (`AuthenticateMCP` + API key scope ∩ RBAC permission).
 - **i18n**: Frontend `en-US.json` / `zh-CN.json` and every backend locale directory (`server/internal/platform/i18n/locales/` plus each module's `locales/`) must keep 100% symmetric keys (enforced by `web/scripts/check-i18n.mjs`); modules own their own error message locale files.
 
 ## Common Commands
@@ -54,10 +55,12 @@ Start from [`.trellis/spec/index.md`](.trellis/spec/index.md) before modifying a
 ```bash
 make hooks          # Enable .githooks (pre-commit + commit-msg)
 make db-up          # Start local PostgreSQL 17 (dev + test DBs)
+make migrate-up     # Run embedded goose migrations
 make dev            # Run Go backend + Vite frontend concurrently
 make sqlc           # Regenerate per-module sqlc typed queries
 make check          # Full gate: sqlc-verify, golangci-lint, Go unit tests, tsc, ESLint, Prettier, i18n:check, Vitest
 make test-int       # Real PostgreSQL integration tests (-tags=integration)
+make vuln           # Scan Go dependencies with govulncheck
 make build          # Build Vite assets + single binary with -tags embed_web
 make init NAME=my-app MODULE=github.com/org/my-app
 ```

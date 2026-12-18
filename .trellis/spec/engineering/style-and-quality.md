@@ -1,10 +1,10 @@
 # 代码风格、静态校验、测试与交付门禁规范
 
-> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile`（含 `init` / `clean-example` / `dev` / `build`）、`scripts/{init,clean-example}.sh`、多阶段 `Dockerfile` 与 `.github/workflows/ci.yml` 均已全部落地验证。
+> 状态：全栈静态检查与门禁（Go `.golangci.yml` v2 + `sqlc vet` + 单测/PG 集成测试，前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）、`.githooks/`、`Makefile`（含 `init` / `dev` / `build`）、`scripts/init.sh`、多阶段 `Dockerfile` 与 `.github/workflows/ci.yml` 均已全部落地验证。
 
 ## 1. Go Style 与静态分析（`.golangci.yml` v2 + `govulncheck`）
 
-- **格式与导入**：启用 `gofumpt` 与 `goimports`（标准库 / 第三方 / 本模块三段排序）。
+- **格式与导入**：启用 `gofumpt` 与 `gci`（标准库 / 第三方 / `tianshu` 本模块三段排序）。
 - **正确性与资源泄漏拦截**：启用 `govet`、`staticcheck`、`errcheck`、`errorlint`、`bodyclose`、`sqlclosecheck`、`nilerr`、`contextcheck`、`noctx`、`exhaustive`。
 - **安全与可读性**：启用 `gosec`、`revive`、`gocritic`、`misspell`，并在门禁中运行 `govulncheck` 扫描已知 CVE。
 - **架构边界硬拦截（`depguard`）**：
@@ -21,18 +21,18 @@
 ## 3. 测试分层策略
 
 - **后端单测（`make test-unit`）**：纯内存逻辑测试，零外部依赖秒跑。
-- **后端集成测试（`make test-int`）**：直连 `docker-compose.yml` 中的独立测试 PostgreSQL（`TEST_DATABASE_URL`），覆盖真实迁移、`auth` 与 `item` 全链路 HTTP → Service → `sqlc`/`pgx` → PG（含唯一约束冲突与事务行为），每用例独立隔离清理。
-- **前端测试**：使用 `Vitest`，必须覆盖 `apiClient` 401 Single-Flight 并发刷新锁等核心模块。
+- **后端集成测试（`make test-int`）**：直连 `docker-compose.yml` 中的独立测试 PostgreSQL（`TEST_DATABASE_URL`），覆盖真实迁移、`auth`、`apikey`、`auditlog` 等全链路 HTTP → Service → `sqlc`/`pgx` → PG（含唯一约束冲突与事务行为），每用例独立隔离清理。
+- **前端测试**：使用 `Vitest` 浏览器模式（首次需执行 `make test-browser-install`），必须覆盖 `apiClient` 401 Single-Flight 并发刷新锁等核心模块。
 
 ## 4. `Makefile` 统一快速启动与门禁
 
 - 根目录 `Makefile` 作为人机共用的唯一标准命令入口，至少提供：
-  - `make dev`：起本地 Docker PG → 执行迁移 → 并行启动 Go（`air`）与 Vite 热重载。
-  - `make init`：一键初始化新项目标识（Go module、项目名、环境变量前缀、Docker 名，可选重置 Git）。
-  - `make clean-example`：一键干净剥离 `item` 示例模块（后端、迁移、前端、测试）。
-  - `make sqlc` / `make migrate-up`：重新生成 `sqlc` 代码 / 执行数据库迁移。
+  - `make db-up` / `make migrate-up` / `make dev`：起本地 Docker PG → 执行迁移 → 并行启动 Go（`air`）与 Vite 热重载。
+  - `make init`：一键初始化新项目标识（Go module、项目名、环境变量前缀、Docker 名与本地 `.env`）。
+  - `make sqlc` / `make sqlc-verify`：重新生成各模块 `sqlc` 代码 / 校验查询与生成物漂移。
   - `make test-unit` / `make test-int`：分跑单测与真实 PG 集成测试。
-  - `make check`：完整质量门禁（`sqlc` 校验 + `golangci-lint` + `test-unit` + 前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）。
+  - `make check`：完整质量门禁（`sqlc-verify` + `golangci-lint` + `test-unit` + 前端 `tsc` + `ESLint` + `Prettier` + `i18n:check` + `Vitest`）。
+  - `make vuln`：`govulncheck ./...` 漏洞扫描。
   - `make build`：构建前端产物并以 `-tags embed_web` 编译单二进制可执行文件。
 
 ## 5. 本地 Git Hook 与 CI
