@@ -9,5 +9,6 @@
   "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action",
   "AUTH_INVALID_CURRENT_PASSWORD": "Current password is incorrect",
   "AUTH_PASSWORD_UNCHANGED": "New password must be different from the current password",
-  "AUTH_SESSION_NOT_FOUND": "Session not found or already revoked"
+  "AUTH_SESSION_NOT_FOUND": "Session not found or already revoked",
+  "AUTH_REGISTRATION_DISABLED": "Self-service registration is currently disabled"
 }

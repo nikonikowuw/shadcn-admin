@@ -29,6 +29,7 @@ const (
 	CodeInvalidCurrentPassword = "AUTH_INVALID_CURRENT_PASSWORD"
 	CodePasswordUnchanged      = "AUTH_PASSWORD_UNCHANGED"
 	CodeSessionNotFound        = "AUTH_SESSION_NOT_FOUND"
+	CodeRegistrationDisabled   = "AUTH_REGISTRATION_DISABLED"
 )
 
 func errEmailAlreadyExists() *apperr.AppError {
@@ -81,4 +82,8 @@ func errPasswordUnchanged() *apperr.AppError {
 
 func errSessionNotFound() *apperr.AppError {
 	return apperr.NotFound(CodeSessionNotFound, "session not found or already revoked")
+}
+
+func errRegistrationDisabled() *apperr.AppError {
+	return apperr.Forbidden(CodeRegistrationDisabled, "self-service registration is currently disabled")
 }

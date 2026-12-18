@@ -152,6 +152,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	sysconfigSvc := sysconfig.NewService(sysconfigRepo)
 	sysconfigHandler := sysconfig.NewHandler(sysconfigSvc, res, authMW, permMW)
 
+	policyAdapter := sysconfigPolicy{svc: sysconfigSvc, log: log}
+	authSvc.WithPolicyReader(policyAdapter)
+	userSvc.WithPasswordMinLength(policyAdapter.PasswordMinLength)
+
 	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
 	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions)
 	userSvc.WithSessionRevokeHooks(authSvc.RevokeUserSessions)
@@ -191,9 +195,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		},
 		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,
-		AuditMW:     auditlog.Middleware(auditlogRecorder, ipResolver),
-		MCPHandler:  mcpHandler,
-		MCPAuthMW:   mcpAuthMW,
+		AuditMW: auditlog.Middleware(
+			auditlogRecorder,
+			ipResolver,
+			auditlog.WithConfigRedaction(sysconfigSvc.LookupConfigKeyByID, sysconfig.IsSensitiveKey),
+		),
+		MCPHandler: mcpHandler,
+		MCPAuthMW:  mcpAuthMW,
 	}), nil
 }
 
@@ -226,6 +234,47 @@ func loadCatalog() (*i18n.Catalog, error) {
 	}
 
 	return i18n.NewCatalog(bundles...)
+}
+
+type sysconfigPolicy struct {
+	svc *sysconfig.Service
+	log *slog.Logger
+}
+
+func (p sysconfigPolicy) RegistrationEnabled(ctx context.Context) (bool, error) {
+	enabled, found, err := p.svc.LookupBool(ctx, "feature.registration_enabled")
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return true, nil
+	}
+	return enabled, nil
+}
+
+func (p sysconfigPolicy) PasswordMinLength(ctx context.Context) (int, error) {
+	n, found, err := p.svc.LookupInt(ctx, "security.password_min_length")
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return security.MinPasswordLength, nil
+	}
+	return n, nil
+}
+
+func (p sysconfigPolicy) SessionTTLDisplay(ctx context.Context) string {
+	val, found, err := p.svc.LookupString(ctx, "security.session_ttl_display")
+	if err != nil {
+		if p.log != nil {
+			p.log.WarnContext(ctx, "failed to load security.session_ttl_display", slog.Any("error", err))
+		}
+		return ""
+	}
+	if !found {
+		return ""
+	}
+	return val
 }
 
 // NewWithDependencies constructs an App from explicit dependencies (also used by unit/HTTP tests).

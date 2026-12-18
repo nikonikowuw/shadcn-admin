@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -50,12 +52,20 @@ type Store interface {
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 }
 
+// PolicyReader supplies dynamic runtime security and feature settings to auth.
+type PolicyReader interface {
+	RegistrationEnabled(ctx context.Context) (bool, error)
+	PasswordMinLength(ctx context.Context) (int, error)
+	SessionTTLDisplay(ctx context.Context) string
+}
+
 // Service orchestrates authentication workflows, token rotation, and user profile updates.
 type Service struct {
-	repo Store
-	jwt  *security.JWTManager
-	cfg  config.AuthConfig
-	log  *slog.Logger
+	repo   Store
+	jwt    *security.JWTManager
+	cfg    config.AuthConfig
+	log    *slog.Logger
+	policy PolicyReader
 }
 
 // NewService constructs an auth Service.
@@ -71,8 +81,52 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 	}
 }
 
+// WithPolicyReader attaches a runtime policy source backed by sysconfig.
+func (s *Service) WithPolicyReader(policy PolicyReader) *Service {
+	s.policy = policy
+	return s
+}
+
+func (s *Service) passwordMinLength(ctx context.Context) (int, error) {
+	if s.policy == nil {
+		return security.MinPasswordLength, nil
+	}
+	n, err := s.policy.PasswordMinLength(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return security.ClampPasswordMinLength(n), nil
+}
+
+func (s *Service) validatePasswordMinLength(ctx context.Context, field, password string) error {
+	minLen, err := s.passwordMinLength(ctx)
+	if err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(password) < minLen {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{
+			Field: field,
+			Tag:   "min",
+			Param: strconv.Itoa(minLen),
+		}})
+	}
+	return nil
+}
+
 // Register creates a standard user account and opens an authenticated session.
 func (s *Service) Register(ctx context.Context, req RegisterRequest, meta SessionMetadata) (SessionResult, error) {
+	if s.policy != nil {
+		enabled, err := s.policy.RegistrationEnabled(ctx)
+		if err != nil {
+			return SessionResult{}, err
+		}
+		if !enabled {
+			return SessionResult{}, errRegistrationDisabled()
+		}
+	}
+	if err := s.validatePasswordMinLength(ctx, "password", req.Password); err != nil {
+		return SessionResult{}, err
+	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
@@ -445,6 +499,9 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 
 	resp.Permissions = permCodes
 	resp.Menus = menus
+	if s.policy != nil {
+		resp.SessionTTLDisplay = s.policy.SessionTTLDisplay(ctx)
+	}
 	return resp, nil
 }
 
@@ -558,6 +615,9 @@ func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRe
 // ChangePassword verifies current credentials, updates the user's password hash,
 // and revokes all active refresh tokens so every session must re-authenticate.
 func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req ChangePasswordRequest) error {
+	if minErr := s.validatePasswordMinLength(ctx, "new_password", req.NewPassword); minErr != nil {
+		return minErr
+	}
 	user, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
 		return err

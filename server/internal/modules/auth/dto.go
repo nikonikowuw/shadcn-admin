@@ -34,15 +34,16 @@ type ChangePasswordRequest struct {
 
 // UserResponse is the public API representation of a user with UTC timestamps.
 type UserResponse struct {
-	ID          uuid.UUID   `json:"id"`
-	Email       string      `json:"email"`
-	DisplayName string      `json:"display_name"`
-	Role        string      `json:"role"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
-	Roles       []string    `json:"roles"`
-	Permissions []string    `json:"permissions"`
-	Menus       []*MenuNode `json:"menus"`
+	ID                uuid.UUID   `json:"id"`
+	Email             string      `json:"email"`
+	DisplayName       string      `json:"display_name"`
+	Role              string      `json:"role"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
+	Roles             []string    `json:"roles"`
+	Permissions       []string    `json:"permissions"`
+	Menus             []*MenuNode `json:"menus"`
+	SessionTTLDisplay string      `json:"session_ttl_display,omitempty"`
 }
 
 // MenuNode represents a hierarchical navigation menu item derived from RBAC permissions.

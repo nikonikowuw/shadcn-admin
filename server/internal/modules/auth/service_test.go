@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -522,5 +523,96 @@ func TestServiceSessions(t *testing.T) {
 	}
 	if store.keptFamilyID != fam1 || store.revokedUserID != uid {
 		t.Fatalf("expected keep=%s user=%s, got keep=%s user=%s", fam1, uid, store.keptFamilyID, store.revokedUserID)
+	}
+}
+
+type stubPolicyReader struct {
+	registrationEnabled bool
+	registrationErr     error
+	passwordMinLength   int
+	passwordMinErr      error
+	sessionTTLDisplay   string
+}
+
+func (p stubPolicyReader) RegistrationEnabled(_ context.Context) (bool, error) {
+	return p.registrationEnabled, p.registrationErr
+}
+
+func (p stubPolicyReader) PasswordMinLength(_ context.Context) (int, error) {
+	return p.passwordMinLength, p.passwordMinErr
+}
+
+func (p stubPolicyReader) SessionTTLDisplay(_ context.Context) string { return p.sessionTTLDisplay }
+
+func TestServicePolicyEnforcement(t *testing.T) {
+	store := &stubAuthStore{}
+	svc, _ := newUnitAuthService(t, store)
+	svc.WithPolicyReader(stubPolicyReader{
+		registrationEnabled: false,
+		passwordMinLength:   12,
+		sessionTTLDisplay:   "14d",
+	})
+
+	// Disabled registration blocks signup with 403 AUTH_REGISTRATION_DISABLED.
+	_, err := svc.Register(context.Background(), RegisterRequest{
+		Email:       "new@example.com",
+		Password:    "StrongPass1234!",
+		DisplayName: "New User",
+	}, SessionMetadata{})
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusForbidden || appErr.Code != CodeRegistrationDisabled {
+		t.Fatalf("expected 403 %s, got %v", CodeRegistrationDisabled, err)
+	}
+
+	// Policy read error must NOT fail-open and allow registration.
+	svc.WithPolicyReader(stubPolicyReader{
+		registrationEnabled: true,
+		registrationErr:     apperr.Internal(errors.New("db unavailable")),
+		passwordMinLength:   12,
+	})
+	if _, regErr := svc.Register(context.Background(), RegisterRequest{
+		Email:       "new@example.com",
+		Password:    "StrongPass1234!",
+		DisplayName: "New User",
+	}, SessionMetadata{}); regErr == nil {
+		t.Fatal("expected registration to fail closed when policy reader returns an error")
+	}
+
+	// Enabled registration enforces configured password minimum length.
+	svc.WithPolicyReader(stubPolicyReader{
+		registrationEnabled: true,
+		passwordMinLength:   12,
+		sessionTTLDisplay:   "14d",
+	})
+	_, err = svc.Register(context.Background(), RegisterRequest{
+		Email:       "new@example.com",
+		Password:    "short123",
+		DisplayName: "New User",
+	}, SessionMetadata{})
+	appErr, ok = apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected 422 VALIDATION_FAILED for short password, got %v", err)
+	}
+	if len(appErr.Details) != 1 || appErr.Details[0].Param != "12" {
+		t.Fatalf("expected min=12 detail, got %+v", appErr.Details)
+	}
+
+	// ChangePassword rejects too-short new_password before running argon2id verification.
+	uid, _ := security.NewID()
+	store.userByID = authdb.User{ID: uid, Email: "u@example.com", DisplayName: "User", Role: RoleUser, Status: "active"}
+	if chErr := svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
+		CurrentPassword: "OldPassword!1",
+		NewPassword:     "short123",
+	}); chErr == nil {
+		t.Fatal("expected ChangePassword to reject password shorter than policy minimum")
+	}
+
+	// GetMe exposes session_ttl_display from runtime policy.
+	me, err := svc.GetMe(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("GetMe: %v", err)
+	}
+	if me.SessionTTLDisplay != "14d" {
+		t.Fatalf("expected session_ttl_display='14d', got %q", me.SessionTTLDisplay)
 	}
 }

@@ -2,7 +2,9 @@ package user
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -38,15 +40,41 @@ type Store interface {
 
 // Service implements user management business logic.
 type Service struct {
-	repo               Store
-	disableHooks       []DisableHook
-	passwordResetHooks []PasswordResetHook
-	sessionRevokeHooks []SessionRevokeHook
+	repo                Store
+	disableHooks        []DisableHook
+	passwordResetHooks  []PasswordResetHook
+	sessionRevokeHooks  []SessionRevokeHook
+	passwordMinLengthFn func(ctx context.Context) (int, error)
 }
 
 // NewService constructs a user service.
 func NewService(repo Store) *Service {
 	return &Service{repo: repo}
+}
+
+// WithPasswordMinLength attaches a dynamic minimum password length policy.
+func (s *Service) WithPasswordMinLength(fn func(ctx context.Context) (int, error)) *Service {
+	s.passwordMinLengthFn = fn
+	return s
+}
+
+func (s *Service) validatePasswordMinLength(ctx context.Context, field, password string) error {
+	minLen := security.MinPasswordLength
+	if s.passwordMinLengthFn != nil {
+		configured, err := s.passwordMinLengthFn(ctx)
+		if err != nil {
+			return err
+		}
+		minLen = security.ClampPasswordMinLength(configured)
+	}
+	if utf8.RuneCountInString(password) < minLen {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{
+			Field: field,
+			Tag:   "min",
+			Param: strconv.Itoa(minLen),
+		}})
+	}
+	return nil
 }
 
 // WithDisableHooks registers hooks called whenever a user is transitioned to disabled.
@@ -99,6 +127,9 @@ func (s *Service) List(ctx context.Context, query ListQuery) (ListResponse, erro
 
 // Create creates a new user.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
+	if err := s.validatePasswordMinLength(ctx, "password", req.Password); err != nil {
+		return DTO{}, err
+	}
 	status := req.Status
 	if status == "" {
 		status = StatusActive
@@ -160,6 +191,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 
 // ResetPassword replaces a user's password hash and revokes active sessions via registered hooks.
 func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, req ResetPasswordRequest) error {
+	if err := s.validatePasswordMinLength(ctx, "new_password", req.NewPassword); err != nil {
+		return err
+	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return errNotFound()
