@@ -17,7 +17,6 @@ import (
 	"tianshu/server/internal/modules/apikey"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
-	"tianshu/server/internal/modules/item"
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
@@ -119,10 +118,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		return nil, fmt.Errorf("seed rbac: %w", err)
 	}
 
-	itemRepo := item.NewRepo(pool)
-	itemSvc := item.NewService(itemRepo)
-	itemHandler := item.NewHandler(itemSvc, res, authMW)
-
 	permissionRepo := permission.NewRepo(pool)
 	permissionSvc := permission.NewService(permissionRepo)
 	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW)
@@ -147,7 +142,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
 
 	mcpHandler := mcp.NewHTTPHandler(mcp.Deps{
-		Items:     itemSvc,
 		Users:     userSvc,
 		Roles:     roleSvc,
 		AuditLogs: auditlogSvc,
@@ -166,7 +160,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		WebHandler: web.Handler(),
 		Modules: []RouteRegistrar{
 			authHandler,
-			itemHandler,
 			permissionHandler,
 			roleHandler,
 			userHandler,
@@ -201,7 +194,6 @@ func loadCatalog() (*i18n.Catalog, error) {
 		{name: "apikey", load: apikey.LocaleBundles},
 		{name: "auditlog", load: auditlog.LocaleBundles},
 		{name: "auth", load: auth.LocaleBundles},
-		{name: "item", load: item.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},
 		{name: "role", load: role.LocaleBundles},
 		{name: "user", load: user.LocaleBundles},

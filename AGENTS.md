@@ -60,5 +60,4 @@ make check          # Full gate: sqlc-verify, golangci-lint, Go unit tests, tsc,
 make test-int       # Real PostgreSQL integration tests (-tags=integration)
 make build          # Build Vite assets + single binary with -tags embed_web
 make init NAME=my-app MODULE=github.com/org/my-app
-make clean-example  # Remove sample 'item' module while keeping auth + UI shell
 ```

@@ -25,16 +25,6 @@ type ApiKey struct {
 	KeySuffix  string     `json:"key_suffix"`
 }
 
-type Item struct {
-	ID          uuid.UUID `json:"id"`
-	OwnerID     uuid.UUID `json:"owner_id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-}
-
 type LoginLog struct {
 	ID         uuid.UUID  `json:"id"`
 	RequestID  string     `json:"request_id"`

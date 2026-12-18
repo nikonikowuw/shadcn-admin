@@ -7,16 +7,13 @@ SERVER_PKG := ./server/cmd/server
 CONFIG_FILE ?= server/configs/config.yaml
 TEST_DATABASE_URL ?= postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
 
-.PHONY: help init clean-example hooks db-up db-down migrate-up sqlc sqlc-verify fmt lint vuln test-unit test-int test-browser-install check dev-server dev build-server build clean
+.PHONY: help init hooks db-up db-down migrate-up sqlc sqlc-verify fmt lint vuln test-unit test-int test-browser-install check dev-server dev build-server build clean
 
 help: ## Show available make targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 init: ## Initialize starter for a new project (NAME=myapp MODULE=github.com/org/myapp)
 	@./scripts/init.sh "$(NAME)" "$(MODULE)" "$(TITLE)"
-
-clean-example: ## Remove the sample 'item' module while keeping auth, platform, and UI shell
-	@./scripts/clean-example.sh
 
 hooks: ## Enable repository git hooks (.githooks) and commit template
 	@chmod +x .githooks/pre-commit .githooks/commit-msg

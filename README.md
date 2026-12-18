@@ -4,7 +4,6 @@ Tianshu 是一个「Go API + React 管理控制台」的全栈单体模板：后
 
 - **后端入口**：`server/cmd/server`（`-config`、`-env-file`、`-migrate-only`）
 - **前端入口**：`web/`（开发期 Vite 代理 `/api`，生产期由单二进制内嵌的 `web/dist` 提供）
-- **示例模块**：`item`（`make clean-example` 可一键剥离，保留 `auth`、平台层与 UI 骨架）
 - **规范索引**：[`.trellis/spec/index.md`](.trellis/spec/index.md)
 
 ## 目录结构
@@ -17,10 +16,10 @@ Tianshu/
 │   ├── internal/
 │   │   ├── app/                 # 应用装配、中间件链、路由与集成测试
 │   │   ├── platform/            # apperr / config / database / httpx / i18n / logger / middleware / security
-│   │   └── modules/             # 垂直切片：auth（示例：item），各自持有 sqlc 查询与 locales
+│   │   └── modules/             # 垂直切片：auth / user / role / permission / auditlog / apikey / mcp
 │   └── migrations/              # goose 嵌入迁移，数据库 schema 唯一来源
 ├── web/                         # React SPA：features/<domain>、routes、lib、i18n、embed_*.go
-├── scripts/                     # init.sh / clean-example.sh / postgres 初始化脚本
+├── scripts/                     # init.sh / postgres 初始化脚本
 ├── .githooks/                   # pre-commit / commit-msg
 ├── .github/workflows/ci.yml     # 统一 CI（质量门禁、集成测试、漏洞扫描、构建、镜像）
 ├── Makefile                     # 本地开发/测试/构建统一入口
@@ -91,7 +90,6 @@ make init NAME=acme-console MODULE=github.com/acme/console TITLE="Acme Console"
 | `make help` | 列出所有可用目标 |
 | `make hooks` | 设置 `core.hooksPath=.githooks`，启用 `pre-commit` 与 `commit-msg` |
 | `make init NAME=... MODULE=... [TITLE=...]` | 初始化新项目标识、环境变量前缀、数据库名、CI/Docker 配置与本地 `.env` |
-| `make clean-example` | 剥离示例 `item` 模块（后端/迁移/前端/路由/i18n）并校验无残留 |
 | `make db-up` | 启动本地 PostgreSQL 17 容器并确保 `tianshu_test` 存在 |
 | `make db-down` | 停止本地 PostgreSQL 容器 |
 | `make migrate-up` | 以 `-migrate-only` 运行嵌入的 goose 迁移 |
