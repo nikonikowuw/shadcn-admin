@@ -211,36 +211,36 @@ export function SystemUsersPage() {
         return (
           <div className='flex justify-end'>
             <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button variant='ghost' className='h-8 w-8 p-0'>
-                <MoreHorizontal className='h-4 w-4' />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align='end' className='w-[160px]'>
-              <PermissionGuard code='user:assign'>
-                <DropdownMenuItem onClick={() => void openAssignRoles(u)}>
-                  <Shield className='mr-2 h-4 w-4' />
-                  {t('system.users.assignRoles')}
-                </DropdownMenuItem>
-              </PermissionGuard>
-              <PermissionGuard code='user:update'>
-                <DropdownMenuItem onClick={() => setEditUser(u)}>
-                  <Pencil className='mr-2 h-4 w-4' />
-                  {t('system.common.edit')}
-                </DropdownMenuItem>
-              </PermissionGuard>
-              <PermissionGuard code='user:delete'>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className='text-destructive focus:text-destructive'
-                  onClick={() => setDeleteUser(u)}
-                >
-                  <Trash2 className='mr-2 h-4 w-4' />
-                  {t('system.common.delete')}
-                </DropdownMenuItem>
-              </PermissionGuard>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' className='h-8 w-8 p-0'>
+                  <MoreHorizontal className='h-4 w-4' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-[160px]'>
+                <PermissionGuard code='user:assign'>
+                  <DropdownMenuItem onClick={() => void openAssignRoles(u)}>
+                    <Shield className='mr-2 h-4 w-4' />
+                    {t('system.users.assignRoles')}
+                  </DropdownMenuItem>
+                </PermissionGuard>
+                <PermissionGuard code='user:update'>
+                  <DropdownMenuItem onClick={() => setEditUser(u)}>
+                    <Pencil className='mr-2 h-4 w-4' />
+                    {t('system.common.edit')}
+                  </DropdownMenuItem>
+                </PermissionGuard>
+                <PermissionGuard code='user:delete'>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className='text-destructive focus:text-destructive'
+                    onClick={() => setDeleteUser(u)}
+                  >
+                    <Trash2 className='mr-2 h-4 w-4' />
+                    {t('system.common.delete')}
+                  </DropdownMenuItem>
+                </PermissionGuard>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )
       },

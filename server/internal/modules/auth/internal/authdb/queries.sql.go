@@ -172,6 +172,20 @@ func (q *Queries) GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID,
 	return id, err
 }
 
+const getRoleIDByCodeForUpdate = `-- name: GetRoleIDByCodeForUpdate :one
+SELECT id
+FROM roles
+WHERE lower(code) = lower($1)
+FOR UPDATE
+`
+
+func (q *Queries) GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getRoleIDByCodeForUpdate, lower)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getUserByEmailLower = `-- name: GetUserByEmailLower :one
 SELECT id, email, password_hash, display_name, role, created_at, updated_at, status
 FROM users

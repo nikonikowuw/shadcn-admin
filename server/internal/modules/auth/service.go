@@ -159,6 +159,9 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 	if err != nil || !valid {
 		return SessionResult{}, errInvalidCredentials()
 	}
+	if user.Status != "active" {
+		return SessionResult{}, errInvalidCredentials()
+	}
 
 	tokenID, err := security.NewID()
 	if err != nil {
@@ -438,6 +441,9 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 		Role:         "admin",
 	})
 	if err != nil {
+		if errors.Is(err, errSystemAlreadyInitialized) {
+			return UserResponse{}, apperr.Conflict(apperr.CodeConflict, "system is already initialized")
+		}
 		var appErr *apperr.AppError
 		if errors.As(err, &appErr) && appErr.Code == apperr.CodeConflict {
 			return UserResponse{}, errEmailAlreadyExists()

@@ -11,13 +11,6 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-
-const ICON_MAP: Record<string, React.ElementType> = {
-  Settings,
-  Users,
-  Shield,
-  KeyRound,
-}
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -31,6 +24,13 @@ import {
 import { TableCell, TableRow } from '@/components/ui/table'
 import { PermissionGuard } from '@/components/permission-guard'
 import type { PermissionNode } from '../../api'
+
+const ICON_MAP: Record<string, React.ElementType> = {
+  Settings,
+  Users,
+  Shield,
+  KeyRound,
+}
 
 export function PermissionTreeRows({
   nodes,

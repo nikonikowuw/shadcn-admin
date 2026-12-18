@@ -199,38 +199,40 @@ export function SystemRolesPage() {
         return (
           <div className='flex justify-end'>
             <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button variant='ghost' className='h-8 w-8 p-0'>
-                <MoreHorizontal className='h-4 w-4' />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align='end' className='w-[180px]'>
-              <PermissionGuard code='role:assign'>
-                <DropdownMenuItem onClick={() => void openAssignPermissions(r)}>
-                  <KeyRound className='mr-2 h-4 w-4' />
-                  {t('system.roles.assignPermissions')}
-                </DropdownMenuItem>
-              </PermissionGuard>
-              <PermissionGuard code='role:update'>
-                <DropdownMenuItem onClick={() => setEditRole(r)}>
-                  <Pencil className='mr-2 h-4 w-4' />
-                  {t('system.common.edit')}
-                </DropdownMenuItem>
-              </PermissionGuard>
-              {!r.is_system && (
-                <PermissionGuard code='role:delete'>
-                  <DropdownMenuSeparator />
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' className='h-8 w-8 p-0'>
+                  <MoreHorizontal className='h-4 w-4' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-[180px]'>
+                <PermissionGuard code='role:assign'>
                   <DropdownMenuItem
-                    className='text-destructive focus:text-destructive'
-                    onClick={() => setDeleteRole(r)}
+                    onClick={() => void openAssignPermissions(r)}
                   >
-                    <Trash2 className='mr-2 h-4 w-4' />
-                    {t('system.common.delete')}
+                    <KeyRound className='mr-2 h-4 w-4' />
+                    {t('system.roles.assignPermissions')}
                   </DropdownMenuItem>
                 </PermissionGuard>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <PermissionGuard code='role:update'>
+                  <DropdownMenuItem onClick={() => setEditRole(r)}>
+                    <Pencil className='mr-2 h-4 w-4' />
+                    {t('system.common.edit')}
+                  </DropdownMenuItem>
+                </PermissionGuard>
+                {!r.is_system && (
+                  <PermissionGuard code='role:delete'>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className='text-destructive focus:text-destructive'
+                      onClick={() => setDeleteRole(r)}
+                    >
+                      <Trash2 className='mr-2 h-4 w-4' />
+                      {t('system.common.delete')}
+                    </DropdownMenuItem>
+                  </PermissionGuard>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )
       },

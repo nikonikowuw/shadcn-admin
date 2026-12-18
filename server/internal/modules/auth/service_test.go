@@ -182,6 +182,7 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 			PasswordHash: pwHash,
 			DisplayName:  "Bob",
 			Role:         RoleUser,
+			Status:       "active",
 		},
 	}
 	svc, _ = newUnitAuthService(t, store)

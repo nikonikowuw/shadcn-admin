@@ -90,6 +90,12 @@ SELECT id
 FROM roles
 WHERE lower(code) = lower($1);
 
+-- name: GetRoleIDByCodeForUpdate :one
+SELECT id
+FROM roles
+WHERE lower(code) = lower($1)
+FOR UPDATE;
+
 -- name: AssignUserRole :exec
 INSERT INTO user_roles (user_id, role_id)
 VALUES ($1, $2)
