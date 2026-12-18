@@ -80,7 +80,9 @@
       "AUTH_REFRESH_INVALID": "登录会话已失效，请重新登录",
       "AUTH_REFRESH_REUSED": "检测到异常会话复用，已强制登出，请重新登录",
       "AUTH_REFRESH_STALE": "会话已在其他标签页刷新，请重试",
-      "AUTH_FORBIDDEN_ROLE": "当前角色无权执行此操作"
+      "AUTH_FORBIDDEN_ROLE": "当前角色无权执行此操作",
+      "AUTH_INVALID_CURRENT_PASSWORD": "当前密码不正确",
+      "AUTH_PASSWORD_UNCHANGED": "新密码不能与当前密码相同"
     }
   }
 }

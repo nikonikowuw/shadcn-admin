@@ -11,6 +11,28 @@
     "displayNameDesc": "This name is shown in the header and workspace.",
     "saveSuccess": "Profile updated."
   },
+  "security": {
+    "title": "Change Password",
+    "description": "Update your password. Changing your password will sign out all active sessions.",
+    "currentPasswordLabel": "Current Password",
+    "currentPasswordPlaceholder": "Enter current password",
+    "newPasswordLabel": "New Password",
+    "newPasswordPlaceholder": "At least 8 characters",
+    "confirmPasswordLabel": "Confirm New Password",
+    "confirmPasswordPlaceholder": "Re-enter new password",
+    "submitButton": "Update Password",
+    "submittingButton": "Updating...",
+    "changePasswordSuccess": "Password updated. Please sign in again.",
+    "validation": {
+      "currentPasswordRequired": "Please enter your current password.",
+      "newPasswordRequired": "Please enter a new password.",
+      "newPasswordMin": "New password must be at least {{min}} characters long.",
+      "newPasswordMax": "New password must be at most {{max}} characters long.",
+      "newPasswordSame": "New password must be different from your current password.",
+      "confirmPasswordRequired": "Please confirm your new password.",
+      "passwordMismatch": "New passwords don't match."
+    }
+  },
   "apiKeys": {
     "navTitle": "API Keys",
     "title": "API Keys",
