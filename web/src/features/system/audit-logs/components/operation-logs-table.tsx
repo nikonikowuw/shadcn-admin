@@ -300,6 +300,11 @@ export function OperationLogsTable({ enabled = true }: { enabled?: boolean }) {
                 value: 'api-keys',
               },
               { label: t('system.auditLogs.modules.auth'), value: 'auth' },
+              {
+                label: t('system.auditLogs.modules.configs'),
+                value: 'configs',
+              },
+              { label: t('system.auditLogs.modules.dicts'), value: 'dicts' },
             ],
           },
           {

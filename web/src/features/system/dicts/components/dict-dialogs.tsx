@@ -20,6 +20,9 @@ import {
 import type { DictColor, DictItem, DictTypeItem } from '../../sysconfig-api'
 
 const DICT_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,63}$/
+const INTEGER_PATTERN = /^-?\d+$/
+const INT32_MIN = -2147483648
+const INT32_MAX = 2147483647
 const COLOR_OPTIONS: Exclude<DictColor, ''>[] = [
   'slate',
   'blue',
@@ -124,6 +127,7 @@ export function DictTypeDialog({
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 disabled={isEdit}
+                maxLength={64}
                 className='font-mono'
               />
             </div>
@@ -133,6 +137,7 @@ export function DictTypeDialog({
                 id='dict-name'
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                maxLength={100}
               />
             </div>
             <div className='grid gap-2'>
@@ -143,6 +148,7 @@ export function DictTypeDialog({
                 id='dict-desc'
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                maxLength={255}
               />
             </div>
             <div className='grid gap-2'>
@@ -245,11 +251,25 @@ export function DictItemDialog({
       setError(t('system.dicts.validation.valueRequired'))
       return
     }
+    const trimmedSort = sortOrder.trim()
+    let parsedSort = 0
+    if (trimmedSort !== '') {
+      if (!INTEGER_PATTERN.test(trimmedSort)) {
+        setError(t('system.dicts.validation.sortOrderInvalid'))
+        return
+      }
+      const n = Number(trimmedSort)
+      if (!Number.isSafeInteger(n) || n < INT32_MIN || n > INT32_MAX) {
+        setError(t('system.dicts.validation.sortOrderInvalid'))
+        return
+      }
+      parsedSort = n
+    }
     const payload = {
       label: label.trim(),
       value: value.trim(),
       color,
-      sort_order: Number.parseInt(sortOrder, 10) || 0,
+      sort_order: parsedSort,
       status,
       remark: remark.trim(),
     }
@@ -279,6 +299,7 @@ export function DictItemDialog({
                   id='item-label'
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  maxLength={100}
                 />
               </div>
               <div className='grid gap-2'>
@@ -288,6 +309,7 @@ export function DictItemDialog({
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   disabled={isSystem}
+                  maxLength={64}
                   className='font-mono'
                 />
               </div>
@@ -321,7 +343,8 @@ export function DictItemDialog({
                 <Label htmlFor='item-sort'>{t('system.dicts.sortOrder')}</Label>
                 <Input
                   id='item-sort'
-                  type='number'
+                  type='text'
+                  inputMode='numeric'
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value)}
                 />
@@ -360,6 +383,7 @@ export function DictItemDialog({
                 id='item-remark'
                 value={remark}
                 onChange={(e) => setRemark(e.target.value)}
+                maxLength={255}
               />
             </div>
 

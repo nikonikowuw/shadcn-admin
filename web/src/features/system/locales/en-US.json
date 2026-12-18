@@ -199,7 +199,9 @@
       "roles": "Roles",
       "permissions": "Permissions",
       "apiKeys": "API Keys",
-      "auth": "Auth"
+      "auth": "Auth",
+      "configs": "Parameters",
+      "dicts": "Dictionaries"
     },
     "events": {
       "login": "Login",
@@ -253,6 +255,7 @@
       "keyRequired": "Please enter a parameter key.",
       "keyInvalid": "Use letters, numbers, '.', '_', or '-' only (2-100 chars).",
       "numberInvalid": "Please enter a valid finite decimal number.",
+      "passwordMinLengthRange": "Password minimum length must be an integer between 8 and 72.",
       "jsonInvalid": "Please enter valid JSON."
     }
   },
@@ -303,7 +306,8 @@
       "codeInvalid": "Use letters, numbers, '.', '_', ':', or '-' only (2-64 chars).",
       "nameRequired": "Please enter a dictionary name.",
       "labelRequired": "Please enter a label.",
-      "valueRequired": "Please enter a value."
+      "valueRequired": "Please enter a value.",
+      "sortOrderInvalid": "Sort order must be a valid 32-bit integer."
     }
   }
 }

@@ -210,15 +210,25 @@ describe('SystemConfigsPage', () => {
     for (const key of [
       'smtp.password',
       'smtpPassword',
+      'user.passwords',
       'auth.jwt_secret',
       'jwtSecret',
       'openai.api_key',
       'openaiApiKey',
+      'openai.api_keys',
       'HTTPAuthKey',
       'accessToken',
+      'db.dsn',
+      'database.url',
+      'redis.url',
+      'db.connection_string',
       'provider.secretkey',
+      'provider.secret_keys',
       'cloud.accesskey',
+      'cloud.access_keys',
       'git.sshkey',
+      'git.ssh_keys',
+      'auth.client_secrets',
     ]) {
       expect(isSensitiveConfigKey(key)).toBe(true)
     }
@@ -275,5 +285,33 @@ describe('SystemConfigsPage', () => {
         search: undefined,
       })
     })
+  })
+
+  it('validates security.password_min_length integer bounds in the dialog', async () => {
+    listConfigsMock.mockResolvedValue(sampleConfigs)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemConfigsPage />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '新增参数' }))
+    await userEvent.fill(
+      screen.getByLabelText('参数键'),
+      'security.password_min_length'
+    )
+    await userEvent.click(screen.getByRole('combobox', { name: '数据类型' }))
+    await userEvent.click(screen.getByRole('option', { name: '数值' }))
+    await userEvent.fill(screen.getByLabelText('参数值'), '4')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await expect
+      .element(screen.getByText('密码最小长度须为 8 至 72 之间的整数。'))
+      .toBeVisible()
+    expect(createConfigMock).not.toHaveBeenCalled()
   })
 })

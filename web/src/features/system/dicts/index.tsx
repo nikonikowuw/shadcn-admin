@@ -83,13 +83,15 @@ export function SystemDictsPage() {
   }, [typesQuery.data, typeSearch])
 
   const activeType = useMemo(() => {
-    const list = typesQuery.data ?? []
     if (selectedTypeId) {
-      const matched = list.find((item) => item.id === selectedTypeId)
+      const matched = filteredTypes.find((item) => item.id === selectedTypeId)
       if (matched) return matched
     }
-    return list[0] ?? null
-  }, [typesQuery.data, selectedTypeId])
+    return filteredTypes[0] ?? null
+  }, [filteredTypes, selectedTypeId])
+
+  const showItemActions = canUpdate || canDelete
+  const itemColCount = 4 + (showItemActions ? 1 : 0)
 
   const itemsQuery = useQuery({
     queryKey: ['system-dict-items', activeType?.id],
@@ -140,12 +142,12 @@ export function SystemDictsPage() {
       typeId: string
       body: Parameters<typeof sysconfigApi.createDictItem>[1]
     }) => sysconfigApi.createDictItem(typeId, body),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       toast.success(t('system.dicts.itemCreated'))
       setCreateItemOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['system-dict-types'] })
       void queryClient.invalidateQueries({
-        queryKey: ['system-dict-items', activeType?.id],
+        queryKey: ['system-dict-items', vars.typeId],
       })
     },
   })
@@ -158,23 +160,24 @@ export function SystemDictsPage() {
       id: string
       body: Parameters<typeof sysconfigApi.updateDictItem>[1]
     }) => sysconfigApi.updateDictItem(id, body),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       toast.success(t('system.dicts.itemUpdated'))
       setEditItem(null)
       void queryClient.invalidateQueries({
-        queryKey: ['system-dict-items', activeType?.id],
+        queryKey: ['system-dict-items', updated.type_id],
       })
     },
   })
 
   const deleteItemMutation = useMutation({
-    mutationFn: sysconfigApi.deleteDictItem,
-    onSuccess: () => {
+    mutationFn: ({ id }: { id: string; typeId: string }) =>
+      sysconfigApi.deleteDictItem(id),
+    onSuccess: (_data, vars) => {
       toast.success(t('system.dicts.itemDeleted'))
       setDeleteItem(null)
       void queryClient.invalidateQueries({ queryKey: ['system-dict-types'] })
       void queryClient.invalidateQueries({
-        queryKey: ['system-dict-items', activeType?.id],
+        queryKey: ['system-dict-items', vars.typeId],
       })
     },
   })
@@ -355,14 +358,17 @@ export function SystemDictsPage() {
                     <TableBody>
                       {itemsQuery.isLoading ? (
                         <TableRow>
-                          <TableCell colSpan={5} className='h-24 text-center'>
+                          <TableCell
+                            colSpan={itemColCount}
+                            className='h-24 text-center'
+                          >
                             {t('system.common.loading')}
                           </TableCell>
                         </TableRow>
                       ) : (itemsQuery.data ?? []).length === 0 ? (
                         <TableRow>
                           <TableCell
-                            colSpan={5}
+                            colSpan={itemColCount}
                             className='h-24 text-center text-muted-foreground'
                           >
                             {t('system.dicts.emptyItems')}
@@ -524,7 +530,12 @@ export function SystemDictsPage() {
           destructive
           isLoading={deleteItemMutation.isPending}
           handleConfirm={() => {
-            if (deleteItem) deleteItemMutation.mutate(deleteItem.id)
+            if (deleteItem) {
+              deleteItemMutation.mutate({
+                id: deleteItem.id,
+                typeId: deleteItem.type_id,
+              })
+            }
           }}
         />
       </Main>

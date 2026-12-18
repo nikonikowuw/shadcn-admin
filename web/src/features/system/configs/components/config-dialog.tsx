@@ -120,12 +120,21 @@ export function ConfigDialog({
       normalizedValue = value === 'true' ? 'true' : 'false'
     } else if (valueType === 'number') {
       const trimmedVal = value.trim()
+      const parsedNum = Number(trimmedVal)
       if (
         !trimmedVal ||
         !STRICT_NUMBER_PATTERN.test(trimmedVal) ||
-        !Number.isFinite(Number(trimmedVal))
+        !Number.isFinite(parsedNum)
       ) {
         setError(t('system.configs.validation.numberInvalid'))
+        return
+      }
+      const effectiveKey = isEdit ? (initial?.key ?? '') : trimmedKey
+      if (
+        effectiveKey.toLowerCase() === 'security.password_min_length' &&
+        (!Number.isInteger(parsedNum) || parsedNum < 8 || parsedNum > 72)
+      ) {
+        setError(t('system.configs.validation.passwordMinLengthRange'))
         return
       }
       normalizedValue = trimmedVal
@@ -267,11 +276,9 @@ export function ConfigDialog({
               ) : (
                 <Input
                   id='cfg-value'
-                  type={valueType === 'number' ? 'number' : 'text'}
-                  step={valueType === 'number' ? 'any' : undefined}
-                  maxLength={
-                    valueType === 'string' ? MAX_VALUE_LENGTH : undefined
-                  }
+                  type='text'
+                  inputMode={valueType === 'number' ? 'decimal' : undefined}
+                  maxLength={MAX_VALUE_LENGTH}
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                 />

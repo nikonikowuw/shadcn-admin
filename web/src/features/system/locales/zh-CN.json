@@ -199,7 +199,9 @@
       "roles": "角色",
       "permissions": "权限",
       "apiKeys": "API 密钥",
-      "auth": "认证"
+      "auth": "认证",
+      "configs": "系统参数",
+      "dicts": "数据字典"
     },
     "events": {
       "login": "登录",
@@ -253,6 +255,7 @@
       "keyRequired": "请输入参数键。",
       "keyInvalid": "仅支持字母、数字及 . _ -，长度 2–100。",
       "numberInvalid": "请输入合法的有限十进制数字。",
+      "passwordMinLengthRange": "密码最小长度须为 8 至 72 之间的整数。",
       "jsonInvalid": "请输入合法的 JSON。"
     }
   },
@@ -303,7 +306,8 @@
       "codeInvalid": "仅支持字母、数字及 . _ : -，长度 2–64。",
       "nameRequired": "请输入字典名称。",
       "labelRequired": "请输入显示文本。",
-      "valueRequired": "请输入字典值。"
+      "valueRequired": "请输入字典值。",
+      "sortOrderInvalid": "排序值须为有效的 32 位整数。"
     }
   }
 }

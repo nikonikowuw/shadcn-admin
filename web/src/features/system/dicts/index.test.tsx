@@ -170,4 +170,78 @@ describe('SystemDictsPage', () => {
 
     expect(listDictTypesMock).not.toHaveBeenCalled()
   })
+
+  it('uses 4-column empty colSpan for read-only users', async () => {
+    authState.roles = ['viewer']
+    authState.permissions = ['dict:read']
+    listDictTypesMock.mockResolvedValue([sampleTypes[0]])
+    listDictItemsMock.mockResolvedValue([])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    const emptyCell = screen.getByText('当前字典下暂无选项。')
+    await expect.element(emptyCell).toBeVisible()
+    await expect.element(emptyCell).toHaveAttribute('colspan', '4')
+  })
+
+  it('follows filteredTypes when the active type is filtered out', async () => {
+    listDictTypesMock.mockResolvedValue(sampleTypes)
+    listDictItemsMock.mockImplementation((typeId: string) =>
+      Promise.resolve(itemsByType[typeId] ?? [])
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('启用中')).toBeVisible()
+    await userEvent.fill(
+      screen.getByPlaceholder('按编码或名称搜索...'),
+      'order'
+    )
+    await expect.element(screen.getByText('已支付')).toBeVisible()
+
+    await userEvent.fill(screen.getByPlaceholder('按编码或名称搜索...'), 'nope')
+    await expect
+      .element(
+        screen.getByText('请在左侧选择一个字典类型以管理其选项。').first()
+      )
+      .toBeVisible()
+  })
+
+  it('rejects non-integer sort order in DictItemDialog', async () => {
+    listDictTypesMock.mockResolvedValue([sampleTypes[0]])
+    listDictItemsMock.mockResolvedValue(itemsByType['dt-1'])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemDictsPage />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '新增字典项' }))
+    await userEvent.fill(screen.getByLabelText('显示文本'), '待审')
+    await userEvent.fill(screen.getByLabelText('字典值'), 'pending')
+    await userEvent.fill(screen.getByLabelText('排序'), '1.5')
+    await userEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await expect
+      .element(screen.getByText('排序值须为有效的 32 位整数。'))
+      .toBeVisible()
+  })
 })
