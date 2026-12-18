@@ -61,6 +61,11 @@ export function ProfileDropdown() {
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
+              <Link to='/settings/sessions'>
+                {t('settings.sessions.navTitle')}
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
               <Link to='/settings/api-keys'>
                 {t('settings.apiKeys.navTitle')}
                 <DropdownMenuShortcut>⌘K</DropdownMenuShortcut>

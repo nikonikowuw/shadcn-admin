@@ -27,6 +27,7 @@ import { Route as AuthenticatedSystemPermissionsRouteImport } from './routes/_au
 import { Route as AuthenticatedSystemDictsRouteImport } from './routes/_authenticated/system/dicts'
 import { Route as AuthenticatedSystemConfigsRouteImport } from './routes/_authenticated/system/configs'
 import { Route as AuthenticatedSystemAuditLogsRouteImport } from './routes/_authenticated/system/audit-logs'
+import { Route as AuthenticatedSettingsSessionsRouteImport } from './routes/_authenticated/settings/sessions'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
 import { Route as AuthenticatedSettingsApiKeysRouteImport } from './routes/_authenticated/settings/api-keys'
 
@@ -127,6 +128,12 @@ const AuthenticatedSystemAuditLogsRoute =
     path: '/system/audit-logs',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSettingsSessionsRoute =
+  AuthenticatedSettingsSessionsRouteImport.update({
+    id: '/sessions',
+    path: '/sessions',
+    getParentRoute: () => AuthenticatedSettingsRouteRoute,
+  } as any)
 const AuthenticatedSettingsAppearanceRoute =
   AuthenticatedSettingsAppearanceRouteImport.update({
     id: '/appearance',
@@ -153,6 +160,7 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
+  '/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -173,6 +181,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
+  '/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -196,6 +205,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
+  '/_authenticated/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
   '/_authenticated/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/_authenticated/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/_authenticated/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -219,6 +229,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/settings/api-keys'
     | '/settings/appearance'
+    | '/settings/sessions'
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
@@ -239,6 +250,7 @@ export interface FileRouteTypes {
     | '/'
     | '/settings/api-keys'
     | '/settings/appearance'
+    | '/settings/sessions'
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
@@ -261,6 +273,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/settings/api-keys'
     | '/_authenticated/settings/appearance'
+    | '/_authenticated/settings/sessions'
     | '/_authenticated/system/audit-logs'
     | '/_authenticated/system/configs'
     | '/_authenticated/system/dicts'
@@ -410,6 +423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemAuditLogsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/settings/sessions': {
+      id: '/_authenticated/settings/sessions'
+      path: '/sessions'
+      fullPath: '/settings/sessions'
+      preLoaderRoute: typeof AuthenticatedSettingsSessionsRouteImport
+      parentRoute: typeof AuthenticatedSettingsRouteRoute
+    }
     '/_authenticated/settings/appearance': {
       id: '/_authenticated/settings/appearance'
       path: '/appearance'
@@ -430,6 +450,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedSettingsRouteRouteChildren {
   AuthenticatedSettingsApiKeysRoute: typeof AuthenticatedSettingsApiKeysRoute
   AuthenticatedSettingsAppearanceRoute: typeof AuthenticatedSettingsAppearanceRoute
+  AuthenticatedSettingsSessionsRoute: typeof AuthenticatedSettingsSessionsRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
 }
 
@@ -437,6 +458,7 @@ const AuthenticatedSettingsRouteRouteChildren: AuthenticatedSettingsRouteRouteCh
   {
     AuthenticatedSettingsApiKeysRoute: AuthenticatedSettingsApiKeysRoute,
     AuthenticatedSettingsAppearanceRoute: AuthenticatedSettingsAppearanceRoute,
+    AuthenticatedSettingsSessionsRoute: AuthenticatedSettingsSessionsRoute,
     AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
   }
 

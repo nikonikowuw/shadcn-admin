@@ -1,5 +1,5 @@
 import { Outlet } from '@tanstack/react-router'
-import { KeyRound, Palette, UserCog } from 'lucide-react'
+import { KeyRound, MonitorSmartphone, Palette, UserCog } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Separator } from '@/components/ui/separator'
 import { ConfigDrawer } from '@/components/config-drawer'
@@ -24,6 +24,11 @@ export function Settings() {
       title: t('nav.appearance'),
       href: '/settings/appearance',
       icon: <Palette size={18} />,
+    },
+    {
+      title: t('settings.sessions.navTitle'),
+      href: '/settings/sessions',
+      icon: <MonitorSmartphone size={18} />,
     },
     {
       title: t('settings.apiKeys.navTitle'),

@@ -3,6 +3,7 @@ import {
   ChevronsUpDown,
   KeyRound,
   LogOut,
+  MonitorSmartphone,
   Palette,
   UserCog,
 } from 'lucide-react'
@@ -100,6 +101,12 @@ export function NavUser({ user }: NavUserProps) {
                   <Link to='/settings/appearance'>
                     <Palette />
                     {t('nav.appearance')}
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to='/settings/sessions'>
+                    <MonitorSmartphone />
+                    {t('settings.sessions.navTitle')}
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

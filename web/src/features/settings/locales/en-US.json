@@ -1,6 +1,6 @@
 {
   "title": "Settings",
-  "subtitle": "Manage your profile, appearance, and personal API keys.",
+  "subtitle": "Manage your profile, appearance, active sessions, and personal API keys.",
   "profile": {
     "title": "Profile",
     "description": "Manage your public display name and account identity.",
@@ -70,5 +70,40 @@
       "roleRead": "Read Roles",
       "auditlogRead": "Read Audit Logs"
     }
+  },
+  "sessions": {
+    "navTitle": "Sessions",
+    "title": "Active Sessions",
+    "description": "Inspect devices signed in to your account and revoke sessions remotely.",
+    "currentSectionTitle": "This Device",
+    "otherSectionTitle": "Other Active Sessions",
+    "currentDevice": "Current Session",
+    "unknownDevice": "Unknown Device",
+    "unknownIp": "Unknown IP",
+    "lastActiveAt": "Last active",
+    "expiresAt": "Expires",
+    "activeCount": "{{count}} active session(s)",
+    "noOtherSessionsTitle": "No other active sessions",
+    "noOtherSessionsDesc": "Your account is currently signed in only on this device.",
+    "signOutAllTitle": "Sign out from all devices",
+    "signOutAllDesc": "Immediately revoke all active sessions including this browser. You will need to sign in again.",
+    "viewUserAgent": "View User-Agent",
+    "revoke": "Sign Out",
+    "revokeOthers": "Sign Out Other Devices",
+    "revokeAll": "Sign Out Everywhere",
+    "revokeTitle": "Sign out session?",
+    "revokeConfirm": "Revoke this session ({{device}}, {{ip}})? That device will be signed out immediately.",
+    "revokeCurrentConfirm": "This is your current session. Signing it out will redirect you to the sign-in page immediately.",
+    "revokeOthersTitle": "Sign out all other devices?",
+    "revokeOthersConfirm": "All other active devices will be signed out immediately while keeping your current session.",
+    "revokeAllTitle": "Sign out everywhere?",
+    "revokeAllConfirm": "All active sessions—including this current browser—will be revoked immediately and you will need to sign in again.",
+    "confirmBtn": "Sign Out",
+    "revoked": "Session signed out.",
+    "othersRevoked": "All other sessions signed out.",
+    "allRevoked": "Signed out from all sessions.",
+    "cancel": "Cancel",
+    "loading": "Loading...",
+    "empty": "No active sessions found."
   }
 }

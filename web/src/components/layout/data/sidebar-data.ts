@@ -1,6 +1,7 @@
 import {
   KeyRound,
   LayoutDashboard,
+  MonitorSmartphone,
   Palette,
   Settings,
   UserCog,
@@ -48,6 +49,11 @@ export const sidebarData: SidebarData = {
               title: 'nav.appearance',
               url: '/settings/appearance',
               icon: Palette,
+            },
+            {
+              title: 'settings.sessions.navTitle',
+              url: '/settings/sessions',
+              icon: MonitorSmartphone,
             },
             {
               title: 'settings.apiKeys.navTitle',
