@@ -12,6 +12,36 @@ import (
 	"github.com/google/uuid"
 )
 
+const assignUserRole = `-- name: AssignUserRole :exec
+INSERT INTO user_roles (user_id, role_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, role_id) DO NOTHING
+`
+
+type AssignUserRoleParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	RoleID uuid.UUID `json:"role_id"`
+}
+
+func (q *Queries) AssignUserRole(ctx context.Context, arg AssignUserRoleParams) error {
+	_, err := q.db.Exec(ctx, assignUserRole, arg.UserID, arg.RoleID)
+	return err
+}
+
+const countSuperAdminUsers = `-- name: CountSuperAdminUsers :one
+SELECT COUNT(*) AS count
+FROM user_roles ur
+INNER JOIN roles r ON r.id = ur.role_id
+WHERE lower(r.code) = 'super_admin'
+`
+
+func (q *Queries) CountSuperAdminUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countSuperAdminUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRefreshToken = `-- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, user_agent, ip_address)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -127,6 +157,19 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getRoleIDByCode = `-- name: GetRoleIDByCode :one
+SELECT id
+FROM roles
+WHERE lower(code) = lower($1)
+`
+
+func (q *Queries) GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getRoleIDByCode, lower)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getUserByEmailLower = `-- name: GetUserByEmailLower :one

@@ -51,6 +51,18 @@ type MenuNode struct {
 	Children  []*MenuNode `json:"children"`
 }
 
+// SetupStatusResponse reports whether the system has been initialized with a super_admin.
+type SetupStatusResponse struct {
+	Initialized bool `json:"initialized"`
+}
+
+// SetupRequest is the payload for creating the initial super_admin account.
+type SetupRequest struct {
+	Email       string `json:"email" validate:"required,email,max=255"`
+	Password    string `json:"password" validate:"required,min=8,max=72"`
+	DisplayName string `json:"display_name" validate:"required,min=1,max=100"`
+}
+
 // Response returns a short-lived Bearer access token alongside the user profile.
 // The opaque refresh token is transmitted exclusively via an HttpOnly cookie.
 type Response struct {

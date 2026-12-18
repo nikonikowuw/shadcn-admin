@@ -7,6 +7,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", h.res.Wrap(h.Register))
 		r.Post("/login", h.res.Wrap(h.Login))
+		r.Get("/setup-status", h.res.Wrap(h.SetupStatus))
+		r.Post("/setup", h.res.Wrap(h.Setup))
 
 		// Cookie-authenticated state-changing endpoints require Origin/Sec-Fetch-Site CSRF verification.
 		r.Group(func(r chi.Router) {

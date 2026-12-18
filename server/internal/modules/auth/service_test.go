@@ -103,6 +103,14 @@ func (s *stubAuthStore) ListAllActivePermissions(_ context.Context) ([]authdb.Li
 	return []authdb.ListAllActivePermissionsRow{}, nil
 }
 
+func (s *stubAuthStore) CountSuperAdminUsers(_ context.Context) (int64, error) {
+	return 0, nil
+}
+
+func (s *stubAuthStore) CreateSuperAdmin(_ context.Context, _ *authdb.CreateUserParams) (authdb.User, error) {
+	return authdb.User{}, nil
+}
+
 func newUnitAuthService(t *testing.T, store Store) (*Service, *security.JWTManager) {
 	t.Helper()
 	cfg := config.AuthConfig{

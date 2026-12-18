@@ -28,6 +28,8 @@ type Store interface {
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
 	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
+	CountSuperAdminUsers(ctx context.Context) (int64, error)
+	CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUserParams) (authdb.User, error)
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
 	RotateRefreshToken(
@@ -357,6 +359,47 @@ func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code stri
 		}
 	}
 	return false, nil
+}
+
+// GetSetupStatus reports whether at least one super_admin user exists.
+func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatusResponse, error) {
+	n, err := s.repo.CountSuperAdminUsers(ctx)
+	if err != nil {
+		return SetupStatusResponse{}, err
+	}
+	return SetupStatusResponse{Initialized: n > 0}, nil
+}
+
+// Setup creates the initial super_admin account when the system is not yet initialized.
+func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, error) {
+	n, err := s.repo.CountSuperAdminUsers(ctx)
+	if err != nil {
+		return UserResponse{}, err
+	}
+	if n > 0 {
+		return UserResponse{}, apperr.Conflict(apperr.CodeConflict, "system is already initialized")
+	}
+
+	hash, err := security.HashPassword(req.Password)
+	if err != nil {
+		return UserResponse{}, apperr.Internal(err)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return UserResponse{}, apperr.Internal(err)
+	}
+
+	u, err := s.repo.CreateSuperAdmin(ctx, &authdb.CreateUserParams{
+		ID:           id,
+		Email:        strings.ToLower(strings.TrimSpace(req.Email)),
+		PasswordHash: hash,
+		DisplayName:  strings.TrimSpace(req.DisplayName),
+		Role:         "admin",
+	})
+	if err != nil {
+		return UserResponse{}, err
+	}
+	return toUserResponse(&u), nil
 }
 
 // UpdateMe updates the authenticated user's display name.

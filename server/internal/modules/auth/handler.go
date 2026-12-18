@@ -113,6 +113,30 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// SetupStatus handles GET /api/v1/auth/setup-status.
+func (h *Handler) SetupStatus(w http.ResponseWriter, r *http.Request) error {
+	resp, err := h.svc.GetSetupStatus(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, resp)
+	return nil
+}
+
+// Setup handles POST /api/v1/auth/setup.
+func (h *Handler) Setup(w http.ResponseWriter, r *http.Request) error {
+	req, err := httpx.BindJSON[SetupRequest](w, r)
+	if err != nil {
+		return err
+	}
+	u, err := h.svc.Setup(r.Context(), req)
+	if err != nil {
+		return err
+	}
+	httpx.Created(w, u)
+	return nil
+}
+
 // Me handles GET /api/v1/auth/me.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) error {
 	p, ok := security.PrincipalFromContext(r.Context())

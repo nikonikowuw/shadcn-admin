@@ -6,11 +6,11 @@ import "github.com/go-chi/chi/v5"
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Route("/users", func(r chi.Router) {
 		r.Use(h.authMW)
-		r.Get("/", h.res.Wrap(h.List))
-		r.Post("/", h.res.Wrap(h.Create))
-		r.Patch("/{id}", h.res.Wrap(h.Update))
-		r.Delete("/{id}", h.res.Wrap(h.Delete))
-		r.Get("/{id}/roles", h.res.Wrap(h.GetRoles))
-		r.Put("/{id}/roles", h.res.Wrap(h.SetRoles))
+		r.With(h.permMW("user:read")).Get("/", h.res.Wrap(h.List))
+		r.With(h.permMW("user:create")).Post("/", h.res.Wrap(h.Create))
+		r.With(h.permMW("user:update")).Patch("/{id}", h.res.Wrap(h.Update))
+		r.With(h.permMW("user:delete")).Delete("/{id}", h.res.Wrap(h.Delete))
+		r.With(h.permMW("user:read")).Get("/{id}/roles", h.res.Wrap(h.GetRoles))
+		r.With(h.permMW("user:assign")).Put("/{id}/roles", h.res.Wrap(h.SetRoles))
 	})
 }

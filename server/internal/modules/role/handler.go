@@ -15,14 +15,16 @@ type Handler struct {
 	svc    *Service
 	res    *httpx.Responder
 	authMW func(http.Handler) http.Handler
+	permMW func(string) func(http.Handler) http.Handler
 }
 
 // NewHandler constructs a role HTTP handler.
-func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) http.Handler) *Handler {
+func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) http.Handler, permMW func(string) func(http.Handler) http.Handler) *Handler {
 	return &Handler{
 		svc:    svc,
 		res:    res,
 		authMW: authMW,
+		permMW: permMW,
 	}
 }
 

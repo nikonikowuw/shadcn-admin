@@ -78,3 +78,19 @@ SELECT id, parent_id, code, name, type, path, icon, sort_order
 FROM permissions
 WHERE status = 'active'
 ORDER BY sort_order ASC;
+
+-- name: CountSuperAdminUsers :one
+SELECT COUNT(*) AS count
+FROM user_roles ur
+INNER JOIN roles r ON r.id = ur.role_id
+WHERE lower(r.code) = 'super_admin';
+
+-- name: GetRoleIDByCode :one
+SELECT id
+FROM roles
+WHERE lower(code) = lower($1);
+
+-- name: AssignUserRole :exec
+INSERT INTO user_roles (user_id, role_id)
+VALUES ($1, $2)
+ON CONFLICT (user_id, role_id) DO NOTHING;

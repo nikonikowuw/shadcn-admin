@@ -233,3 +233,37 @@ func (r *Repo) ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllAc
 	}
 	return rows, nil
 }
+
+// CountSuperAdminUsers returns the number of users assigned to the super_admin role.
+func (r *Repo) CountSuperAdminUsers(ctx context.Context) (int64, error) {
+	n, err := r.queries.CountSuperAdminUsers(ctx)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
+// CreateSuperAdmin atomically creates the initial super_admin user and assigns the super_admin role.
+func (r *Repo) CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUserParams) (authdb.User, error) {
+	var created authdb.User
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		roleID, err := q.GetRoleIDByCode(ctx, "super_admin")
+		if err != nil {
+			return database.MapError(err)
+		}
+		u, err := q.CreateUser(ctx, *userParams)
+		if err != nil {
+			return database.MapError(err)
+		}
+		if err := q.AssignUserRole(ctx, authdb.AssignUserRoleParams{
+			UserID: u.ID,
+			RoleID: roleID,
+		}); err != nil {
+			return database.MapError(err)
+		}
+		created = u
+		return nil
+	})
+	return created, err
+}

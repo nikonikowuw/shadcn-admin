@@ -103,6 +103,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	authRepo := auth.NewRepo(pool)
 	authSvc := auth.NewService(authRepo, jwtMgr, cfg.Auth, log)
 	authHandler := auth.NewHandler(authSvc, res, cfg.Auth, authMW, originCSRF)
+	permMW := func(code string) func(http.Handler) http.Handler {
+		return auth.RequirePermission(authSvc, res, code)
+	}
+
+	if err := seedRBAC(ctx, pool, log); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("seed rbac: %w", err)
+	}
 
 	itemRepo := item.NewRepo(pool)
 	itemSvc := item.NewService(itemRepo)
@@ -110,15 +118,15 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 
 	permissionRepo := permission.NewRepo(pool)
 	permissionSvc := permission.NewService(permissionRepo)
-	permissionHandler := permission.NewHandler(permissionSvc, res, authMW)
+	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW)
 
 	roleRepo := role.NewRepo(pool)
 	roleSvc := role.NewService(roleRepo)
-	roleHandler := role.NewHandler(roleSvc, res, authMW)
+	roleHandler := role.NewHandler(roleSvc, res, authMW, permMW)
 
 	userRepo := user.NewRepo(pool)
 	userSvc := user.NewService(userRepo)
-	userHandler := user.NewHandler(userSvc, res, authMW)
+	userHandler := user.NewHandler(userSvc, res, authMW, permMW)
 
 	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
 
