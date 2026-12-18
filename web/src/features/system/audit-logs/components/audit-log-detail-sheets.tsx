@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { AlertTriangle, Check, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime } from '@/lib/datetime'
 import {
@@ -8,6 +10,94 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import type { LoginLogItem, OperationLogItem } from '../../api'
+import { JsonViewer } from './json-viewer'
+
+function methodBadgeClass(method: string): string {
+  switch (method.toUpperCase()) {
+    case 'POST':
+      return 'bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300'
+    case 'PUT':
+    case 'PATCH':
+      return 'bg-amber-500/12 text-amber-700 border-amber-500/25 dark:text-amber-300'
+    case 'DELETE':
+      return 'bg-rose-500/12 text-rose-700 border-rose-500/25 dark:text-rose-300'
+    default:
+      return 'bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300'
+  }
+}
+
+function StatusPill({ ok, label }: { ok: boolean; label: string | number }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${
+        ok
+          ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          : 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+      }`}
+    >
+      <span
+        className={`h-2 w-2 rounded-full ${
+          ok ? 'bg-emerald-500' : 'bg-rose-500'
+        }`}
+      />
+      {label}
+    </span>
+  )
+}
+
+function InlineCopy({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false)
+  if (!value) return null
+
+  return (
+    <button
+      type='button'
+      onClick={() => {
+        void navigator.clipboard.writeText(value)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }}
+      className='inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+      aria-label='Copy'
+    >
+      {copied ? (
+        <Check className='h-3.5 w-3.5 text-emerald-500' />
+      ) : (
+        <Copy className='h-3.5 w-3.5' />
+      )}
+    </button>
+  )
+}
+
+function InfoRow({
+  label,
+  value,
+  mono = false,
+  copyable,
+}: {
+  label: string
+  value: React.ReactNode
+  mono?: boolean
+  copyable?: string
+}) {
+  return (
+    <div className='grid grid-cols-[112px_1fr] items-baseline gap-4 py-2 text-sm'>
+      <dt className='text-muted-foreground'>{label}</dt>
+      <dd className='flex min-w-0 items-center justify-between gap-2'>
+        <span
+          className={
+            mono
+              ? 'font-mono text-[13px] leading-6 break-all'
+              : 'leading-6 break-all'
+          }
+        >
+          {value || '-'}
+        </span>
+        {copyable ? <InlineCopy value={copyable} /> : null}
+      </dd>
+    </div>
+  )
+}
 
 interface OperationLogDetailSheetProps {
   log: OperationLogItem | null
@@ -19,6 +109,7 @@ export function OperationLogDetailSheet({
   onClose,
 }: OperationLogDetailSheetProps) {
   const { t } = useTranslation()
+  const fullPath = log ? `${log.path}${log.query ? `?${log.query}` : ''}` : ''
 
   return (
     <Sheet
@@ -27,70 +118,94 @@ export function OperationLogDetailSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className='overflow-y-auto sm:max-w-lg'>
-        <SheetHeader className='px-6 pt-6'>
-          <SheetTitle>{t('system.auditLogs.detail.operationTitle')}</SheetTitle>
-          <SheetDescription>
-            {log ? formatDateTime(log.created_at) : ''}
-          </SheetDescription>
+      <SheetContent className='flex flex-col gap-0 p-0 sm:max-w-2xl'>
+        <SheetHeader className='shrink-0 space-y-2 border-b px-6 py-5'>
+          <div className='flex items-center gap-3 pr-8'>
+            <SheetTitle className='text-lg font-semibold'>
+              {t('system.auditLogs.detail.operationTitle')}
+            </SheetTitle>
+            {log && (
+              <StatusPill ok={log.status_code < 400} label={log.status_code} />
+            )}
+          </div>
+          {log && (
+            <SheetDescription className='text-sm'>
+              {formatDateTime(log.created_at)} · {log.latency_ms} ms
+            </SheetDescription>
+          )}
         </SheetHeader>
+
         {log && (
-          <div className='space-y-3 px-6 pb-6 text-sm'>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.requestId')}
+          <div className='flex-1 space-y-6 overflow-y-auto px-6 py-6'>
+            {/* Request line */}
+            <div className='flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-4 py-3'>
+              <div className='flex min-w-0 items-center gap-2.5'>
+                <span
+                  className={`inline-flex shrink-0 items-center rounded border px-2 py-0.5 font-mono text-xs font-semibold ${methodBadgeClass(log.method)}`}
+                >
+                  {log.method}
+                </span>
+                <code className='font-mono text-sm break-all text-foreground'>
+                  {fullPath}
+                </code>
               </div>
-              <div className='font-mono text-xs'>{log.request_id || '-'}</div>
+              <InlineCopy value={`${log.method} ${fullPath}`} />
             </div>
-            <div className='grid grid-cols-2 gap-2'>
-              <div>
-                <div className='text-xs text-muted-foreground'>
-                  {t('system.auditLogs.detail.userId')}
-                </div>
-                <div className='font-mono text-xs break-all'>
-                  {log.user_id || '-'}
-                </div>
-              </div>
-              <div>
-                <div className='text-xs text-muted-foreground'>
-                  {t('system.auditLogs.detail.userRole')}
-                </div>
-                <div>{log.user_role || '-'}</div>
-              </div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.columns.path')}
-              </div>
-              <div className='font-mono text-xs break-all'>
-                {log.method} {log.path}
-                {log.query ? `?${log.query}` : ''}
-              </div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.userAgent')}
-              </div>
-              <div className='text-xs break-all'>{log.user_agent || '-'}</div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.requestBody')}
-              </div>
-              <pre className='mt-1 max-h-60 overflow-auto rounded bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap'>
-                {log.request_body || t('system.auditLogs.detail.empty')}
-              </pre>
-            </div>
+
             {log.error_message && (
-              <div>
-                <div className='text-xs text-muted-foreground'>
-                  {t('system.auditLogs.detail.errorMessage')}
-                </div>
-                <div className='text-xs text-destructive'>
-                  {log.error_message}
+              <div className='flex items-start gap-3 rounded-lg bg-rose-500/8 px-4 py-3.5 text-sm text-rose-700 dark:text-rose-300'>
+                <AlertTriangle className='mt-0.5 h-4 w-4 shrink-0' />
+                <div className='space-y-1'>
+                  <div className='font-semibold'>
+                    {t('system.auditLogs.detail.errorMessage')}
+                  </div>
+                  <div className='break-all opacity-90'>
+                    {log.error_message}
+                  </div>
                 </div>
               </div>
             )}
+
+            {/* Borderless clean definition list */}
+            <dl className='space-y-1'>
+              <InfoRow
+                label={t('system.auditLogs.columns.module')}
+                value={log.module || '-'}
+                mono
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.requestId')}
+                value={log.request_id || '-'}
+                mono
+                copyable={log.request_id}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.userId')}
+                value={log.user_id || '-'}
+                mono
+                copyable={log.user_id ?? undefined}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.userRole')}
+                value={log.user_role || '-'}
+              />
+              <InfoRow
+                label={t('system.auditLogs.columns.clientIp')}
+                value={log.client_ip || '-'}
+                mono
+                copyable={log.client_ip}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.userAgent')}
+                value={log.user_agent || '-'}
+              />
+            </dl>
+
+            <JsonViewer
+              raw={log.request_body}
+              title={t('system.auditLogs.detail.requestBody')}
+              emptyText={t('system.auditLogs.detail.empty')}
+            />
           </div>
         )}
       </SheetContent>
@@ -116,57 +231,71 @@ export function LoginLogDetailSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className='overflow-y-auto sm:max-w-lg'>
-        <SheetHeader className='px-6 pt-6'>
-          <SheetTitle>{t('system.auditLogs.detail.loginTitle')}</SheetTitle>
-          <SheetDescription>
-            {log ? formatDateTime(log.created_at) : ''}
-          </SheetDescription>
+      <SheetContent className='flex flex-col gap-0 p-0 sm:max-w-xl'>
+        <SheetHeader className='shrink-0 space-y-2 border-b px-6 py-5'>
+          <div className='flex items-center gap-3 pr-8'>
+            <SheetTitle className='text-lg font-semibold'>
+              {t('system.auditLogs.detail.loginTitle')}
+            </SheetTitle>
+            {log && (
+              <StatusPill ok={log.status === 'success'} label={log.status} />
+            )}
+          </div>
+          {log && (
+            <SheetDescription className='text-sm'>
+              {formatDateTime(log.created_at)}
+            </SheetDescription>
+          )}
         </SheetHeader>
+
         {log && (
-          <div className='space-y-3 px-6 pb-6 text-sm'>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.requestId')}
-              </div>
-              <div className='font-mono text-xs'>{log.request_id || '-'}</div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.columns.email')}
-              </div>
-              <div>{log.email || '-'}</div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.userId')}
-              </div>
-              <div className='font-mono text-xs break-all'>
-                {log.user_id || '-'}
-              </div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.columns.clientIp')}
-              </div>
-              <div className='font-mono text-xs'>{log.client_ip || '-'}</div>
-            </div>
-            <div>
-              <div className='text-xs text-muted-foreground'>
-                {t('system.auditLogs.detail.userAgent')}
-              </div>
-              <div className='text-xs break-all'>{log.user_agent || '-'}</div>
-            </div>
+          <div className='flex-1 space-y-6 overflow-y-auto px-6 py-6'>
             {log.fail_reason && (
-              <div>
-                <div className='text-xs text-muted-foreground'>
-                  {t('system.auditLogs.columns.failReason')}
-                </div>
-                <div className='text-xs text-destructive'>
-                  {log.fail_reason}
+              <div className='flex items-start gap-3 rounded-lg bg-rose-500/8 px-4 py-3.5 text-sm text-rose-700 dark:text-rose-300'>
+                <AlertTriangle className='mt-0.5 h-4 w-4 shrink-0' />
+                <div className='space-y-1'>
+                  <div className='font-semibold'>
+                    {t('system.auditLogs.columns.failReason')}
+                  </div>
+                  <div className='break-all opacity-90'>{log.fail_reason}</div>
                 </div>
               </div>
             )}
+
+            <dl className='space-y-1'>
+              <InfoRow
+                label={t('system.auditLogs.columns.event')}
+                value={log.event}
+                mono
+              />
+              <InfoRow
+                label={t('system.auditLogs.columns.email')}
+                value={log.email || '-'}
+                copyable={log.email}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.requestId')}
+                value={log.request_id || '-'}
+                mono
+                copyable={log.request_id}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.userId')}
+                value={log.user_id || '-'}
+                mono
+                copyable={log.user_id ?? undefined}
+              />
+              <InfoRow
+                label={t('system.auditLogs.columns.clientIp')}
+                value={log.client_ip || '-'}
+                mono
+                copyable={log.client_ip}
+              />
+              <InfoRow
+                label={t('system.auditLogs.detail.userAgent')}
+                value={log.user_agent || '-'}
+              />
+            </dl>
           </div>
         )}
       </SheetContent>
