@@ -25,7 +25,8 @@ type seedPerm struct {
 	sortOrder int32
 }
 
-// seedRBAC idempotently initializes the super_admin role and base system menus/permissions.
+// seedRBAC idempotently initializes the super_admin role, base permissions,
+// and default system parameters/dictionaries.
 func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger) error {
 	return database.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := ensureSuperAdminRole(ctx, tx); err != nil {
@@ -34,6 +35,14 @@ func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger) error {
 
 		if permErr := ensureBasePermissions(ctx, tx); permErr != nil {
 			return permErr
+		}
+
+		if cfgErr := ensureBaseConfigs(ctx, tx); cfgErr != nil {
+			return cfgErr
+		}
+
+		if dictErr := ensureBaseDicts(ctx, tx); dictErr != nil {
+			return dictErr
 		}
 		return nil
 	})
@@ -86,6 +95,16 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "permission:delete", parent: "system:permissions", name: "Delete Permission", permType: "button", sortOrder: 4},
 		{code: "system:audit-logs", parent: "system", name: "Audit Logs", permType: "menu", path: "/system/audit-logs", icon: "ScrollText", sortOrder: 40},
 		{code: "audit_log:read", parent: "system:audit-logs", name: "View Audit Logs", permType: "button", sortOrder: 1},
+		{code: "system:configs", parent: "system", name: "System Parameters", permType: "menu", path: "/system/configs", icon: "SlidersHorizontal", sortOrder: 50},
+		{code: "config:read", parent: "system:configs", name: "View Parameters", permType: "button", sortOrder: 1},
+		{code: "config:create", parent: "system:configs", name: "Create Parameter", permType: "button", sortOrder: 2},
+		{code: "config:update", parent: "system:configs", name: "Update Parameter", permType: "button", sortOrder: 3},
+		{code: "config:delete", parent: "system:configs", name: "Delete Parameter", permType: "button", sortOrder: 4},
+		{code: "system:dicts", parent: "system", name: "Data Dictionaries", permType: "menu", path: "/system/dicts", icon: "BookText", sortOrder: 60},
+		{code: "dict:read", parent: "system:dicts", name: "View Dictionaries", permType: "button", sortOrder: 1},
+		{code: "dict:create", parent: "system:dicts", name: "Create Dictionary", permType: "button", sortOrder: 2},
+		{code: "dict:update", parent: "system:dicts", name: "Update Dictionary", permType: "button", sortOrder: 3},
+		{code: "dict:delete", parent: "system:dicts", name: "Delete Dictionary", permType: "button", sortOrder: 4},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))
@@ -124,6 +143,113 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 			return fmt.Errorf("insert permission %s: %w", p.code, err)
 		}
 		idByCode[p.code] = id
+	}
+	return nil
+}
+
+type seedConfig struct {
+	key         string
+	value       string
+	valueType   string
+	groupName   string
+	description string
+	isPublic    bool
+}
+
+func ensureBaseConfigs(ctx context.Context, tx pgx.Tx) error {
+	configs := []seedConfig{
+		{key: "site.name", value: "Tianshu", valueType: "string", groupName: "general", description: "Workspace display name", isPublic: true},
+		{key: "security.password_min_length", value: "8", valueType: "number", groupName: "security", description: "Minimum password length policy", isPublic: true},
+		{key: "security.session_ttl_display", value: "7d", valueType: "string", groupName: "security", description: "Session expiration label shown in console", isPublic: false},
+		{key: "feature.registration_enabled", value: "true", valueType: "boolean", groupName: "feature", description: "Feature switch for self-service registration", isPublic: true},
+	}
+
+	for _, cfg := range configs {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return fmt.Errorf("generate config id for %s: %w", cfg.key, err)
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO sys_configs (id, config_key, config_value, value_type, group_name, description, is_public, is_system)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+			ON CONFLICT ((lower(config_key))) DO NOTHING
+		`, id, cfg.key, cfg.value, cfg.valueType, cfg.groupName, cfg.description, cfg.isPublic)
+		if err != nil {
+			return fmt.Errorf("seed config %s: %w", cfg.key, err)
+		}
+	}
+	return nil
+}
+
+type seedDictItem struct {
+	label     string
+	value     string
+	color     string
+	sortOrder int32
+}
+
+type seedDict struct {
+	code        string
+	name        string
+	description string
+	items       []seedDictItem
+}
+
+func ensureBaseDicts(ctx context.Context, tx pgx.Tx) error {
+	dicts := []seedDict{
+		{
+			code:        "common_status",
+			name:        "Common Status",
+			description: "Standard enable/disable entity lifecycle state",
+			items: []seedDictItem{
+				{label: "Enabled", value: "active", color: "emerald", sortOrder: 1},
+				{label: "Disabled", value: "disabled", color: "slate", sortOrder: 2},
+			},
+		},
+		{
+			code:        "audit_status",
+			name:        "Audit Result",
+			description: "Outcome classification for audit logs",
+			items: []seedDictItem{
+				{label: "Success", value: "success", color: "emerald", sortOrder: 1},
+				{label: "Failed", value: "failed", color: "rose", sortOrder: 2},
+			},
+		},
+	}
+
+	for _, d := range dicts {
+		var typeID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM dict_types WHERE lower(code) = lower($1)`, d.code).Scan(&typeID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			typeID, err = uuid.NewV7()
+			if err != nil {
+				return fmt.Errorf("generate dict type id for %s: %w", d.code, err)
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO dict_types (id, code, name, description, is_system, status)
+				VALUES ($1, $2, $3, $4, TRUE, 'active')
+			`, typeID, d.code, d.name, d.description)
+			if err != nil {
+				return fmt.Errorf("seed dict type %s: %w", d.code, err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("query dict type %s: %w", d.code, err)
+		}
+
+		for _, item := range d.items {
+			itemID, err := uuid.NewV7()
+			if err != nil {
+				return fmt.Errorf("generate dict item id for %s/%s: %w", d.code, item.value, err)
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO dict_items (id, type_id, label, value, color, sort_order, is_system, status)
+				VALUES ($1, $2, $3, $4, $5, $6, TRUE, 'active')
+				ON CONFLICT (type_id, value) DO NOTHING
+			`, itemID, typeID, item.label, item.value, item.color, item.sortOrder)
+			if err != nil {
+				return fmt.Errorf("seed dict item %s/%s: %w", d.code, item.value, err)
+			}
+		}
 	}
 	return nil
 }

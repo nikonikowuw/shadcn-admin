@@ -21,6 +21,7 @@ import (
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
+	"tianshu/server/internal/modules/sysconfig"
 	"tianshu/server/internal/modules/user"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
@@ -147,6 +148,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	dashboardSvc := dashboard.NewService(dashboardRepo)
 	dashboardHandler := dashboard.NewHandler(dashboardSvc, authSvc, res, authMW, permAnyMW)
 
+	sysconfigRepo := sysconfig.NewRepo(pool)
+	sysconfigSvc := sysconfig.NewService(sysconfigRepo)
+	sysconfigHandler := sysconfig.NewHandler(sysconfigSvc, res, authMW, permMW)
+
 	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
 	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions)
 
@@ -176,6 +181,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			auditlogHandler,
 			apikeyHandler,
 			dashboardHandler,
+			sysconfigHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
@@ -207,6 +213,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},
 		{name: "role", load: role.LocaleBundles},
+		{name: "sysconfig", load: sysconfig.LocaleBundles},
 		{name: "user", load: user.LocaleBundles},
 	}
 	for _, loader := range loaders {
