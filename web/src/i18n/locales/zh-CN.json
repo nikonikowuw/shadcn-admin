@@ -37,7 +37,11 @@
     "prevPage": "上一页",
     "nextPage": "下一页",
     "lastPage": "末页",
-    "selected": "已选"
+    "selected": "已选",
+    "selectedCount": "已选 {{count}} 项",
+    "reset": "重置",
+    "noResultsFound": "未找到结果。",
+    "clearFilters": "清除筛选"
   },
   "command": {
     "placeholder": "输入命令或搜索...",

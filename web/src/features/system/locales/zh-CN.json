@@ -71,14 +71,28 @@
     "roleDescription": "描述",
     "systemBadge": "系统内置",
     "assignPermissions": "分配权限",
+    "viewPermissions": "查看权限",
     "createTitle": "创建角色",
     "editTitle": "编辑角色",
     "savePermissions": "保存权限",
+    "close": "关闭",
     "confirmDelete": "确定删除角色 {{name}} 吗？",
     "created": "角色已创建",
     "updated": "角色已更新",
     "deleted": "角色已删除",
-    "permissionsUpdated": "权限已更新"
+    "permissionsUpdated": "权限已更新",
+    "noPermissions": "暂无可用权限。",
+    "loadPermissionsError": "加载权限失败。",
+    "systemRoleReadonlyHint": "系统内置角色不可禁用、删除或修改权限。",
+    "validation": {
+      "codeRequired": "请输入角色编码。",
+      "codeMin": "角色编码长度不能少于 {{min}} 个字符。",
+      "codeMax": "角色编码长度不能超过 {{max}} 个字符。",
+      "codeInvalid": "角色编码仅支持字母、数字、下划线、连字符和冒号。",
+      "nameRequired": "请输入角色名称。",
+      "nameMax": "角色名称长度不能超过 {{max}} 个字符。",
+      "descriptionMax": "描述长度不能超过 {{max}} 个字符。"
+    }
   },
   "permissions": {
     "title": "权限树管理",

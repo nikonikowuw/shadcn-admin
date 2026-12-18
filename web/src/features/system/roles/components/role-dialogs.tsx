@@ -1,45 +1,145 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { z } from 'zod'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import type { PermissionNode, RoleItem } from '../../api'
+
+const ROLE_CODE_PATTERN = /^[a-zA-Z0-9_:-]+$/
+
+function createRoleSchema(t: TFunction) {
+  return z.object({
+    code: z
+      .string()
+      .trim()
+      .min(1, t('system.roles.validation.codeRequired'))
+      .min(2, t('system.roles.validation.codeMin', { min: 2 }))
+      .max(50, t('system.roles.validation.codeMax', { max: 50 }))
+      .regex(ROLE_CODE_PATTERN, t('system.roles.validation.codeInvalid')),
+    name: z
+      .string()
+      .trim()
+      .min(1, t('system.roles.validation.nameRequired'))
+      .max(100, t('system.roles.validation.nameMax', { max: 100 })),
+    description: z
+      .string()
+      .trim()
+      .max(255, t('system.roles.validation.descriptionMax', { max: 255 })),
+  })
+}
+
+type CreateRoleFormValues = z.infer<ReturnType<typeof createRoleSchema>>
+
+function editRoleSchema(t: TFunction) {
+  return z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1, t('system.roles.validation.nameRequired'))
+      .max(100, t('system.roles.validation.nameMax', { max: 100 })),
+    description: z
+      .string()
+      .trim()
+      .max(255, t('system.roles.validation.descriptionMax', { max: 255 })),
+    status: z.enum(['active', 'disabled']),
+  })
+}
+
+type EditRoleFormValues = z.infer<ReturnType<typeof editRoleSchema>>
 
 function collectNodeIds(node: PermissionNode): string[] {
   return [node.id, ...node.children.flatMap(collectNodeIds)]
 }
 
+function collectDescendantIds(node: PermissionNode): string[] {
+  return node.children.flatMap(collectNodeIds)
+}
+
+function getNodeCheckState(
+  node: PermissionNode,
+  selectedSet: ReadonlySet<string>
+): boolean | 'indeterminate' {
+  const descendantIds = collectDescendantIds(node)
+  if (descendantIds.length === 0) {
+    return selectedSet.has(node.id)
+  }
+
+  let selectedDescCount = 0
+  for (const id of descendantIds) {
+    if (selectedSet.has(id)) {
+      selectedDescCount += 1
+    }
+  }
+
+  if (selectedDescCount === descendantIds.length) {
+    return selectedSet.has(node.id) ? true : 'indeterminate'
+  }
+  if (selectedDescCount > 0) {
+    return 'indeterminate'
+  }
+  return selectedSet.has(node.id)
+}
+
 function PermissionTreeCheckboxes({
   nodes,
-  selectedIds,
+  selectedSet,
+  readOnly,
   onToggle,
   depth = 0,
 }: {
   nodes: PermissionNode[]
-  selectedIds: string[]
+  selectedSet: ReadonlySet<string>
+  readOnly: boolean
   onToggle: (ids: string[], checked: boolean) => void
   depth?: number
 }) {
   return (
     <div className='space-y-1'>
       {nodes.map((node) => {
-        const checked = selectedIds.includes(node.id)
+        const checkState = getNodeCheckState(node, selectedSet)
         return (
           <div key={node.id}>
             <label
-              className='flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-muted/50'
-              style={{ paddingLeft: `${depth * 20 + 8}px` }}
+              className={cn(
+                'flex items-center gap-2 rounded px-2 py-1',
+                readOnly
+                  ? 'cursor-default opacity-80'
+                  : 'cursor-pointer hover:bg-muted/50'
+              )}
+              style={{ paddingInlineStart: `${depth * 20 + 8}px` }}
             >
               <Checkbox
-                checked={checked}
+                checked={checkState}
+                disabled={readOnly}
                 onCheckedChange={(val) =>
                   onToggle(collectNodeIds(node), Boolean(val))
                 }
@@ -52,7 +152,8 @@ function PermissionTreeCheckboxes({
             {node.children.length > 0 && (
               <PermissionTreeCheckboxes
                 nodes={node.children}
-                selectedIds={selectedIds}
+                selectedSet={selectedSet}
+                readOnly={readOnly}
                 onToggle={onToggle}
                 depth={depth + 1}
               />
@@ -76,44 +177,100 @@ export function CreateRoleDialog({
   onSubmit: (body: { code: string; name: string; description: string }) => void
 }) {
   const { t } = useTranslation()
-  const [code, setCode] = useState('')
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
+  const formSchema = useMemo(() => createRoleSchema(t), [t])
+
+  const form = useForm<CreateRoleFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      code: '',
+      name: '',
+      description: '',
+    },
+  })
+
+  useEffect(() => {
+    if (!open) {
+      form.reset({
+        code: '',
+        name: '',
+        description: '',
+      })
+    }
+  }, [open, form])
+
+  const handleSubmit = (values: CreateRoleFormValues) => {
+    onSubmit({
+      code: values.code.trim(),
+      name: values.name.trim(),
+      description: values.description.trim(),
+    })
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t('system.roles.createTitle')}</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-4 py-2'>
-          <div className='grid gap-2'>
-            <Label>{t('system.roles.code')}</Label>
-            <Input value={code} onChange={(e) => setCode(e.target.value)} />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.roles.name')}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.roles.roleDescription')}</Label>
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant='outline' onClick={() => onOpenChange(false)}>
-            {t('system.common.cancel')}
-          </Button>
-          <Button
-            disabled={isPending}
-            onClick={() => onSubmit({ code, name, description })}
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className='grid gap-4 py-2'
+            noValidate
           >
-            {t('system.common.create')}
-          </Button>
-        </DialogFooter>
+            <FormField
+              control={form.control}
+              name='code'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.roles.code')}</FormLabel>
+                  <FormControl>
+                    <Input autoComplete='off' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='name'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.roles.name')}</FormLabel>
+                  <FormControl>
+                    <Input autoComplete='off' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='description'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.roles.roleDescription')}</FormLabel>
+                  <FormControl>
+                    <Input autoComplete='off' {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button
+                type='button'
+                variant='outline'
+                onClick={() => onOpenChange(false)}
+              >
+                {t('system.common.cancel')}
+              </Button>
+              <Button type='submit' disabled={isPending}>
+                {t('system.common.create')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   )
@@ -134,57 +291,110 @@ export function EditRoleDialog({
   ) => void
 }) {
   const { t } = useTranslation()
-  const [name, setName] = useState(role?.name ?? '')
-  const [description, setDescription] = useState(role?.description ?? '')
-  const [status, setStatus] = useState<'active' | 'disabled'>(
-    role?.status ?? 'active'
-  )
+  const formSchema = useMemo(() => editRoleSchema(t), [t])
+  const isSystem = !!role?.is_system
+
+  const form = useForm<EditRoleFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      name: role?.name ?? '',
+      description: role?.description ?? '',
+      status: role?.status ?? 'active',
+    },
+  })
+
+  const handleSubmit = (values: EditRoleFormValues) => {
+    if (!role) return
+    onSubmit(role.id, {
+      name: values.name.trim(),
+      description: values.description.trim(),
+      // 系统内置角色不可被禁用，提交时保留原状态避免触发 403 ROLE_SYSTEM_IMMUTABLE
+      status: role.is_system ? role.status : values.status,
+    })
+  }
 
   return (
     <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t('system.roles.editTitle')}</DialogTitle>
         </DialogHeader>
-        <div className='grid gap-4 py-2'>
-          <div className='grid gap-2'>
-            <Label>{t('system.roles.name')}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.roles.roleDescription')}</Label>
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-          <div className='grid gap-2'>
-            <Label>{t('system.common.status')}</Label>
-            <select
-              className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as 'active' | 'disabled')
-              }
-            >
-              <option value='active'>{t('system.common.active')}</option>
-              <option value='disabled'>{t('system.common.disabled')}</option>
-            </select>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant='outline' onClick={onClose}>
-            {t('system.common.cancel')}
-          </Button>
-          <Button
-            disabled={isPending}
-            onClick={() =>
-              role && onSubmit(role.id, { name, description, status })
-            }
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className='grid gap-4 py-2'
+            noValidate
           >
-            {t('system.common.save')}
-          </Button>
-        </DialogFooter>
+            <FormField
+              control={form.control}
+              name='name'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.roles.name')}</FormLabel>
+                  <FormControl>
+                    <Input {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='description'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.roles.roleDescription')}</FormLabel>
+                  <FormControl>
+                    <Input {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='status'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('system.common.status')}</FormLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    disabled={isSystem}
+                  >
+                    <FormControl>
+                      <SelectTrigger className='w-full'>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value='active'>
+                        {t('system.common.active')}
+                      </SelectItem>
+                      <SelectItem value='disabled'>
+                        {t('system.common.disabled')}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {isSystem && (
+                    <FormDescription>
+                      {t('system.roles.systemRoleReadonlyHint')}
+                    </FormDescription>
+                  )}
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={onClose}>
+                {t('system.common.cancel')}
+              </Button>
+              <Button type='submit' disabled={isPending}>
+                {t('system.common.save')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   )
@@ -193,55 +403,102 @@ export function EditRoleDialog({
 export function AssignRolePermissionsDialog({
   role,
   permTree,
-  selectedPermIds,
-  onChangeSelected,
+  initialPermIds,
+  isLoading,
+  isError,
   onClose,
   isPending,
   onSave,
 }: {
   role: RoleItem | null
   permTree: PermissionNode[]
-  selectedPermIds: string[]
-  onChangeSelected: (ids: string[]) => void
+  initialPermIds?: string[]
+  isLoading: boolean
+  isError: boolean
   onClose: () => void
   isPending: boolean
   onSave: (roleId: string, permIds: string[]) => void
 }) {
   const { t } = useTranslation()
+  // 使用局部草稿态隔离角色切换前的未加载状态，防止旧角色权限残留或误覆盖
+  const [draftPermIds, setDraftPermIds] = useState<string[] | null>(null)
+  const selectedPermIds = useMemo(
+    () => draftPermIds ?? initialPermIds ?? [],
+    [draftPermIds, initialPermIds]
+  )
+  const selectedSet = useMemo(() => new Set(selectedPermIds), [selectedPermIds])
+  const isReadOnly = !!role?.is_system
+  const canSave =
+    !isReadOnly &&
+    !isPending &&
+    !isLoading &&
+    !isError &&
+    initialPermIds !== undefined
 
   const handleToggle = (ids: string[], checked: boolean) => {
+    if (isReadOnly) return
     if (checked) {
-      onChangeSelected(Array.from(new Set([...selectedPermIds, ...ids])))
-    } else {
-      onChangeSelected(selectedPermIds.filter((id) => !ids.includes(id)))
+      setDraftPermIds(Array.from(new Set([...selectedPermIds, ...ids])))
+      return
     }
+    const removeSet = new Set(ids)
+    setDraftPermIds(selectedPermIds.filter((id) => !removeSet.has(id)))
   }
 
   return (
     <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className='max-w-lg'>
+      <DialogContent
+        className='max-w-lg'
+        {...(isReadOnly ? {} : { 'aria-describedby': undefined })}
+      >
         <DialogHeader>
           <DialogTitle>
-            {t('system.roles.assignPermissions')} — {role?.name}
+            {isReadOnly
+              ? t('system.roles.viewPermissions')
+              : t('system.roles.assignPermissions')}{' '}
+            — {role?.name}
           </DialogTitle>
+          {isReadOnly && (
+            <DialogDescription>
+              {t('system.roles.systemRoleReadonlyHint')}
+            </DialogDescription>
+          )}
         </DialogHeader>
         <div className='max-h-96 overflow-y-auto rounded-md border p-2'>
-          <PermissionTreeCheckboxes
-            nodes={permTree}
-            selectedIds={selectedPermIds}
-            onToggle={handleToggle}
-          />
+          {isLoading ? (
+            <p className='py-6 text-center text-sm text-muted-foreground'>
+              {t('system.common.loading')}
+            </p>
+          ) : isError ? (
+            <p className='py-6 text-center text-sm text-destructive'>
+              {t('system.roles.loadPermissionsError')}
+            </p>
+          ) : permTree.length === 0 ? (
+            <p className='py-6 text-center text-sm text-muted-foreground'>
+              {t('system.roles.noPermissions')}
+            </p>
+          ) : (
+            <PermissionTreeCheckboxes
+              nodes={permTree}
+              selectedSet={selectedSet}
+              readOnly={isReadOnly}
+              onToggle={handleToggle}
+            />
+          )}
         </div>
         <DialogFooter>
-          <Button variant='outline' onClick={onClose}>
-            {t('system.common.cancel')}
+          <Button type='button' variant='outline' onClick={onClose}>
+            {isReadOnly ? t('system.roles.close') : t('system.common.cancel')}
           </Button>
-          <Button
-            disabled={isPending}
-            onClick={() => role && onSave(role.id, selectedPermIds)}
-          >
-            {t('system.roles.savePermissions')}
-          </Button>
+          {!isReadOnly && (
+            <Button
+              type='button'
+              disabled={!canSave}
+              onClick={() => role && onSave(role.id, selectedPermIds)}
+            >
+              {t('system.roles.savePermissions')}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

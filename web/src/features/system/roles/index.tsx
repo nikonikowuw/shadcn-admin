@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   type ColumnDef,
   type ColumnFiltersState,
+  type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -10,9 +11,17 @@ import {
   getFacetedUniqueValues,
   getFilteredRowModel,
   getPaginationRowModel,
+  getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { KeyRound, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  Eye,
+  KeyRound,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -41,7 +50,7 @@ import {
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
+import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -57,21 +66,34 @@ export function SystemRolesPage() {
   const queryClient = useQueryClient()
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [sorting, setSorting] = useState<SortingState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [createOpen, setCreateOpen] = useState(false)
   const [editRole, setEditRole] = useState<RoleItem | null>(null)
   const [deleteRole, setDeleteRole] = useState<RoleItem | null>(null)
   const [assignRole, setAssignRole] = useState<RoleItem | null>(null)
-  const [selectedPermIds, setSelectedPermIds] = useState<string[]>([])
+
+  const canAssignPermissions = usePermission('role:assign')
+  const canUpdateRole = usePermission('role:update')
+  const canDeleteRole = usePermission('role:delete')
+  const hasRowActions = canAssignPermissions || canUpdateRole || canDeleteRole
 
   const { data: roles = [], isLoading } = useQuery({
     queryKey: ['system-roles'],
     queryFn: () => systemApi.listRoles(),
   })
 
-  const { data: permTree = [] } = useQuery({
+  // 仅在具备分配权限且打开权限弹窗时按需加载权限树与当前角色权限，避免无意义请求与跨角色竞态
+  const permTreeQuery = useQuery({
     queryKey: ['system-permissions-tree'],
     queryFn: () => systemApi.listPermissionTree(),
+    enabled: canAssignPermissions && !!assignRole,
+  })
+
+  const rolePermissionsQuery = useQuery({
+    queryKey: ['system-role-permissions', assignRole?.id],
+    queryFn: () => systemApi.getRolePermissions(assignRole!.id),
+    enabled: canAssignPermissions && !!assignRole,
   })
 
   const createMutation = useMutation({
@@ -81,7 +103,6 @@ export function SystemRolesPage() {
       setCreateOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['system-roles'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const updateMutation = useMutation({
@@ -97,7 +118,6 @@ export function SystemRolesPage() {
       setEditRole(null)
       void queryClient.invalidateQueries({ queryKey: ['system-roles'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const deleteMutation = useMutation({
@@ -107,30 +127,19 @@ export function SystemRolesPage() {
       setDeleteRole(null)
       void queryClient.invalidateQueries({ queryKey: ['system-roles'] })
     },
-    onError: (err: Error) => toast.error(err.message),
   })
 
   const assignMutation = useMutation({
     mutationFn: ({ id, permIds }: { id: string; permIds: string[] }) =>
       systemApi.setRolePermissions(id, permIds),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       toast.success(t('system.roles.permissionsUpdated'))
+      void queryClient.invalidateQueries({
+        queryKey: ['system-role-permissions', variables.id],
+      })
       setAssignRole(null)
     },
-    onError: (err: Error) => toast.error(err.message),
   })
-
-  const openAssignPermissions = async (role: RoleItem) => {
-    setAssignRole(role)
-    try {
-      const ids = await systemApi.getRolePermissions(role.id)
-      setSelectedPermIds(ids)
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to load permissions'
-      )
-    }
-  }
 
   const columns: ColumnDef<RoleItem>[] = [
     {
@@ -153,7 +162,7 @@ export function SystemRolesPage() {
         <span className='font-medium'>
           {row.original.name}{' '}
           {row.original.is_system && (
-            <Badge variant='outline' className='ml-1'>
+            <Badge variant='outline' className='ms-1'>
               {t('system.roles.systemBadge')}
             </Badge>
           )}
@@ -184,6 +193,10 @@ export function SystemRolesPage() {
           title={t('system.common.status')}
         />
       ),
+      filterFn: (row, id, value: unknown) => {
+        if (!Array.isArray(value) || value.length === 0) return true
+        return value.includes(row.getValue<string>(id))
+      },
       cell: ({ row }) => (
         <Badge
           variant={row.original.status === 'active' ? 'default' : 'secondary'}
@@ -192,62 +205,84 @@ export function SystemRolesPage() {
         </Badge>
       ),
     },
-    {
-      id: 'actions',
-      cell: ({ row }) => {
-        const r = row.original
-        return (
-          <div className='flex justify-end'>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant='ghost' className='h-8 w-8 p-0'>
-                  <MoreHorizontal className='h-4 w-4' />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align='end' className='w-[180px]'>
-                <PermissionGuard code='role:assign'>
-                  <DropdownMenuItem
-                    onClick={() => void openAssignPermissions(r)}
-                  >
-                    <KeyRound className='mr-2 h-4 w-4' />
-                    {t('system.roles.assignPermissions')}
-                  </DropdownMenuItem>
-                </PermissionGuard>
-                <PermissionGuard code='role:update'>
-                  <DropdownMenuItem onClick={() => setEditRole(r)}>
-                    <Pencil className='mr-2 h-4 w-4' />
-                    {t('system.common.edit')}
-                  </DropdownMenuItem>
-                </PermissionGuard>
-                {!r.is_system && (
-                  <PermissionGuard code='role:delete'>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className='text-destructive focus:text-destructive'
-                      onClick={() => setDeleteRole(r)}
-                    >
-                      <Trash2 className='mr-2 h-4 w-4' />
-                      {t('system.common.delete')}
-                    </DropdownMenuItem>
-                  </PermissionGuard>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )
-      },
-    },
+    ...(hasRowActions
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }) => {
+              const r = row.original
+              const canDeleteRow = canDeleteRole && !r.is_system
+              if (!canAssignPermissions && !canUpdateRole && !canDeleteRow) {
+                return null
+              }
+              return (
+                <div className='flex justify-end'>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant='ghost' className='h-8 w-8 p-0'>
+                        <MoreHorizontal className='h-4 w-4' />
+                        <span className='sr-only'>
+                          {t('system.common.actions')}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align='end' className='w-[180px]'>
+                      <PermissionGuard code='role:assign'>
+                        <DropdownMenuItem onClick={() => setAssignRole(r)}>
+                          {r.is_system ? (
+                            <>
+                              <Eye className='mr-2 h-4 w-4' />
+                              {t('system.roles.viewPermissions')}
+                            </>
+                          ) : (
+                            <>
+                              <KeyRound className='mr-2 h-4 w-4' />
+                              {t('system.roles.assignPermissions')}
+                            </>
+                          )}
+                        </DropdownMenuItem>
+                      </PermissionGuard>
+                      <PermissionGuard code='role:update'>
+                        <DropdownMenuItem onClick={() => setEditRole(r)}>
+                          <Pencil className='mr-2 h-4 w-4' />
+                          {t('system.common.edit')}
+                        </DropdownMenuItem>
+                      </PermissionGuard>
+                      {canDeleteRow && (
+                        <>
+                          {(canAssignPermissions || canUpdateRole) && (
+                            <DropdownMenuSeparator />
+                          )}
+                          <DropdownMenuItem
+                            className='text-destructive focus:text-destructive'
+                            onClick={() => setDeleteRole(r)}
+                          >
+                            <Trash2 className='mr-2 h-4 w-4' />
+                            {t('system.common.delete')}
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<RoleItem>,
+        ]
+      : []),
   ]
 
   const table = useReactTable({
     data: roles,
     columns,
-    state: { globalFilter, columnFilters, columnVisibility },
+    state: { globalFilter, columnFilters, sorting, columnVisibility },
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
+    onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
@@ -304,7 +339,11 @@ export function SystemRolesPage() {
                 {table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map((header) => (
-                      <TableHead key={header.id} colSpan={header.colSpan}>
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
                         {header.isPlaceholder
                           ? null
                           : flexRender(
@@ -330,7 +369,7 @@ export function SystemRolesPage() {
                   table.getRowModel().rows.map((row) => (
                     <TableRow key={row.id}>
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
+                        <TableCell key={cell.id} className='first:ps-2.5'>
                           {flexRender(
                             cell.column.columnDef.cell,
                             cell.getContext()
@@ -372,10 +411,12 @@ export function SystemRolesPage() {
         />
 
         <AssignRolePermissionsDialog
+          key={assignRole?.id ?? 'assign-none'}
           role={assignRole}
-          permTree={permTree}
-          selectedPermIds={selectedPermIds}
-          onChangeSelected={setSelectedPermIds}
+          permTree={permTreeQuery.data ?? []}
+          initialPermIds={rolePermissionsQuery.data}
+          isLoading={permTreeQuery.isPending || rolePermissionsQuery.isPending}
+          isError={permTreeQuery.isError || rolePermissionsQuery.isError}
           onClose={() => setAssignRole(null)}
           isPending={assignMutation.isPending}
           onSave={(id, permIds) => assignMutation.mutate({ id, permIds })}
@@ -388,6 +429,8 @@ export function SystemRolesPage() {
           desc={t('system.roles.confirmDelete', {
             name: deleteRole?.name ?? '',
           })}
+          cancelBtnText={t('system.common.cancel')}
+          confirmText={t('system.common.delete')}
           destructive
           isLoading={deleteMutation.isPending}
           handleConfirm={() => {

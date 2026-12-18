@@ -71,14 +71,28 @@
     "roleDescription": "Description",
     "systemBadge": "system",
     "assignPermissions": "Assign Permissions",
+    "viewPermissions": "View Permissions",
     "createTitle": "Create Role",
     "editTitle": "Edit Role",
     "savePermissions": "Save Permissions",
+    "close": "Close",
     "confirmDelete": "Delete role {{name}}?",
     "created": "Role created",
     "updated": "Role updated",
     "deleted": "Role deleted",
-    "permissionsUpdated": "Permissions updated"
+    "permissionsUpdated": "Permissions updated",
+    "noPermissions": "No permissions available.",
+    "loadPermissionsError": "Failed to load permissions.",
+    "systemRoleReadonlyHint": "System roles cannot be disabled, deleted, or have their permissions modified.",
+    "validation": {
+      "codeRequired": "Please enter a role code.",
+      "codeMin": "Role code must be at least {{min}} characters.",
+      "codeMax": "Role code must be at most {{max}} characters.",
+      "codeInvalid": "Role code may only contain letters, numbers, _, -, and :.",
+      "nameRequired": "Please enter a role name.",
+      "nameMax": "Role name must be at most {{max}} characters.",
+      "descriptionMax": "Description must be at most {{max}} characters."
+    }
   },
   "permissions": {
     "title": "Permission Tree Management",
