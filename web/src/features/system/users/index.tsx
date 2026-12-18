@@ -3,9 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Shield, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Header } from '@/components/layout/header'
-import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,6 +14,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Header } from '@/components/layout/header'
+import { Main } from '@/components/layout/main'
+import { PermissionGuard } from '@/components/permission-guard'
 import { systemApi, type UserItem } from '../api'
 import {
   AssignUserRolesDialog,
@@ -55,8 +55,13 @@ export function SystemUsersPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { display_name: string; status: string } }) =>
-      systemApi.updateUser(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string
+      body: { display_name: string; status: string }
+    }) => systemApi.updateUser(id, body),
     onSuccess: () => {
       toast.success('User updated')
       setEditUser(null)
@@ -90,7 +95,9 @@ export function SystemUsersPage() {
       const ids = await systemApi.getUserRoles(user.id)
       setSelectedRoleIds(ids)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load user roles')
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to load user roles'
+      )
     }
   }
 
@@ -100,8 +107,12 @@ export function SystemUsersPage() {
       <Main>
         <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>{t('system.users.title')}</h2>
-            <p className='text-muted-foreground'>{t('system.users.description')}</p>
+            <h2 className='text-2xl font-bold tracking-tight'>
+              {t('system.users.title')}
+            </h2>
+            <p className='text-muted-foreground'>
+              {t('system.users.description')}
+            </p>
           </div>
           <PermissionGuard code='user:create'>
             <Button onClick={() => setCreateOpen(true)}>
@@ -151,7 +162,11 @@ export function SystemUsersPage() {
                     <TableCell className='font-medium'>{u.email}</TableCell>
                     <TableCell>{u.display_name}</TableCell>
                     <TableCell>
-                      <Badge variant={u.status === 'active' ? 'default' : 'secondary'}>
+                      <Badge
+                        variant={
+                          u.status === 'active' ? 'default' : 'secondary'
+                        }
+                      >
                         {u.status}
                       </Badge>
                     </TableCell>

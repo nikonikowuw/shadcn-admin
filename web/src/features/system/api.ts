@@ -45,7 +45,12 @@ export interface PermissionNode {
 
 export const systemApi = {
   // Users
-  listUsers: (params?: { search?: string; status?: string; page?: number; limit?: number }) => {
+  listUsers: (params?: {
+    search?: string
+    status?: string
+    page?: number
+    limit?: number
+  }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.status) sp.set('status', params.status)
@@ -54,14 +59,24 @@ export const systemApi = {
     const qs = sp.toString()
     return apiRequest<UserListResponse>(`/users${qs ? `?${qs}` : ''}`)
   },
-  createUser: (body: { email: string; password: string; display_name: string; status?: string }) =>
-    apiRequest<UserItem>('/users', { method: 'POST', body: JSON.stringify(body) }),
+  createUser: (body: {
+    email: string
+    password: string
+    display_name: string
+    status?: string
+  }) =>
+    apiRequest<UserItem>('/users', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   updateUser: (id: string, body: { display_name: string; status: string }) =>
-    apiRequest<UserItem>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    apiRequest<UserItem>(`/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteUser: (id: string) =>
     apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
-  getUserRoles: (id: string) =>
-    apiRequest<string[]>(`/users/${id}/roles`),
+  getUserRoles: (id: string) => apiRequest<string[]>(`/users/${id}/roles`),
   setUserRoles: (id: string, role_ids: string[]) =>
     apiRequest<void>(`/users/${id}/roles`, {
       method: 'PUT',
@@ -70,10 +85,24 @@ export const systemApi = {
 
   // Roles
   listRoles: () => apiRequest<RoleItem[]>('/roles'),
-  createRole: (body: { code: string; name: string; description?: string; status?: string }) =>
-    apiRequest<RoleItem>('/roles', { method: 'POST', body: JSON.stringify(body) }),
-  updateRole: (id: string, body: { name: string; description?: string; status: string }) =>
-    apiRequest<RoleItem>(`/roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  createRole: (body: {
+    code: string
+    name: string
+    description?: string
+    status?: string
+  }) =>
+    apiRequest<RoleItem>('/roles', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateRole: (
+    id: string,
+    body: { name: string; description?: string; status: string }
+  ) =>
+    apiRequest<RoleItem>(`/roles/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteRole: (id: string) =>
     apiRequest<void>(`/roles/${id}`, { method: 'DELETE' }),
   getRolePermissions: (id: string) =>
@@ -95,7 +124,11 @@ export const systemApi = {
     icon?: string
     sort_order?: number
     status?: string
-  }) => apiRequest<PermissionNode>('/permissions', { method: 'POST', body: JSON.stringify(body) }),
+  }) =>
+    apiRequest<PermissionNode>('/permissions', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   updatePermission: (
     id: string,
     body: {

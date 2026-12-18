@@ -3,9 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Header } from '@/components/layout/header'
-import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -15,6 +12,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Header } from '@/components/layout/header'
+import { Main } from '@/components/layout/main'
+import { PermissionGuard } from '@/components/permission-guard'
 import { systemApi, type PermissionNode } from '../api'
 import { PermissionFormDialog } from './components/permission-dialog'
 import { PermissionTreeRows } from './components/permission-tree-table'
@@ -37,7 +37,9 @@ export function SystemPermissionsPage() {
     onSuccess: () => {
       toast.success('Permission created')
       setDialogOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['system-permissions-tree'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['system-permissions-tree'],
+      })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -53,7 +55,9 @@ export function SystemPermissionsPage() {
     onSuccess: () => {
       toast.success('Permission updated')
       setDialogOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['system-permissions-tree'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['system-permissions-tree'],
+      })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -62,7 +66,9 @@ export function SystemPermissionsPage() {
     mutationFn: systemApi.deletePermission,
     onSuccess: () => {
       toast.success('Permission deleted')
-      void queryClient.invalidateQueries({ queryKey: ['system-permissions-tree'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['system-permissions-tree'],
+      })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -94,7 +100,8 @@ export function SystemPermissionsPage() {
           </div>
           <PermissionGuard code='permission:create'>
             <Button onClick={() => openCreate(null)}>
-              <Plus className='mr-2 h-4 w-4' /> {t('system.permissions.newRoot')}
+              <Plus className='mr-2 h-4 w-4' />{' '}
+              {t('system.permissions.newRoot')}
             </Button>
           </PermissionGuard>
         </div>
@@ -130,7 +137,10 @@ export function SystemPermissionsPage() {
                   nodes={tree}
                   expanded={expanded}
                   onToggleExpand={(id) =>
-                    setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }))
+                    setExpanded((prev) => ({
+                      ...prev,
+                      [id]: !(prev[id] ?? true),
+                    }))
                   }
                   onAddChild={(node) => openCreate(node)}
                   onEdit={openEdit}

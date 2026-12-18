@@ -56,7 +56,9 @@ export function PermissionFormDialog({
   const [path, setPath] = useState(editing?.path ?? '')
   const [icon, setIcon] = useState(editing?.icon ?? '')
   const [sortOrder, setSortOrder] = useState(editing?.sort_order ?? 0)
-  const [status, setStatus] = useState<'active' | 'disabled'>(editing?.status ?? 'active')
+  const [status, setStatus] = useState<'active' | 'disabled'>(
+    editing?.status ?? 'active'
+  )
 
   const handleSave = () => {
     if (editing) {
@@ -112,7 +114,9 @@ export function PermissionFormDialog({
               <select
                 className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
                 value={type}
-                onChange={(e) => setType(e.target.value as 'menu' | 'button' | 'api')}
+                onChange={(e) =>
+                  setType(e.target.value as 'menu' | 'button' | 'api')
+                }
               >
                 <option value='menu'>menu</option>
                 <option value='button'>button</option>
@@ -150,7 +154,9 @@ export function PermissionFormDialog({
               <select
                 className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
                 value={status}
-                onChange={(e) => setStatus(e.target.value as 'active' | 'disabled')}
+                onChange={(e) =>
+                  setStatus(e.target.value as 'active' | 'disabled')
+                }
               >
                 <option value='active'>active</option>
                 <option value='disabled'>disabled</option>

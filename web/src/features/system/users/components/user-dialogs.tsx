@@ -21,7 +21,11 @@ export function CreateUserDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   isPending: boolean
-  onSubmit: (body: { email: string; password: string; display_name: string }) => void
+  onSubmit: (body: {
+    email: string
+    password: string
+    display_name: string
+  }) => void
 }) {
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
@@ -36,7 +40,11 @@ export function CreateUserDialog({
         <div className='grid gap-4 py-2'>
           <div className='grid gap-2'>
             <Label>Email</Label>
-            <Input type='email' value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input
+              type='email'
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
           <div className='grid gap-2'>
             <Label>Display Name</Label>
@@ -44,7 +52,11 @@ export function CreateUserDialog({
           </div>
           <div className='grid gap-2'>
             <Label>Password</Label>
-            <Input type='password' value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input
+              type='password'
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
           </div>
         </div>
         <DialogFooter>
@@ -75,7 +87,9 @@ export function EditUserDialog({
   onSubmit: (id: string, body: { display_name: string; status: string }) => void
 }) {
   const [name, setName] = useState(user?.display_name ?? '')
-  const [status, setStatus] = useState<'active' | 'disabled'>(user?.status ?? 'active')
+  const [status, setStatus] = useState<'active' | 'disabled'>(
+    user?.status ?? 'active'
+  )
 
   return (
     <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
@@ -93,7 +107,9 @@ export function EditUserDialog({
             <select
               className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
               value={status}
-              onChange={(e) => setStatus(e.target.value as 'active' | 'disabled')}
+              onChange={(e) =>
+                setStatus(e.target.value as 'active' | 'disabled')
+              }
             >
               <option value='active'>active</option>
               <option value='disabled'>disabled</option>
@@ -106,7 +122,9 @@ export function EditUserDialog({
           </Button>
           <Button
             disabled={isPending}
-            onClick={() => user && onSubmit(user.id, { display_name: name, status })}
+            onClick={() =>
+              user && onSubmit(user.id, { display_name: name, status })
+            }
           >
             Save
           </Button>
@@ -159,7 +177,9 @@ export function AssignUserRolesDialog({
                 />
                 <div>
                   <div className='text-sm font-medium'>{role.name}</div>
-                  <div className='text-xs text-muted-foreground'>{role.code}</div>
+                  <div className='text-xs text-muted-foreground'>
+                    {role.code}
+                  </div>
                 </div>
               </label>
             )

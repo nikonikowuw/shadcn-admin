@@ -3,9 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Header } from '@/components/layout/header'
-import { Main } from '@/components/layout/main'
-import { PermissionGuard } from '@/components/permission-guard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,6 +13,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Header } from '@/components/layout/header'
+import { Main } from '@/components/layout/main'
+import { PermissionGuard } from '@/components/permission-guard'
 import { systemApi, type RoleItem } from '../api'
 import {
   AssignRolePermissionsDialog,
@@ -52,8 +52,13 @@ export function SystemRolesPage() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { name: string; description: string; status: string } }) =>
-      systemApi.updateRole(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string
+      body: { name: string; description: string; status: string }
+    }) => systemApi.updateRole(id, body),
     onSuccess: () => {
       toast.success('Role updated')
       setEditRole(null)
@@ -87,7 +92,9 @@ export function SystemRolesPage() {
       const ids = await systemApi.getRolePermissions(role.id)
       setSelectedPermIds(ids)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to load permissions')
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to load permissions'
+      )
     }
   }
 
@@ -97,8 +104,12 @@ export function SystemRolesPage() {
       <Main>
         <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>{t('system.roles.title')}</h2>
-            <p className='text-muted-foreground'>{t('system.roles.description')}</p>
+            <h2 className='text-2xl font-bold tracking-tight'>
+              {t('system.roles.title')}
+            </h2>
+            <p className='text-muted-foreground'>
+              {t('system.roles.description')}
+            </p>
           </div>
           <PermissionGuard code='role:create'>
             <Button onClick={() => setCreateOpen(true)}>
@@ -128,7 +139,9 @@ export function SystemRolesPage() {
               ) : (
                 roles.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell className='font-mono text-xs'>{r.code}</TableCell>
+                    <TableCell className='font-mono text-xs'>
+                      {r.code}
+                    </TableCell>
                     <TableCell className='font-medium'>
                       {r.name}{' '}
                       {r.is_system && (
@@ -137,9 +150,15 @@ export function SystemRolesPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className='text-muted-foreground'>{r.description}</TableCell>
+                    <TableCell className='text-muted-foreground'>
+                      {r.description}
+                    </TableCell>
                     <TableCell>
-                      <Badge variant={r.status === 'active' ? 'default' : 'secondary'}>
+                      <Badge
+                        variant={
+                          r.status === 'active' ? 'default' : 'secondary'
+                        }
+                      >
                         {r.status}
                       </Badge>
                     </TableCell>

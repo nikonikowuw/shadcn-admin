@@ -1,9 +1,9 @@
 import { Fragment } from 'react'
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
-import { PermissionGuard } from '@/components/permission-guard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
+import { PermissionGuard } from '@/components/permission-guard'
 import type { PermissionNode } from '../../api'
 
 export function PermissionTreeRows({
@@ -63,7 +63,9 @@ export function PermissionTreeRows({
               </TableCell>
               <TableCell>{node.sort_order}</TableCell>
               <TableCell>
-                <Badge variant={node.status === 'active' ? 'default' : 'secondary'}>
+                <Badge
+                  variant={node.status === 'active' ? 'default' : 'secondary'}
+                >
                   {node.status}
                 </Badge>
               </TableCell>

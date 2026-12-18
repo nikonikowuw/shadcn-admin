@@ -1,5 +1,7 @@
+import { KeyRound, Settings, Shield, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
+import type { MenuNode } from '@/lib/api-client'
 import { useLayout } from '@/context/layout-provider'
 import {
   Sidebar,
@@ -13,6 +15,36 @@ import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
 import { SidebarSponsors } from './sidebar-sponsors'
 import { TeamSwitcher } from './team-switcher'
+import type { NavItem } from './types'
+
+const ICON_MAP: Record<string, React.ElementType> = {
+  Settings,
+  Users,
+  Shield,
+  KeyRound,
+}
+
+function mapMenuNodes(nodes: MenuNode[]): NavItem[] {
+  return nodes.map((node) => {
+    const icon = ICON_MAP[node.icon] ?? Settings
+    if (node.children && node.children.length > 0) {
+      return {
+        title: node.name,
+        icon,
+        items: node.children.map((child) => ({
+          title: child.name,
+          url: child.path as NavItem['url'],
+          icon: ICON_MAP[child.icon] ?? Settings,
+        })),
+      }
+    }
+    return {
+      title: node.name,
+      url: node.path as NavItem['url'],
+      icon,
+    }
+  })
+}
 
 export function AppSidebar() {
   const { t } = useTranslation()
@@ -40,6 +72,9 @@ export function AppSidebar() {
         {sidebarData.navGroups.map((props) => (
           <NavGroup key={props.title} {...props} />
         ))}
+        {user?.menus && user.menus.length > 0 && (
+          <NavGroup title='RBAC' items={mapMenuNodes(user.menus)} />
+        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarSponsors />

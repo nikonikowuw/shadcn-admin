@@ -39,10 +39,14 @@ function PermissionTreeCheckboxes({
             >
               <Checkbox
                 checked={checked}
-                onCheckedChange={(val) => onToggle(collectNodeIds(node), Boolean(val))}
+                onCheckedChange={(val) =>
+                  onToggle(collectNodeIds(node), Boolean(val))
+                }
               />
               <span className='text-sm font-medium'>{node.name}</span>
-              <span className='text-xs text-muted-foreground'>({node.code})</span>
+              <span className='text-xs text-muted-foreground'>
+                ({node.code})
+              </span>
             </label>
             {node.children.length > 0 && (
               <PermissionTreeCheckboxes
@@ -91,7 +95,10 @@ export function CreateRoleDialog({
           </div>
           <div className='grid gap-2'>
             <Label>Description</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </div>
         </div>
         <DialogFooter>
@@ -119,11 +126,16 @@ export function EditRoleDialog({
   role: RoleItem | null
   onClose: () => void
   isPending: boolean
-  onSubmit: (id: string, body: { name: string; description: string; status: string }) => void
+  onSubmit: (
+    id: string,
+    body: { name: string; description: string; status: string }
+  ) => void
 }) {
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
-  const [status, setStatus] = useState<'active' | 'disabled'>(role?.status ?? 'active')
+  const [status, setStatus] = useState<'active' | 'disabled'>(
+    role?.status ?? 'active'
+  )
 
   return (
     <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
@@ -138,14 +150,19 @@ export function EditRoleDialog({
           </div>
           <div className='grid gap-2'>
             <Label>Description</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </div>
           <div className='grid gap-2'>
             <Label>Status</Label>
             <select
               className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
               value={status}
-              onChange={(e) => setStatus(e.target.value as 'active' | 'disabled')}
+              onChange={(e) =>
+                setStatus(e.target.value as 'active' | 'disabled')
+              }
             >
               <option value='active'>active</option>
               <option value='disabled'>disabled</option>
@@ -158,7 +175,9 @@ export function EditRoleDialog({
           </Button>
           <Button
             disabled={isPending}
-            onClick={() => role && onSubmit(role.id, { name, description, status })}
+            onClick={() =>
+              role && onSubmit(role.id, { name, description, status })
+            }
           >
             Save
           </Button>

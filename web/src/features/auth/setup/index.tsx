@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
+import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -11,8 +13,6 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { apiRequest } from '@/lib/api-client'
-import { useAuthStore } from '@/stores/auth-store'
 import { AuthLayout } from '../auth-layout'
 
 export function Setup() {
