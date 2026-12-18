@@ -13,11 +13,25 @@ export interface ApiErrorPayload {
   details?: FieldErrorDetail[]
 }
 
+export interface MenuNode {
+  id: string
+  parent_id?: string | null
+  code: string
+  name: string
+  path: string
+  icon: string
+  sort_order: number
+  children: MenuNode[]
+}
+
 export interface ApiUser {
   id: string
   email: string
   display_name: string
   role: string
+  roles?: string[]
+  permissions?: string[]
+  menus?: MenuNode[]
   created_at?: string
   updated_at?: string
 }

@@ -1,5 +1,7 @@
-import { Link, useSearch } from '@tanstack/react-router'
+import { useEffect } from 'react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { apiRequest } from '@/lib/api-client'
 import {
   Card,
   CardContent,
@@ -13,7 +15,24 @@ import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
+
+  useEffect(() => {
+    let active = true
+    apiRequest<{ initialized: boolean }>('/auth/setup-status')
+      .then((res) => {
+        if (active && !res.initialized) {
+          void navigate({ to: '/setup', replace: true })
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors on initial check.
+      })
+    return () => {
+      active = false
+    }
+  }, [navigate])
 
   return (
     <AuthLayout>
