@@ -3,13 +3,16 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/apikey"
+	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
@@ -37,7 +40,19 @@ type PermissionChecker interface {
 }
 
 // AuthenticateMCP accepts either a personal API key (sk_...) or a Bearer JWT.
+// Disabled users holding an unexpired JWT are rejected during tool permission checks
+// because HasPermission filters on active user status.
 func AuthenticateMCP(jwtMgr *security.JWTManager, keyValidator APIKeyValidator, res *httpx.Responder) func(http.Handler) http.Handler {
+	if jwtMgr == nil {
+		panic("mcp: jwtMgr must not be nil")
+	}
+	if keyValidator == nil {
+		panic("mcp: keyValidator must not be nil")
+	}
+	if res == nil {
+		panic("mcp: responder must not be nil")
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -69,7 +84,11 @@ func AuthenticateMCP(jwtMgr *security.JWTManager, keyValidator APIKeyValidator, 
 
 			claims, err := jwtMgr.ParseAccessToken(tokenStr)
 			if err != nil {
-				res.WriteError(w, r, apperr.Unauthorized(apperr.CodeUnauthorized, "invalid or expired token"))
+				if errors.Is(err, jwt.ErrTokenExpired) {
+					res.WriteError(w, r, apperr.Unauthorized(auth.CodeTokenExpired, "access token has expired"))
+					return
+				}
+				res.WriteError(w, r, apperr.Unauthorized(auth.CodeTokenInvalid, "access token is invalid"))
 				return
 			}
 

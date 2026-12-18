@@ -172,6 +172,52 @@ func TestRateLimiterScopedToAPIRoutes(t *testing.T) {
 	}
 }
 
+func TestRateLimiterAppliesToMCPRoutes(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	rl := middleware.NewRateLimiter(ctx, 0.001, 1, nil)
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:      config.Default(),
+		Logger:      newDiscardLogger(),
+		Pinger:      stubPinger{},
+		Catalog:     cat,
+		RateLimiter: rl,
+		MCPHandler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	})
+	h := a.Handler()
+
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	if first.Code != http.StatusOK {
+		t.Fatalf("expected first /mcp 200, got %d: %s", first.Code, first.Body.String())
+	}
+
+	second := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Accept-Language", "en-US")
+	h.ServeHTTP(second, req)
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected second /mcp 429, got %d: %s", second.Code, second.Body.String())
+	}
+	if second.Header().Get(middleware.HeaderRequestID) == "" {
+		t.Fatal("expected X-Request-ID header on 429 /mcp response")
+	}
+	var limitBody apperr.AppError
+	if err := json.Unmarshal(second.Body.Bytes(), &limitBody); err != nil {
+		t.Fatalf("decode /mcp 429 body: %v", err)
+	}
+	if limitBody.Code != apperr.CodeRateLimited {
+		t.Fatalf("unexpected /mcp 429 body: %+v", limitBody)
+	}
+}
+
 func TestMethodNotAllowedJSONContract(t *testing.T) {
 	cat, err := i18n.NewDefaultCatalog()
 	if err != nil {

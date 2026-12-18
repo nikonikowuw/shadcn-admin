@@ -146,6 +146,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		Roles:     roleSvc,
 		AuditLogs: auditlogSvc,
 		Perms:     authSvc,
+		Log:       log,
 	})
 	mcpAuthMW := mcp.AuthenticateMCP(jwtMgr, apikeySvc, res)
 

@@ -73,6 +73,9 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 
 	if deps.MCPHandler != nil {
 		r.Route("/mcp", func(mcpRouter chi.Router) {
+			if deps.RateLimiter != nil {
+				mcpRouter.Use(deps.RateLimiter.Middleware(res))
+			}
 			if deps.MCPAuthMW != nil {
 				mcpRouter.Use(deps.MCPAuthMW)
 			}
