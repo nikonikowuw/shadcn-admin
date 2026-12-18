@@ -4,18 +4,24 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
 import { AuthLayout } from '../auth-layout'
+import { useAuthPageGuard } from '../use-setup-guard'
 import { SignUpForm } from './components/sign-up-form'
 
 export function SignUp() {
   const { t } = useTranslation()
+
+  useAuthPageGuard({
+    redirectWhenInitialized: false,
+    setupTarget: '/setup',
+  })
+
   return (
     <AuthLayout>
-      <Card className='max-w-sm gap-4'>
+      <Card className='mx-auto w-full max-w-sm gap-4 border-border/80 shadow-lg shadow-indigo-500/5'>
         <CardHeader>
           <CardTitle className='text-lg tracking-tight'>
             {t('auth.signUpTitle')}
@@ -33,25 +39,6 @@ export function SignUp() {
         <CardContent>
           <SignUpForm />
         </CardContent>
-        <CardFooter>
-          <p className='px-8 text-center text-sm text-muted-foreground'>
-            {t('auth.signUpAgreePrefix')}{' '}
-            <a
-              href='/terms'
-              className='underline underline-offset-4 hover:text-primary'
-            >
-              {t('auth.termsOfService')}
-            </a>{' '}
-            {t('auth.and')}{' '}
-            <a
-              href='/privacy'
-              className='underline underline-offset-4 hover:text-primary'
-            >
-              {t('auth.privacyPolicy')}
-            </a>
-            .
-          </p>
-        </CardFooter>
       </Card>
     </AuthLayout>
   )

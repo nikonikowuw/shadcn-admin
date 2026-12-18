@@ -1,0 +1,64 @@
+import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
+import { apiRequest, isApiError, type ApiUser } from '@/lib/api-client'
+import { handleServerError } from '@/lib/handle-server-error'
+
+export interface SetupStatusResponse {
+  initialized: boolean
+}
+
+export interface SetupSystemInput {
+  email: string
+  display_name: string
+  password: string
+}
+
+export function getSetupStatus() {
+  return apiRequest<SetupStatusResponse>('/auth/setup-status')
+}
+
+export function setupSystem(input: SetupSystemInput) {
+  return apiRequest<ApiUser>('/auth/setup', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/**
+ * Only allow in-app relative paths so ?redirect= cannot trigger an open redirect.
+ */
+export function sanitizeRedirectPath(redirectTo?: string): string {
+  if (!redirectTo) return '/'
+  if (redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
+    return redirectTo
+  }
+  return '/'
+}
+
+/**
+ * Map backend VALIDATION_FAILED field details onto react-hook-form fields without
+ * firing a duplicate global toast; fall back to handleServerError otherwise.
+ */
+export function handleAuthFormError<T extends FieldValues>(
+  err: unknown,
+  setError: UseFormSetError<T>,
+  fieldMap: Record<string, Path<T>>
+) {
+  if (isApiError(err) && err.code === 'VALIDATION_FAILED') {
+    const fieldErrors = err.getFieldErrors()
+    let applied = false
+    for (const [serverField, detail] of Object.entries(fieldErrors)) {
+      const formField = fieldMap[serverField]
+      if (!formField) continue
+      setError(formField, {
+        type: 'server',
+        message: detail.message || err.message,
+      })
+      applied = true
+    }
+    if (applied) {
+      return
+    }
+  }
+
+  handleServerError(err)
+}

@@ -1,38 +1,27 @@
-import { useEffect } from 'react'
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { apiRequest } from '@/lib/api-client'
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { sanitizeRedirectPath } from '../api'
 import { AuthLayout } from '../auth-layout'
+import { useAuthPageGuard } from '../use-setup-guard'
 import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
+  const safeRedirect = sanitizeRedirectPath(redirect)
 
-  useEffect(() => {
-    let active = true
-    apiRequest<{ initialized: boolean }>('/auth/setup-status')
-      .then((res) => {
-        if (active && !res.initialized) {
-          void navigate({ to: '/setup', replace: true })
-        }
-      })
-      .catch(() => {
-        // Ignore transient network errors on initial check.
-      })
-    return () => {
-      active = false
-    }
-  }, [navigate])
+  useAuthPageGuard({
+    redirectWhenInitialized: false,
+    setupTarget: '/setup',
+    authenticatedRedirect: safeRedirect,
+  })
 
   return (
     <AuthLayout>
@@ -54,25 +43,6 @@ export function SignIn() {
         <CardContent>
           <UserAuthForm redirectTo={redirect} />
         </CardContent>
-        <CardFooter>
-          <p className='px-8 text-center text-sm text-muted-foreground'>
-            {t('auth.agreePrefix')}{' '}
-            <a
-              href='/terms'
-              className='underline underline-offset-4 hover:text-primary'
-            >
-              {t('auth.termsOfService')}
-            </a>{' '}
-            {t('auth.and')}{' '}
-            <a
-              href='/privacy'
-              className='underline underline-offset-4 hover:text-primary'
-            >
-              {t('auth.privacyPolicy')}
-            </a>
-            .
-          </p>
-        </CardFooter>
       </Card>
     </AuthLayout>
   )

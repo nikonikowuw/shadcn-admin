@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { z } from 'zod'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
+import { Loader2, ShieldCheck } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
-import { apiRequest } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -11,51 +16,94 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { PasswordInput } from '@/components/password-input'
+import { handleAuthFormError, setupSystem } from '../api'
 import { AuthLayout } from '../auth-layout'
+import { useAuthPageGuard } from '../use-setup-guard'
+
+function createSetupSchema(t: TFunction) {
+  return z.object({
+    email: z.email({
+      error: (iss) =>
+        iss.input === ''
+          ? t('auth.validation.emailRequired')
+          : t('auth.validation.emailInvalid'),
+    }),
+    display_name: z
+      .string()
+      .trim()
+      .min(1, t('auth.validation.displayNameRequired'))
+      .max(100, t('auth.validation.displayNameMax', { max: 100 })),
+    password: z
+      .string()
+      .min(1, t('auth.validation.passwordRequired'))
+      .min(8, t('auth.validation.passwordMin', { min: 8 }))
+      .max(72, t('auth.validation.passwordMax', { max: 72 })),
+  })
+}
+
+type SetupFormValues = z.infer<ReturnType<typeof createSetupSchema>>
 
 export function Setup() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const login = useAuthStore((s) => s.auth.login)
-  const [email, setEmail] = useState('')
-  const [displayName, setDisplayName] = useState('Super Admin')
-  const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
-  useEffect(() => {
-    let active = true
-    apiRequest<{ initialized: boolean }>('/auth/setup-status')
-      .then((res) => {
-        if (active && res.initialized) {
-          void navigate({ to: '/sign-in', replace: true })
-        }
-      })
-      .catch(() => {
-        // Ignore transient network errors on initial check.
-      })
-    return () => {
-      active = false
-    }
-  }, [navigate])
+  useAuthPageGuard({
+    redirectWhenInitialized: true,
+    setupTarget: '/sign-in',
+  })
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const formSchema = useMemo(() => createSetupSchema(t), [t])
+
+  const form = useForm<SetupFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      email: '',
+      display_name: t('auth.setupDisplayNameDefault'),
+      password: '',
+    },
+  })
+
+  async function onSubmit(data: SetupFormValues) {
     setIsLoading(true)
+    const email = data.email.trim()
+    const displayName = data.display_name.trim()
+    let created = false
+
     try {
-      await apiRequest('/auth/setup', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: email.trim(),
-          display_name: displayName.trim(),
-          password,
-        }),
+      await setupSystem({
+        email,
+        display_name: displayName,
+        password: data.password,
       })
-      await login({ email: email.trim(), password })
-      toast.success('System initialized successfully')
-      await navigate({ to: '/', replace: true })
+      created = true
+      await login({ email, password: data.password })
+      toast.success(t('auth.setupSuccess'))
+      void navigate({ to: '/', replace: true })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Setup failed')
+      if (created) {
+        // Account already exists after /auth/setup succeeded; send the user to sign-in
+        // instead of leaving them on /setup where retrying would hit 409 Conflict.
+        toast.success(t('auth.setupInitializedLoginNeeded'))
+        void navigate({ to: '/sign-in', replace: true })
+        return
+      }
+      handleAuthFormError(err, form.setError, {
+        email: 'email',
+        display_name: 'display_name',
+        password: 'password',
+      })
     } finally {
       setIsLoading(false)
     }
@@ -63,54 +111,87 @@ export function Setup() {
 
   return (
     <AuthLayout>
-      <Card className='gap-4'>
+      <Card className='mx-auto w-full max-w-sm gap-4 border-border/80 shadow-lg shadow-indigo-500/5'>
         <CardHeader>
           <CardTitle className='text-lg tracking-tight'>
-            System Initialization
+            {t('auth.setupTitle')}
           </CardTitle>
-          <CardDescription>
-            Create the initial Super Admin account to get started.
-          </CardDescription>
+          <CardDescription>{t('auth.setupDesc')}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className='grid gap-4'>
-            <div className='grid gap-2'>
-              <Label htmlFor='setup-email'>Email</Label>
-              <Input
-                id='setup-email'
-                type='email'
-                placeholder='admin@example.com'
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className='grid gap-3'>
+              <FormField
+                control={form.control}
+                name='email'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('auth.email')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type='email'
+                        autoComplete='email'
+                        placeholder={t('auth.emailPlaceholder')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className='grid gap-2'>
-              <Label htmlFor='setup-name'>Display Name</Label>
-              <Input
-                id='setup-name'
-                type='text'
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                required
+              <FormField
+                control={form.control}
+                name='display_name'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('auth.displayName')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoComplete='name'
+                        placeholder={t('auth.displayNamePlaceholder')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <div className='grid gap-2'>
-              <Label htmlFor='setup-password'>Password</Label>
-              <Input
-                id='setup-password'
-                type='password'
-                placeholder='At least 8 characters'
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
+              <FormField
+                control={form.control}
+                name='password'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('auth.password')}</FormLabel>
+                    <FormControl>
+                      <PasswordInput
+                        autoComplete='new-password'
+                        placeholder={t('auth.passwordPlaceholder')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
-            </div>
-            <Button type='submit' className='w-full' disabled={isLoading}>
-              {isLoading ? 'Initializing...' : 'Initialize & Sign In'}
-            </Button>
-          </form>
+              <Button
+                type='submit'
+                className='mt-2 w-full'
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className='animate-spin' />
+                    {t('auth.setupInitializing')}
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck />
+                    {t('auth.setupBtn')}
+                  </>
+                )}
+              </Button>
+            </form>
+          </Form>
         </CardContent>
       </Card>
     </AuthLayout>

@@ -1,14 +1,13 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Loader2, LogIn } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { IconFacebook, IconGithub } from '@/assets/brand-icons'
 import { useAuthStore } from '@/stores/auth-store'
-import { isApiError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,16 +20,24 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/password-input'
+import { handleAuthFormError, sanitizeRedirectPath } from '../../api'
 
-const formSchema = z.object({
-  email: z.email({
-    error: (iss) => (iss.input === '' ? 'Please enter your email.' : undefined),
-  }),
-  password: z
-    .string()
-    .min(1, 'Please enter your password.')
-    .min(7, 'Password must be at least 7 characters long.'),
-})
+function createSignInSchema(t: TFunction) {
+  return z.object({
+    email: z.email({
+      error: (iss) =>
+        iss.input === ''
+          ? t('auth.validation.emailRequired')
+          : t('auth.validation.emailInvalid'),
+    }),
+    password: z
+      .string()
+      .min(1, t('auth.validation.passwordRequired'))
+      .max(128, t('auth.validation.passwordMax', { max: 128 })),
+  })
+}
+
+type SignInFormValues = z.infer<ReturnType<typeof createSignInSchema>>
 
 interface UserAuthFormProps extends React.HTMLAttributes<HTMLFormElement> {
   redirectTo?: string
@@ -46,7 +53,9 @@ export function UserAuthForm({
   const navigate = useNavigate()
   const { auth } = useAuthStore()
 
-  const form = useForm<z.infer<typeof formSchema>>({
+  const formSchema = useMemo(() => createSignInSchema(t), [t])
+
+  const form = useForm<SignInFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       email: '',
@@ -54,24 +63,23 @@ export function UserAuthForm({
     },
   })
 
-  async function onSubmit(data: z.infer<typeof formSchema>) {
+  async function onSubmit(data: SignInFormValues) {
     setIsLoading(true)
     try {
       const user = await auth.login({
-        email: data.email,
+        email: data.email.trim(),
         password: data.password,
       })
       toast.success(
         t('auth.welcomeBack', { name: user.display_name || user.email })
       )
-      const targetPath = redirectTo || '/'
-      navigate({ to: targetPath, replace: true })
+      const targetPath = sanitizeRedirectPath(redirectTo)
+      void navigate({ to: targetPath, replace: true })
     } catch (err) {
-      if (isApiError(err)) {
-        toast.error(err.message)
-      } else {
-        toast.error(t('auth.signInFailed'))
-      }
+      handleAuthFormError(err, form.setError, {
+        email: 'email',
+        password: 'password',
+      })
     } finally {
       setIsLoading(false)
     }
@@ -91,7 +99,12 @@ export function UserAuthForm({
             <FormItem>
               <FormLabel>{t('auth.email')}</FormLabel>
               <FormControl>
-                <Input placeholder='name@example.com' {...field} />
+                <Input
+                  type='email'
+                  autoComplete='email'
+                  placeholder={t('auth.emailPlaceholder')}
+                  {...field}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -104,36 +117,20 @@ export function UserAuthForm({
             <FormItem>
               <FormLabel>{t('auth.password')}</FormLabel>
               <FormControl>
-                <PasswordInput placeholder='********' {...field} />
+                <PasswordInput
+                  autoComplete='current-password'
+                  placeholder='********'
+                  {...field}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-        <Button className='mt-2' disabled={isLoading}>
+        <Button type='submit' className='mt-2' disabled={isLoading}>
           {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
           {t('auth.signInBtn')}
         </Button>
-
-        <div className='relative my-2'>
-          <div className='absolute inset-0 flex items-center'>
-            <span className='w-full border-t' />
-          </div>
-          <div className='relative flex justify-center text-xs uppercase'>
-            <span className='bg-background px-2 text-muted-foreground'>
-              {t('auth.orContinueWith')}
-            </span>
-          </div>
-        </div>
-
-        <div className='grid grid-cols-2 gap-2'>
-          <Button variant='outline' type='button' disabled={isLoading}>
-            <IconGithub className='h-4 w-4' /> GitHub
-          </Button>
-          <Button variant='outline' type='button' disabled={isLoading}>
-            <IconFacebook className='h-4 w-4' /> Facebook
-          </Button>
-        </div>
       </form>
     </Form>
   )
