@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/item"
 	"tianshu/server/internal/modules/permission"
@@ -48,6 +49,7 @@ type Dependencies struct {
 	Modules     []RouteRegistrar
 	Workers     []Worker
 	RateLimiter *middleware.RateLimiter
+	AuditMW     func(http.Handler) http.Handler
 }
 
 // App represents the assembled HTTP server and managed background workers.
@@ -128,6 +130,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	userSvc := user.NewService(userRepo)
 	userHandler := user.NewHandler(userSvc, res, authMW, permMW)
 
+	auditlogRepo := auditlog.NewRepo(pool)
+	auditlogSvc := auditlog.NewService(auditlogRepo)
+	auditlogRecorder := auditlog.NewRecorder(auditlogRepo, log, 1024)
+	auditlogHandler := auditlog.NewHandler(auditlogSvc, res, authMW, permMW)
+
 	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
 
 	return NewWithDependencies(&Dependencies{
@@ -143,11 +150,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			permissionHandler,
 			roleHandler,
 			userHandler,
+			auditlogHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
+			auditlogRecorder.Worker(),
 		},
 		RateLimiter: rateLimiter,
+		AuditMW:     auditlog.Middleware(auditlogRecorder, ipResolver),
 	}), nil
 }
 
@@ -163,6 +173,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		name string
 		load func() ([]i18n.Bundle, error)
 	}{
+		{name: "auditlog", load: auditlog.LocaleBundles},
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "item", load: item.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},

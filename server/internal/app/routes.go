@@ -59,6 +59,9 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 		if deps.RateLimiter != nil {
 			api.Use(deps.RateLimiter.Middleware(res))
 		}
+		if deps.AuditMW != nil {
+			api.Use(deps.AuditMW)
+		}
 		api.MethodNotAllowed(methodNotAllowed)
 		for _, mod := range deps.Modules {
 			mod.RegisterRoutes(api)

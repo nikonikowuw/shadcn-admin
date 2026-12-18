@@ -84,6 +84,8 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "permission:create", parent: "system:permissions", name: "Create Permission", permType: "button", sortOrder: 2},
 		{code: "permission:update", parent: "system:permissions", name: "Update Permission", permType: "button", sortOrder: 3},
 		{code: "permission:delete", parent: "system:permissions", name: "Delete Permission", permType: "button", sortOrder: 4},
+		{code: "system:audit-logs", parent: "system", name: "Audit Logs", permType: "menu", path: "/system/audit-logs", icon: "ScrollText", sortOrder: 40},
+		{code: "audit_log:read", parent: "system:audit-logs", name: "View Audit Logs", permType: "button", sortOrder: 1},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))
