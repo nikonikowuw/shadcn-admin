@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type PaginationState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import { Eye } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { formatDateTime } from '@/lib/datetime'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
+import { systemApi, type OperationLogItem } from '../../api'
+import { OperationLogDetailSheet } from './audit-log-detail-sheets'
+
+function firstFilterValue(
+  filters: ColumnFiltersState,
+  id: string
+): string | undefined {
+  const entry = filters.find((f) => f.id === id)
+  if (!entry) return undefined
+  if (Array.isArray(entry.value)) {
+    return typeof entry.value[0] === 'string' ? entry.value[0] : undefined
+  }
+  return typeof entry.value === 'string' && entry.value
+    ? entry.value
+    : undefined
+}
+
+export function OperationLogsTable() {
+  const { t } = useTranslation()
+  const [globalFilter, setGlobalFilter] = useState('')
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
+  const [selectedLog, setSelectedLog] = useState<OperationLogItem | null>(null)
+
+  const method = firstFilterValue(columnFilters, 'method')
+  const status = firstFilterValue(columnFilters, 'status_code')
+
+  const query = useQuery({
+    queryKey: [
+      'audit-logs',
+      'operations',
+      globalFilter,
+      method,
+      status,
+      pagination.pageIndex,
+      pagination.pageSize,
+    ],
+    queryFn: () =>
+      systemApi.listOperationLogs({
+        search: globalFilter || undefined,
+        method,
+        status,
+        page: pagination.pageIndex + 1,
+        limit: pagination.pageSize,
+      }),
+    placeholderData: keepPreviousData,
+  })
+
+  const columns: ColumnDef<OperationLogItem>[] = [
+    {
+      accessorKey: 'created_at',
+      meta: { label: t('system.auditLogs.columns.time') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.time')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='whitespace-nowrap text-muted-foreground'>
+          {formatDateTime(row.original.created_at)}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'module',
+      meta: { label: t('system.auditLogs.columns.module') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.module')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge variant='outline'>{row.original.module || '-'}</Badge>
+      ),
+    },
+    {
+      accessorKey: 'method',
+      meta: { label: t('system.auditLogs.columns.method') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.method')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge variant='secondary'>{row.original.method}</Badge>
+      ),
+    },
+    {
+      accessorKey: 'path',
+      meta: { label: t('system.auditLogs.columns.path') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.path')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='block max-w-[260px] truncate font-mono text-xs'>
+          {row.original.path}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'status_code',
+      meta: { label: t('system.auditLogs.columns.status') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.status')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge
+          variant={row.original.status_code < 400 ? 'default' : 'destructive'}
+        >
+          {row.original.status_code}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: 'latency_ms',
+      meta: { label: t('system.auditLogs.columns.latency') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.latency')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-xs text-muted-foreground'>
+          {row.original.latency_ms} ms
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'client_ip',
+      meta: { label: t('system.auditLogs.columns.clientIp') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.auditLogs.columns.clientIp')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='font-mono text-xs'>
+          {row.original.client_ip || '-'}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className='flex justify-end'>
+          <Button
+            variant='ghost'
+            className='h-8 w-8 p-0'
+            onClick={() => setSelectedLog(row.original)}
+          >
+            <Eye className='h-4 w-4' />
+            <span className='sr-only'>{t('system.auditLogs.view')}</span>
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  const table = useReactTable({
+    data: query.data?.items ?? [],
+    columns,
+    rowCount: query.data?.total ?? 0,
+    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    manualPagination: true,
+    manualFiltering: true,
+    onPaginationChange: setPagination,
+    onColumnVisibilityChange: setColumnVisibility,
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    getCoreRowModel: getCoreRowModel(),
+  })
+
+  return (
+    <div className='flex flex-1 flex-col gap-4'>
+      <DataTableToolbar
+        table={table}
+        searchPlaceholder={t('system.auditLogs.filters.searchOperations')}
+        filters={[
+          {
+            columnId: 'method',
+            title: t('system.auditLogs.columns.method'),
+            options: [
+              { label: 'POST', value: 'POST' },
+              { label: 'PUT', value: 'PUT' },
+              { label: 'PATCH', value: 'PATCH' },
+              { label: 'DELETE', value: 'DELETE' },
+            ],
+          },
+          {
+            columnId: 'status_code',
+            title: t('system.auditLogs.columns.status'),
+            options: [
+              {
+                label: t('system.auditLogs.filters.success'),
+                value: 'success',
+              },
+              {
+                label: t('system.auditLogs.filters.failed'),
+                value: 'failed',
+              },
+            ],
+          },
+        ]}
+      />
+
+      <div className='overflow-hidden rounded-md border'>
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <TableHead key={header.id} colSpan={header.colSpan}>
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(
+                          header.column.columnDef.header,
+                          header.getContext()
+                        )}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {query.isLoading ? (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length}
+                  className='h-24 text-center'
+                >
+                  {t('system.common.loading')}
+                </TableCell>
+              </TableRow>
+            ) : table.getRowModel().rows.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext()
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length}
+                  className='h-24 text-center'
+                >
+                  {t('system.auditLogs.empty')}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <DataTablePagination table={table} className='mt-auto' />
+
+      <OperationLogDetailSheet
+        log={selectedLog}
+        onClose={() => setSelectedLog(null)}
+      />
+    </div>
+  )
+}
