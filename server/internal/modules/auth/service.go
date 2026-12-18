@@ -25,6 +25,7 @@ type Store interface {
 	GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error)
 	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
+	UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UUID, passwordHash string) error
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
 	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
@@ -474,6 +475,32 @@ func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRe
 		return UserResponse{}, err
 	}
 	return toUserResponse(&user), nil
+}
+
+// ChangePassword verifies current credentials, updates the user's password hash,
+// and revokes all active refresh tokens so every session must re-authenticate.
+func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req ChangePasswordRequest) error {
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.Status != "active" {
+		return errTokenInvalid()
+	}
+
+	valid, err := security.VerifyPassword(req.CurrentPassword, user.PasswordHash)
+	if err != nil || !valid {
+		return errInvalidCurrentPassword()
+	}
+	if req.NewPassword == req.CurrentPassword {
+		return errPasswordUnchanged()
+	}
+
+	hash, err := security.HashPassword(req.NewPassword)
+	if err != nil {
+		return apperr.Internal(err)
+	}
+	return s.repo.UpdateUserPasswordAndRevokeTokens(ctx, userID, hash)
 }
 
 // CleanupWorker returns a background worker that periodically prunes stale refresh token rows.

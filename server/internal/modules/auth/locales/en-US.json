@@ -6,5 +6,7 @@
   "AUTH_REFRESH_INVALID": "Session has expired, please sign in again",
   "AUTH_REFRESH_REUSED": "Suspicious session activity detected, please sign in again",
   "AUTH_REFRESH_STALE": "Session was refreshed concurrently, please retry",
-  "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action"
+  "AUTH_FORBIDDEN_ROLE": "You do not have the required role for this action",
+  "AUTH_INVALID_CURRENT_PASSWORD": "Current password is incorrect",
+  "AUTH_PASSWORD_UNCHANGED": "New password must be different from the current password"
 }

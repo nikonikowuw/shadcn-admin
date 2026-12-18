@@ -59,6 +59,11 @@ type UpdateRequest struct {
 	Status      string `json:"status" validate:"required,oneof=active disabled"`
 }
 
+// ResetPasswordRequest is the payload for an administrator resetting a user's password.
+type ResetPasswordRequest struct {
+	NewPassword string `json:"new_password" validate:"required,min=8,max=72"`
+}
+
 // SetRolesRequest is the payload for replacing a user's roles.
 type SetRolesRequest struct {
 	RoleIDs []uuid.UUID `json:"role_ids" validate:"required"`

@@ -16,6 +16,12 @@ SET display_name = $2,
 WHERE id = $1
 RETURNING id, email, display_name, role, status, created_at, updated_at;
 
+-- name: UpdateUserPassword :execrows
+UPDATE users
+SET password_hash = $2,
+    updated_at = NOW()
+WHERE id = $1;
+
 -- name: DeleteUser :execrows
 DELETE FROM users
 WHERE id = $1;

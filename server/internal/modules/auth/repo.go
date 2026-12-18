@@ -84,6 +84,23 @@ func (r *Repo) UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayN
 	return u, nil
 }
 
+// UpdateUserPasswordAndRevokeTokens atomically updates password_hash and revokes all active refresh tokens for user id.
+func (r *Repo) UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UUID, passwordHash string) error {
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := q.UpdateUserPassword(ctx, authdb.UpdateUserPasswordParams{
+			ID:           id,
+			PasswordHash: passwordHash,
+		}); err != nil {
+			return database.MapError(err)
+		}
+		if err := q.RevokeRefreshTokensByUser(ctx, id); err != nil {
+			return database.MapError(err)
+		}
+		return nil
+	})
+}
+
 // CreateRefreshToken inserts a hashed refresh token record.
 func (r *Repo) CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error {
 	if _, err := r.queries.CreateRefreshToken(ctx, *params); err != nil {

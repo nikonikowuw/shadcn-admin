@@ -26,6 +26,12 @@ type UpdateMeRequest struct {
 	DisplayName string `json:"display_name" validate:"required,min=1,max=80"`
 }
 
+// ChangePasswordRequest validates self-service password change input.
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password" validate:"required,min=1,max=128"`
+	NewPassword     string `json:"new_password" validate:"required,min=8,max=128"`
+}
+
 // UserResponse is the public API representation of a user with UTC timestamps.
 type UserResponse struct {
 	ID          uuid.UUID   `json:"id"`

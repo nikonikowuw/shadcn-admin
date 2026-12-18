@@ -26,7 +26,9 @@ type stubAuthStore struct {
 	rotateOutcome RotateOutcome
 	rotateErr     error
 	revokedHash   string
+	revokedUserID uuid.UUID
 	updatedName   string
+	updatedPass   string
 }
 
 func (s *stubAuthStore) CreateUserWithRefreshToken(
@@ -63,6 +65,12 @@ func (s *stubAuthStore) UpdateUserDisplayName(_ context.Context, id uuid.UUID, d
 	u.DisplayName = displayName
 	u.UpdatedAt = time.Now().UTC()
 	return u, nil
+}
+
+func (s *stubAuthStore) UpdateUserPasswordAndRevokeTokens(_ context.Context, id uuid.UUID, passwordHash string) error {
+	s.updatedPass = passwordHash
+	s.revokedUserID = id
+	return nil
 }
 
 func (s *stubAuthStore) CreateRefreshToken(_ context.Context, params *authdb.CreateRefreshTokenParams) error {
@@ -323,5 +331,78 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 	store.userByID = authdb.User{ID: uuid.New(), Status: "disabled"}
 	if _, err := svc.GetMe(context.Background(), store.userByID.ID); err == nil {
 		t.Fatal("expected GetMe to reject disabled user")
+	}
+}
+
+func TestServiceChangePassword(t *testing.T) {
+	pwHash, err := security.HashPassword("CurrentPass!1")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+
+	store := &stubAuthStore{
+		userByID: authdb.User{
+			ID:           uid,
+			Email:        "alice@example.com",
+			PasswordHash: pwHash,
+			DisplayName:  "Alice",
+			Role:         RoleUser,
+			Status:       "active",
+		},
+	}
+	svc, _ := newUnitAuthService(t, store)
+
+	// Wrong current password -> 400 AUTH_INVALID_CURRENT_PASSWORD, no DB update.
+	err = svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
+		CurrentPassword: "WrongPassword!1",
+		NewPassword:     "NewStrongPass!1",
+	})
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusBadRequest || appErr.Code != CodeInvalidCurrentPassword {
+		t.Fatalf("expected 400 %s, got %v", CodeInvalidCurrentPassword, err)
+	}
+	if store.updatedPass != "" {
+		t.Fatal("wrong current password must not update password hash")
+	}
+
+	// Identical new password -> 400 AUTH_PASSWORD_UNCHANGED.
+	err = svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
+		CurrentPassword: "CurrentPass!1",
+		NewPassword:     "CurrentPass!1",
+	})
+	appErr, ok = apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusBadRequest || appErr.Code != CodePasswordUnchanged {
+		t.Fatalf("expected 400 %s, got %v", CodePasswordUnchanged, err)
+	}
+
+	// Valid change updates password hash and revokes all refresh tokens for uid.
+	err = svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
+		CurrentPassword: "CurrentPass!1",
+		NewPassword:     "BrandNewPass!2",
+	})
+	if err != nil {
+		t.Fatalf("ChangePassword failed: %v", err)
+	}
+	if store.revokedUserID != uid {
+		t.Fatalf("expected refresh tokens revoked for %s, got %s", uid, store.revokedUserID)
+	}
+	valid, err := security.VerifyPassword("BrandNewPass!2", store.updatedPass)
+	if err != nil || !valid {
+		t.Fatalf("stored hash does not verify new password: valid=%v err=%v", valid, err)
+	}
+
+	// Disabled user -> 401 AUTH_TOKEN_INVALID.
+	store.userByID.Status = "disabled"
+	err = svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
+		CurrentPassword: "CurrentPass!1",
+		NewPassword:     "BrandNewPass!2",
+	})
+	appErr, ok = apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusUnauthorized || appErr.Code != CodeTokenInvalid {
+		t.Fatalf("expected 401 %s for disabled user, got %v", CodeTokenInvalid, err)
 	}
 }

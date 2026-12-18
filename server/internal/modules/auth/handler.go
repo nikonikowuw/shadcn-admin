@@ -174,6 +174,27 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// ChangePassword handles PUT /api/v1/auth/me/password.
+func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+
+	req, err := httpx.BindJSON[ChangePasswordRequest](w, r)
+	if err != nil {
+		return err
+	}
+
+	if err := h.svc.ChangePassword(r.Context(), p.UserID, req); err != nil {
+		return err
+	}
+
+	h.clearRefreshCookie(w)
+	httpx.NoContent(w)
+	return nil
+}
+
 func (h *Handler) setRefreshCookie(w http.ResponseWriter, rawToken string) {
 	// #nosec G124 -- CookieSecure is validated true in production via config.Validate.
 	http.SetCookie(w, &http.Cookie{

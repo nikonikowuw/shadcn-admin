@@ -24,6 +24,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			r.Use(h.authMW)
 			r.Get("/me", h.res.Wrap(h.Me))
 			r.Patch("/me", h.res.Wrap(h.UpdateMe))
+			r.Put("/me/password", h.res.Wrap(h.ChangePassword))
 		})
 	})
 }

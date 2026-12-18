@@ -20,6 +20,12 @@ SET display_name = $2,
 WHERE id = $1
 RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status;
 
+-- name: UpdateUserPassword :exec
+UPDATE users
+SET password_hash = $2,
+    updated_at = NOW()
+WHERE id = $1;
+
 -- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, user_agent, ip_address)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

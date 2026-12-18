@@ -75,6 +75,23 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// ResetPassword handles PUT /api/v1/users/{id}/password.
+func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
+	}
+	req, err := httpx.BindJSON[ResetPasswordRequest](w, r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.ResetPassword(r.Context(), id, req); err != nil {
+		return err
+	}
+	httpx.NoContent(w)
+	return nil
+}
+
 // Delete handles DELETE /api/v1/users/{id}.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))

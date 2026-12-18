@@ -84,6 +84,19 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		t.Fatalf("expected disable hook called with %s, got %s", created.ID, disabledHookCalledWith)
 	}
 
+	// ResetPassword updates password_hash and triggers registered passwordResetHooks.
+	var resetHookCalledWith uuid.UUID
+	svc.WithPasswordResetHooks(func(_ context.Context, userID uuid.UUID) error {
+		resetHookCalledWith = userID
+		return nil
+	})
+	if err := svc.ResetPassword(ctx, created.ID, ResetPasswordRequest{NewPassword: "ResetPass123!"}); err != nil {
+		t.Fatalf("ResetPassword failed: %v", err)
+	}
+	if resetHookCalledWith != created.ID {
+		t.Fatalf("expected password reset hook called with %s, got %s", created.ID, resetHookCalledWith)
+	}
+
 	// Delete user and verify subsequent delete returns USER_NOT_FOUND.
 	if err := svc.Delete(ctx, created.ID); err != nil {
 		t.Fatalf("Delete failed: %v", err)

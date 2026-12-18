@@ -143,6 +143,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	apikeyHandler := apikey.NewHandler(apikeySvc, authSvc, res, authMW)
 
 	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
+	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions)
 
 	mcpHandler := mcp.NewHTTPHandler(mcp.Deps{
 		Users:     userSvc,

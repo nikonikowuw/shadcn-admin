@@ -18,14 +18,16 @@ const (
 //
 //nolint:gosec // Semantic error code identifiers, not credentials.
 const (
-	CodeEmailAlreadyExists = "AUTH_EMAIL_ALREADY_EXISTS"
-	CodeInvalidCredentials = "AUTH_INVALID_CREDENTIALS"
-	CodeTokenInvalid       = "AUTH_TOKEN_INVALID"
-	CodeTokenExpired       = "AUTH_TOKEN_EXPIRED"
-	CodeRefreshInvalid     = "AUTH_REFRESH_INVALID"
-	CodeRefreshReused      = "AUTH_REFRESH_REUSED"
-	CodeRefreshStale       = "AUTH_REFRESH_STALE"
-	CodeForbiddenRole      = "AUTH_FORBIDDEN_ROLE"
+	CodeEmailAlreadyExists     = "AUTH_EMAIL_ALREADY_EXISTS"
+	CodeInvalidCredentials     = "AUTH_INVALID_CREDENTIALS"
+	CodeTokenInvalid           = "AUTH_TOKEN_INVALID"
+	CodeTokenExpired           = "AUTH_TOKEN_EXPIRED"
+	CodeRefreshInvalid         = "AUTH_REFRESH_INVALID"
+	CodeRefreshReused          = "AUTH_REFRESH_REUSED"
+	CodeRefreshStale           = "AUTH_REFRESH_STALE"
+	CodeForbiddenRole          = "AUTH_FORBIDDEN_ROLE"
+	CodeInvalidCurrentPassword = "AUTH_INVALID_CURRENT_PASSWORD"
+	CodePasswordUnchanged      = "AUTH_PASSWORD_UNCHANGED"
 )
 
 func errEmailAlreadyExists() *apperr.AppError {
@@ -66,4 +68,12 @@ func errDisplayNameRequired() *apperr.AppError {
 
 func errForbiddenRole() *apperr.AppError {
 	return apperr.Forbidden(CodeForbiddenRole, "you do not have the required role for this action")
+}
+
+func errInvalidCurrentPassword() *apperr.AppError {
+	return apperr.BadRequest(CodeInvalidCurrentPassword, "current password is incorrect")
+}
+
+func errPasswordUnchanged() *apperr.AppError {
+	return apperr.BadRequest(CodePasswordUnchanged, "new password must be different from the current password")
 }

@@ -16,14 +16,31 @@ import (
 // dependent credentials (sessions, API keys) can be revoked immediately.
 type DisableHook func(ctx context.Context, userID uuid.UUID) error
 
+// PasswordResetHook is invoked after an administrator resets a user's password
+// so existing login sessions can be invalidated immediately.
+type PasswordResetHook func(ctx context.Context, userID uuid.UUID) error
+
+// Store defines the persistence contract required by user.Service.
+type Store interface {
+	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
+	GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow, error)
+	List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error)
+	Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error)
+	UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error)
+	Delete(ctx context.Context, id uuid.UUID) (int64, error)
+	ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
+	SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error
+}
+
 // Service implements user management business logic.
 type Service struct {
-	repo         *Repo
-	disableHooks []DisableHook
+	repo               Store
+	disableHooks       []DisableHook
+	passwordResetHooks []PasswordResetHook
 }
 
 // NewService constructs a user service.
-func NewService(repo *Repo) *Service {
+func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
@@ -32,6 +49,16 @@ func (s *Service) WithDisableHooks(hooks ...DisableHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.disableHooks = append(s.disableHooks, h)
+		}
+	}
+	return s
+}
+
+// WithPasswordResetHooks registers hooks called after an administrator resets a user's password.
+func (s *Service) WithPasswordResetHooks(hooks ...PasswordResetHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.passwordResetHooks = append(s.passwordResetHooks, h)
 		}
 	}
 	return s
@@ -114,6 +141,36 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 		}
 	}
 	return toUpdateDTO(&u), nil
+}
+
+// ResetPassword replaces a user's password hash and revokes active sessions via registered hooks.
+func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, req ResetPasswordRequest) error {
+	if _, err := s.repo.GetByID(ctx, id); err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return errNotFound()
+		}
+		return err
+	}
+
+	hash, err := security.HashPassword(req.NewPassword)
+	if err != nil {
+		return apperr.Internal(err)
+	}
+
+	n, err := s.repo.UpdatePassword(ctx, id, hash)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errNotFound()
+	}
+
+	for _, hook := range s.passwordResetHooks {
+		if hookErr := hook(ctx, id); hookErr != nil {
+			return hookErr
+		}
+	}
+	return nil
 }
 
 // Delete removes a user.

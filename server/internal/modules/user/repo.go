@@ -103,6 +103,18 @@ func (r *Repo) Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.
 	return u, nil
 }
 
+// UpdatePassword updates a user's password hash and returns the affected row count.
+func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error) {
+	n, err := r.queries.UpdateUserPassword(ctx, userdb.UpdateUserPasswordParams{
+		ID:           id,
+		PasswordHash: passwordHash,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
 // Delete removes a user by ID.
 func (r *Repo) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
 	n, err := r.queries.DeleteUser(ctx, id)

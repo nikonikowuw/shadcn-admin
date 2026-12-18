@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -138,5 +139,62 @@ func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 	}
 	if !cookie.HttpOnly {
 		t.Fatal("rotated refresh cookie must remain HttpOnly")
+	}
+}
+
+func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
+	pwHash, err := security.HashPassword("CurrentPass!1")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	store := &stubAuthStore{
+		userByID: authdb.User{
+			ID:           uid,
+			Email:        "alice@example.com",
+			PasswordHash: pwHash,
+			DisplayName:  "Alice",
+			Role:         RoleUser,
+			Status:       "active",
+		},
+	}
+
+	platformBundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	moduleBundles, err := LocaleBundles()
+	if err != nil {
+		t.Fatalf("LocaleBundles: %v", err)
+	}
+	cat, err := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	svc, _ := newUnitAuthService(t, store)
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), cat)
+	h := NewHandler(svc, res, config.AuthConfig{RefreshTokenTTL: 24 * time.Hour}, nil, nil)
+	handler := res.Wrap(h.ChangePassword)
+
+	body := bytes.NewBufferString(`{"current_password":"CurrentPass!1","new_password":"NewStrongPass!2"}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/auth/me/password", body)
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(security.WithPrincipal(req.Context(), security.Principal{
+		UserID: uid,
+		Role:   RoleUser,
+	}))
+
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 No Content, got %d: %s", rec.Code, rec.Body.String())
+	}
+	cleared := responseCookie(rec, RefreshCookieName)
+	if cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("expected refresh cookie to be cleared, got %+v", cleared)
 	}
 }
