@@ -1,0 +1,282 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { setAppLocale } from '@/i18n'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render } from 'vitest-browser-react'
+import { userEvent } from 'vitest/browser'
+import type { LoginLogItem, OperationLogItem } from '../api'
+import { JsonViewer } from './components/json-viewer'
+import { SystemAuditLogsPage } from './index'
+
+const {
+  listOperationLogsMock,
+  listLoginLogsMock,
+  toastErrorMock,
+  navigateMock,
+  authState,
+} = vi.hoisted(() => ({
+  listOperationLogsMock: vi.fn(),
+  listLoginLogsMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  navigateMock: vi.fn(),
+  authState: {
+    roles: [] as string[],
+    permissions: [] as string[],
+  },
+}))
+
+vi.mock('../api', () => ({
+  systemApi: {
+    listOperationLogs: (...args: unknown[]) => listOperationLogsMock(...args),
+    listLoginLogs: (...args: unknown[]) => listLoginLogsMock(...args),
+  },
+}))
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+    success: vi.fn(),
+  },
+}))
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => navigateMock,
+    useRouter: () => ({
+      history: { go: vi.fn() },
+    }),
+  }
+})
+
+vi.mock('@/stores/auth-store', () => ({
+  useAuthStore: (
+    selector: (state: {
+      auth: { user: { roles: string[]; permissions: string[] } | null }
+    }) => unknown
+  ) =>
+    selector({
+      auth: {
+        user: {
+          roles: authState.roles,
+          permissions: authState.permissions,
+        },
+      },
+    }),
+}))
+
+vi.mock('@/components/layout/header', () => ({
+  Header: ({ children }: { children?: React.ReactNode }) => (
+    <header>{children}</header>
+  ),
+}))
+
+vi.mock('@/components/layout/main', () => ({
+  Main: ({ children }: { children?: React.ReactNode }) => (
+    <main>{children}</main>
+  ),
+}))
+
+vi.mock('@/components/search', () => ({
+  Search: () => null,
+}))
+
+vi.mock('@/components/language-switch', () => ({
+  LanguageSwitch: () => null,
+}))
+
+vi.mock('@/components/theme-switch', () => ({
+  ThemeSwitch: () => null,
+}))
+
+vi.mock('@/components/profile-dropdown', () => ({
+  ProfileDropdown: () => null,
+}))
+
+const sampleOperationLogs: OperationLogItem[] = [
+  {
+    id: 'op-1',
+    request_id: 'req-op-1',
+    user_id: 'user-1',
+    user_role: 'admin',
+    module: 'users',
+    action: 'create',
+    method: 'POST',
+    path: '/api/v1/users',
+    query: '',
+    status_code: 201,
+    latency_ms: 14,
+    client_ip: '127.0.0.1',
+    user_agent: 'Vitest',
+    request_body: '{"email":"alice@example.com","password":"[REDACTED]"}',
+    error_message: '',
+    created_at: '2026-01-01T00:00:00Z',
+  },
+]
+
+const sampleLoginLogs: LoginLogItem[] = [
+  {
+    id: 'login-1',
+    request_id: 'req-login-1',
+    user_id: 'user-1',
+    email: 'alice@example.com',
+    event: 'login',
+    status: 'success',
+    client_ip: '127.0.0.1',
+    user_agent: 'Vitest',
+    fail_reason: '',
+    created_at: '2026-01-01T00:00:00Z',
+  },
+]
+
+function createTestQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  })
+}
+
+describe('JsonViewer', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    await setAppLocale('zh-CN')
+  })
+
+  it('renders localized toggle labels and handles clipboard rejection gracefully', async () => {
+    const writeTextMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Clipboard blocked'))
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    })
+
+    const screen = await render(
+      <JsonViewer
+        raw='{"email":"alice@example.com","password":"[REDACTED]"}'
+        title='请求体'
+        emptyText='无'
+      />
+    )
+
+    await expect.element(screen.getByText('[REDACTED]')).toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: '格式化' }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: '原文' }))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '复制' }))
+
+    await vi.waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        '复制失败，请检查剪贴板权限。'
+      )
+    )
+  })
+})
+
+describe('SystemAuditLogsPage', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    await setAppLocale('en-US')
+    authState.roles = []
+    authState.permissions = []
+    listOperationLogsMock.mockResolvedValue({
+      items: sampleOperationLogs,
+      total: 1,
+      page: 1,
+      limit: 20,
+    })
+    listLoginLogsMock.mockResolvedValue({
+      items: sampleLoginLogs,
+      total: 1,
+      page: 1,
+      limit: 20,
+    })
+  })
+
+  it('renders 403 Forbidden and skips API requests without audit_log:read permission', async () => {
+    authState.permissions = ['user:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Access Forbidden'))
+      .toBeInTheDocument()
+    expect(listOperationLogsMock).not.toHaveBeenCalled()
+    expect(listLoginLogsMock).not.toHaveBeenCalled()
+  })
+
+  it('lazy-loads login tab, preserves filters across tab switches, and normalizes filters', async () => {
+    authState.permissions = ['audit_log:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
+    expect(listOperationLogsMock).toHaveBeenCalledTimes(1)
+    expect(listLoginLogsMock).not.toHaveBeenCalled()
+
+    // Single-select behavior for Method: selecting POST then DELETE keeps only DELETE
+    await userEvent.click(screen.getByRole('button', { name: 'Method' }))
+    await userEvent.click(screen.getByRole('option', { name: 'POST' }))
+    await userEvent.click(screen.getByRole('option', { name: 'DELETE' }))
+
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          method: 'DELETE',
+        })
+      )
+    )
+
+    // Binary Status filter: selecting both Success and Failed sends status=undefined
+    await userEvent.click(screen.getByRole('button', { name: 'Status' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Success' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Failed' }))
+
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          method: 'DELETE',
+          status: undefined,
+        })
+      )
+    )
+
+    // Debounced search
+    const searchInput = screen.getByPlaceholder(
+      'Search path, IP, request ID...'
+    )
+    await userEvent.fill(searchInput, 'req-op-1')
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          search: 'req-op-1',
+          method: 'DELETE',
+        })
+      )
+    )
+
+    // Switch to Login Logs and back: Login Logs only fetched after switch; Operation search stays intact
+    await userEvent.click(screen.getByRole('tab', { name: 'Login Logs' }))
+    await vi.waitFor(() => expect(listLoginLogsMock).toHaveBeenCalledTimes(1))
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Operation Logs' }))
+    await expect.element(searchInput).toHaveValue('req-op-1')
+  })
+})
