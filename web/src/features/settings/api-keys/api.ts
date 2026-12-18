@@ -5,6 +5,7 @@ export interface APIKeyItem {
   user_id: string
   name: string
   key_prefix: string
+  key_suffix: string
   scopes: string[]
   expires_at?: string | null
   last_used_at?: string | null

@@ -17,11 +17,12 @@
     "newKeyWarning": "请立即复制保存该密钥，出于安全原因，关闭后将无法再次查看完整内容。",
     "copy": "复制",
     "copied": "已复制到剪贴板。",
+    "done": "完成",
     "createSuccess": "访问密钥已创建。",
     "revokeSuccess": "访问密钥已吊销。",
     "revoke": "吊销密钥",
     "colName": "名称",
-    "colPrefix": "前缀",
+    "colPrefix": "密钥",
     "colScopes": "权限范围",
     "colExpires": "过期时间",
     "colActions": "操作",
@@ -32,7 +33,7 @@
       "itemRead": "读取物品 (item:read)",
       "userRead": "读取用户 (user:read)",
       "roleRead": "读取角色 (role:read)",
-      "auditlogRead": "读取审计日志 (auditlog:read)"
+      "auditlogRead": "读取审计日志 (audit_log:read)"
     }
   }
 }

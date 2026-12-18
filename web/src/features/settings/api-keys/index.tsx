@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { formatDateTime } from '@/lib/datetime'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -34,7 +33,7 @@ const AVAILABLE_SCOPES = [
   { code: 'item:read', labelKey: 'settings.apiKeys.scopes.itemRead' },
   { code: 'user:read', labelKey: 'settings.apiKeys.scopes.userRead' },
   { code: 'role:read', labelKey: 'settings.apiKeys.scopes.roleRead' },
-  { code: 'auditlog:read', labelKey: 'settings.apiKeys.scopes.auditlogRead' },
+  { code: 'audit_log:read', labelKey: 'settings.apiKeys.scopes.auditlogRead' },
 ] as const
 
 export function SettingsAPIKeys() {
@@ -46,6 +45,7 @@ export function SettingsAPIKeys() {
   const [scopes, setScopes] = useState<string[]>(['item:read'])
   const [expiresInDays, setExpiresInDays] = useState<string>('90')
   const [createdRawKey, setCreatedRawKey] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const { data: keys = [], isLoading } = useQuery({
     queryKey: ['api-keys'],
@@ -55,9 +55,11 @@ export function SettingsAPIKeys() {
   const createMutation = useMutation({
     mutationFn: apiKeysApi.create,
     onSuccess: (res) => {
+      setCopied(false)
       setCreatedRawKey(res.raw_key)
       setName('')
       setScopes(['item:read'])
+      setExpiresInDays('90')
       setOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['api-keys'] })
       toast.success(t('settings.apiKeys.createSuccess'))
@@ -92,7 +94,14 @@ export function SettingsAPIKeys() {
   const copyRawKey = async () => {
     if (!createdRawKey) return
     await navigator.clipboard.writeText(createdRawKey)
+    setCopied(true)
     toast.success(t('settings.apiKeys.copied'))
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  const closeGeneratedDialog = () => {
+    setCreatedRawKey(null)
+    setCopied(false)
   }
 
   return (
@@ -102,26 +111,51 @@ export function SettingsAPIKeys() {
       fullWidth
     >
       <div className='space-y-4'>
-        {createdRawKey && (
-          <Alert>
-            <KeyRound className='h-4 w-4' />
-            <AlertTitle>{t('settings.apiKeys.newKeyTitle')}</AlertTitle>
-            <AlertDescription className='mt-2 space-y-2'>
-              <p className='text-xs text-muted-foreground'>
+        <Dialog
+          open={createdRawKey !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) closeGeneratedDialog()
+          }}
+        >
+          <DialogContent
+            className='sm:max-w-lg'
+            onInteractOutside={(e) => e.preventDefault()}
+          >
+            <DialogHeader>
+              <DialogTitle className='flex items-center gap-2'>
+                <KeyRound className='h-4 w-4 text-primary' />
+                {t('settings.apiKeys.newKeyTitle')}
+              </DialogTitle>
+              <DialogDescription>
                 {t('settings.apiKeys.newKeyWarning')}
-              </p>
-              <div className='flex items-center gap-2'>
-                <code className='flex-1 rounded bg-muted px-2 py-1 font-mono text-xs break-all'>
-                  {createdRawKey}
-                </code>
-                <Button size='sm' variant='outline' onClick={copyRawKey}>
+              </DialogDescription>
+            </DialogHeader>
+            <div className='flex items-center gap-2 rounded-md border bg-muted/50 p-3'>
+              <code className='min-w-0 flex-1 font-mono text-xs break-all select-all'>
+                {createdRawKey}
+              </code>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                className='shrink-0'
+                onClick={copyRawKey}
+              >
+                {copied ? (
+                  <Check className='mr-1 h-3.5 w-3.5 text-emerald-500' />
+                ) : (
                   <Copy className='mr-1 h-3.5 w-3.5' />
-                  {t('settings.apiKeys.copy')}
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
+                )}
+                {t('settings.apiKeys.copy')}
+              </Button>
+            </div>
+            <DialogFooter>
+              <Button type='button' onClick={closeGeneratedDialog}>
+                {t('settings.apiKeys.done')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <div className='flex justify-end'>
           <Dialog open={open} onOpenChange={setOpen}>
@@ -239,7 +273,11 @@ export function SettingsAPIKeys() {
                   <TableRow key={key.id}>
                     <TableCell className='font-medium'>{key.name}</TableCell>
                     <TableCell>
-                      <code className='text-xs'>{key.key_prefix}...</code>
+                      <code className='text-xs'>
+                        {key.key_suffix
+                          ? `${key.key_prefix}...${key.key_suffix}`
+                          : `${key.key_prefix}...`}
+                      </code>
                     </TableCell>
                     <TableCell>
                       <div className='flex flex-wrap gap-1'>
