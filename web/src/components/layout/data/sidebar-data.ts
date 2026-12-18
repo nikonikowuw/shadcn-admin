@@ -1,11 +1,11 @@
 import {
-  Command,
   KeyRound,
   LayoutDashboard,
   Palette,
   Settings,
   UserCog,
 } from 'lucide-react'
+import { Logo } from '@/assets/logo'
 import { type SidebarData } from '../types'
 
 export const sidebarData: SidebarData = {
@@ -17,7 +17,7 @@ export const sidebarData: SidebarData = {
   teams: [
     {
       name: 'Tianshu',
-      logo: Command,
+      logo: Logo,
       plan: 'Workspace',
     },
   ],
