@@ -10,6 +10,7 @@
 - `server/internal/modules/<domain>/`：按业务域垂直切片，单模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`errors.go`、`routes.go`、`i18n.go`（可选）、`locales/`（模块专属错误词条，`embed.FS` 内嵌）、`queries.sql` 与 `internal/<domain>db/`（`sqlc` 生成，由 Go 编译器物理隔离）。
 - **i18n 归属边界**：`server/internal/platform/i18n` 只提供 `Catalog` / locale 协商机制与平台通用错误码词条；模块错误码词条必须由模块自行内嵌并通过 `LocaleBundles()` 导出，由 `server/internal/app` 显式汇总，严禁在 `platform/i18n/locales/` 中添加模块词条。
 - **跨模块协作红线**：模块间仅允许通过 Service 公开方法或显式接口协作，禁止跨模块直接查其他模块的数据表或调用其 Repo。
+- **模块内依赖与测试接口边界**：参照 `item`/`auth`/`auditlog`/`role` 模块，推荐由消费方 `service.go` 定义窄 `Store` 接口（`NewService(repo Store)`），`repo.go` 返回具体结构体 `*Repo` 并隐式实现该接口，使 `Service` 业务逻辑可注入内存 Stub 纳入 `make test-unit`（无数据库依赖）；`Handler` 直接依赖 `*Service`，避免逐层套用冗余接口。
 
 ## 2. HTTP 路由与参数绑定
 
