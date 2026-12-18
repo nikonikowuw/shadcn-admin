@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -74,6 +75,7 @@ export function CreateRoleDialog({
   isPending: boolean
   onSubmit: (body: { code: string; name: string; description: string }) => void
 }) {
+  const { t } = useTranslation()
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -82,19 +84,19 @@ export function CreateRoleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Role</DialogTitle>
+          <DialogTitle>{t('system.roles.createTitle')}</DialogTitle>
         </DialogHeader>
         <div className='grid gap-4 py-2'>
           <div className='grid gap-2'>
-            <Label>Code</Label>
+            <Label>{t('system.roles.code')}</Label>
             <Input value={code} onChange={(e) => setCode(e.target.value)} />
           </div>
           <div className='grid gap-2'>
-            <Label>Name</Label>
+            <Label>{t('system.roles.name')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className='grid gap-2'>
-            <Label>Description</Label>
+            <Label>{t('system.roles.roleDescription')}</Label>
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -103,13 +105,13 @@ export function CreateRoleDialog({
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
             onClick={() => onSubmit({ code, name, description })}
           >
-            Create
+            {t('system.common.create')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -131,6 +133,7 @@ export function EditRoleDialog({
     body: { name: string; description: string; status: string }
   ) => void
 }) {
+  const { t } = useTranslation()
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
   const [status, setStatus] = useState<'active' | 'disabled'>(
@@ -141,22 +144,22 @@ export function EditRoleDialog({
     <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit Role</DialogTitle>
+          <DialogTitle>{t('system.roles.editTitle')}</DialogTitle>
         </DialogHeader>
         <div className='grid gap-4 py-2'>
           <div className='grid gap-2'>
-            <Label>Name</Label>
+            <Label>{t('system.roles.name')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className='grid gap-2'>
-            <Label>Description</Label>
+            <Label>{t('system.roles.roleDescription')}</Label>
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
           <div className='grid gap-2'>
-            <Label>Status</Label>
+            <Label>{t('system.common.status')}</Label>
             <select
               className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
               value={status}
@@ -164,14 +167,14 @@ export function EditRoleDialog({
                 setStatus(e.target.value as 'active' | 'disabled')
               }
             >
-              <option value='active'>active</option>
-              <option value='disabled'>disabled</option>
+              <option value='active'>{t('system.common.active')}</option>
+              <option value='disabled'>{t('system.common.disabled')}</option>
             </select>
           </div>
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
@@ -179,7 +182,7 @@ export function EditRoleDialog({
               role && onSubmit(role.id, { name, description, status })
             }
           >
-            Save
+            {t('system.common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -204,6 +207,8 @@ export function AssignRolePermissionsDialog({
   isPending: boolean
   onSave: (roleId: string, permIds: string[]) => void
 }) {
+  const { t } = useTranslation()
+
   const handleToggle = (ids: string[], checked: boolean) => {
     if (checked) {
       onChangeSelected(Array.from(new Set([...selectedPermIds, ...ids])))
@@ -216,7 +221,9 @@ export function AssignRolePermissionsDialog({
     <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className='max-w-lg'>
         <DialogHeader>
-          <DialogTitle>Assign Permissions — {role?.name}</DialogTitle>
+          <DialogTitle>
+            {t('system.roles.assignPermissions')} — {role?.name}
+          </DialogTitle>
         </DialogHeader>
         <div className='max-h-96 overflow-y-auto rounded-md border p-2'>
           <PermissionTreeCheckboxes
@@ -227,13 +234,13 @@ export function AssignRolePermissionsDialog({
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
             onClick={() => role && onSave(role.id, selectedPermIds)}
           >
-            Save Permissions
+            {t('system.roles.savePermissions')}
           </Button>
         </DialogFooter>
       </DialogContent>

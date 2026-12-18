@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -48,6 +49,7 @@ export function PermissionFormDialog({
     }
   ) => void
 }) {
+  const { t } = useTranslation()
   const [code, setCode] = useState(editing?.code ?? '')
   const [name, setName] = useState(editing?.name ?? '')
   const [type, setType] = useState<'menu' | 'button' | 'api'>(
@@ -90,13 +92,15 @@ export function PermissionFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {editing ? `Edit ${editing.name}` : 'Create Permission'}
+            {editing
+              ? t('system.permissions.editTitle', { name: editing.name })
+              : t('system.permissions.createTitle')}
           </DialogTitle>
         </DialogHeader>
         <div className='grid gap-3 py-2'>
           {!editing && (
             <div className='grid gap-1.5'>
-              <Label>Code</Label>
+              <Label>{t('system.permissions.code')}</Label>
               <Input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -105,12 +109,12 @@ export function PermissionFormDialog({
             </div>
           )}
           <div className='grid gap-1.5'>
-            <Label>Name</Label>
+            <Label>{t('system.permissions.name')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className='grid grid-cols-2 gap-3'>
             <div className='grid gap-1.5'>
-              <Label>Type</Label>
+              <Label>{t('system.permissions.type')}</Label>
               <select
                 className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
                 value={type}
@@ -124,7 +128,7 @@ export function PermissionFormDialog({
               </select>
             </div>
             <div className='grid gap-1.5'>
-              <Label>Sort Order</Label>
+              <Label>{t('system.permissions.sort')}</Label>
               <Input
                 type='number'
                 value={sortOrder}
@@ -133,7 +137,7 @@ export function PermissionFormDialog({
             </div>
           </div>
           <div className='grid gap-1.5'>
-            <Label>Path (for menu)</Label>
+            <Label>{t('system.permissions.path')}</Label>
             <Input
               value={path}
               onChange={(e) => setPath(e.target.value)}
@@ -150,7 +154,7 @@ export function PermissionFormDialog({
               />
             </div>
             <div className='grid gap-1.5'>
-              <Label>Status</Label>
+              <Label>{t('system.common.status')}</Label>
               <select
                 className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
                 value={status}
@@ -158,18 +162,18 @@ export function PermissionFormDialog({
                   setStatus(e.target.value as 'active' | 'disabled')
                 }
               >
-                <option value='active'>active</option>
-                <option value='disabled'>disabled</option>
+                <option value='active'>{t('system.common.active')}</option>
+                <option value='disabled'>{t('system.common.disabled')}</option>
               </select>
             </div>
           </div>
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button disabled={isPending} onClick={handleSave}>
-            Save
+            {t('system.common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>

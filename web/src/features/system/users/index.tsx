@@ -1,11 +1,31 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Shield, Trash2 } from 'lucide-react'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import {
+  type ColumnDef,
+  type PaginationState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import { MoreHorizontal, Pencil, Plus, Shield, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -14,9 +34,19 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
+import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { PermissionGuard } from '@/components/permission-guard'
+import { ProfileDropdown } from '@/components/profile-dropdown'
+import { Search } from '@/components/search'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { systemApi, type UserItem } from '../api'
 import {
   AssignUserRolesDialog,
@@ -27,16 +57,32 @@ import {
 export function SystemUsersPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
+  const [globalFilter, setGlobalFilter] = useState('')
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
   const [createOpen, setCreateOpen] = useState(false)
   const [editUser, setEditUser] = useState<UserItem | null>(null)
+  const [deleteUser, setDeleteUser] = useState<UserItem | null>(null)
   const [assignUser, setAssignUser] = useState<UserItem | null>(null)
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([])
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['system-users', search, page],
-    queryFn: () => systemApi.listUsers({ search, page, limit: 20 }),
+  const usersQuery = useQuery({
+    queryKey: [
+      'system-users',
+      globalFilter,
+      pagination.pageIndex,
+      pagination.pageSize,
+    ],
+    queryFn: () =>
+      systemApi.listUsers({
+        search: globalFilter,
+        page: pagination.pageIndex + 1,
+        limit: pagination.pageSize,
+      }),
+    placeholderData: keepPreviousData,
   })
 
   const { data: roles = [] } = useQuery({
@@ -47,7 +93,7 @@ export function SystemUsersPage() {
   const createMutation = useMutation({
     mutationFn: systemApi.createUser,
     onSuccess: () => {
-      toast.success('User created')
+      toast.success(t('system.users.created'))
       setCreateOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
@@ -63,7 +109,7 @@ export function SystemUsersPage() {
       body: { display_name: string; status: string }
     }) => systemApi.updateUser(id, body),
     onSuccess: () => {
-      toast.success('User updated')
+      toast.success(t('system.users.updated'))
       setEditUser(null)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
@@ -73,7 +119,8 @@ export function SystemUsersPage() {
   const deleteMutation = useMutation({
     mutationFn: systemApi.deleteUser,
     onSuccess: () => {
-      toast.success('User deleted')
+      toast.success(t('system.users.deleted'))
+      setDeleteUser(null)
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
     },
     onError: (err: Error) => toast.error(err.message),
@@ -83,7 +130,7 @@ export function SystemUsersPage() {
     mutationFn: ({ id, roleIds }: { id: string; roleIds: string[] }) =>
       systemApi.setUserRoles(id, roleIds),
     onSuccess: () => {
-      toast.success('Roles assigned')
+      toast.success(t('system.users.rolesAssigned'))
       setAssignUser(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -101,11 +148,134 @@ export function SystemUsersPage() {
     }
   }
 
+  const columns: ColumnDef<UserItem>[] = [
+    {
+      accessorKey: 'email',
+      meta: { label: t('system.users.email') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.users.email')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='font-medium'>{row.original.email}</span>
+      ),
+    },
+    {
+      accessorKey: 'display_name',
+      meta: { label: t('system.users.displayName') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.users.displayName')}
+        />
+      ),
+    },
+    {
+      accessorKey: 'status',
+      meta: { label: t('system.common.status') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.common.status')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge
+          variant={row.original.status === 'active' ? 'default' : 'secondary'}
+        >
+          {t(`system.common.${row.original.status}`)}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: 'created_at',
+      meta: { label: t('system.common.createdAt') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.common.createdAt')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-muted-foreground'>
+          {formatDateTime(row.original.created_at)}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      cell: ({ row }) => {
+        const u = row.original
+        return (
+          <div className='flex justify-end'>
+            <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button variant='ghost' className='h-8 w-8 p-0'>
+                <MoreHorizontal className='h-4 w-4' />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end' className='w-[160px]'>
+              <PermissionGuard code='user:assign'>
+                <DropdownMenuItem onClick={() => void openAssignRoles(u)}>
+                  <Shield className='mr-2 h-4 w-4' />
+                  {t('system.users.assignRoles')}
+                </DropdownMenuItem>
+              </PermissionGuard>
+              <PermissionGuard code='user:update'>
+                <DropdownMenuItem onClick={() => setEditUser(u)}>
+                  <Pencil className='mr-2 h-4 w-4' />
+                  {t('system.common.edit')}
+                </DropdownMenuItem>
+              </PermissionGuard>
+              <PermissionGuard code='user:delete'>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className='text-destructive focus:text-destructive'
+                  onClick={() => setDeleteUser(u)}
+                >
+                  <Trash2 className='mr-2 h-4 w-4' />
+                  {t('system.common.delete')}
+                </DropdownMenuItem>
+              </PermissionGuard>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const table = useReactTable({
+    data: usersQuery.data?.items ?? [],
+    columns,
+    rowCount: usersQuery.data?.total ?? 0,
+    state: { pagination, globalFilter, columnVisibility },
+    manualPagination: true,
+    manualFiltering: true,
+    onPaginationChange: setPagination,
+    onColumnVisibilityChange: setColumnVisibility,
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    getCoreRowModel: getCoreRowModel(),
+  })
+
   return (
     <>
-      <Header fixed />
-      <Main>
-        <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
+      <Header fixed>
+        <Search />
+        <div className='ms-auto flex items-center space-x-4'>
+          <LanguageSwitch />
+          <ThemeSwitch />
+          <ProfileDropdown />
+        </div>
+      </Header>
+
+      <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
+        <div className='flex flex-wrap items-end justify-between gap-2'>
           <div>
             <h2 className='text-2xl font-bold tracking-tight'>
               {t('system.users.title')}
@@ -115,104 +285,75 @@ export function SystemUsersPage() {
             </p>
           </div>
           <PermissionGuard code='user:create'>
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className='mr-2 h-4 w-4' /> {t('system.users.newUser')}
+            <Button onClick={() => setCreateOpen(true)} className='space-x-1'>
+              <span>{t('system.users.newUser')}</span>
+              <Plus size={18} />
             </Button>
           </PermissionGuard>
         </div>
 
-        <div className='mb-4 flex items-center gap-2'>
-          <Input
-            placeholder='Search by email or name...'
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setPage(1)
-            }}
-            className='max-w-xs'
+        <div className='flex flex-1 flex-col gap-4'>
+          <DataTableToolbar
+            table={table}
+            searchPlaceholder={t('system.users.searchPlaceholder')}
           />
-        </div>
 
-        <div className='rounded-md border'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Email</TableHead>
-                <TableHead>Display Name</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className='text-right'>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={4} className='text-center'>
-                    Loading...
-                  </TableCell>
-                </TableRow>
-              ) : (data?.items ?? []).length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className='text-center'>
-                    No users found.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                data?.items.map((u) => (
-                  <TableRow key={u.id}>
-                    <TableCell className='font-medium'>{u.email}</TableCell>
-                    <TableCell>{u.display_name}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          u.status === 'active' ? 'default' : 'secondary'
-                        }
-                      >
-                        {u.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex justify-end gap-1'>
-                        <PermissionGuard code='user:assign'>
-                          <Button
-                            variant='ghost'
-                            size='sm'
-                            onClick={() => void openAssignRoles(u)}
-                            title='Assign Roles'
-                          >
-                            <Shield className='h-4 w-4' />
-                          </Button>
-                        </PermissionGuard>
-                        <PermissionGuard code='user:update'>
-                          <Button
-                            variant='ghost'
-                            size='sm'
-                            onClick={() => setEditUser(u)}
-                            title='Edit'
-                          >
-                            <Pencil className='h-4 w-4' />
-                          </Button>
-                        </PermissionGuard>
-                        <PermissionGuard code='user:delete'>
-                          <Button
-                            variant='ghost'
-                            size='sm'
-                            onClick={() => {
-                              if (window.confirm(`Delete user ${u.email}?`)) {
-                                deleteMutation.mutate(u.id)
-                              }
-                            }}
-                            title='Delete'
-                          >
-                            <Trash2 className='h-4 w-4 text-destructive' />
-                          </Button>
-                        </PermissionGuard>
-                      </div>
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead key={header.id} colSpan={header.colSpan}>
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {usersQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.common.loading')}
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ) : table.getRowModel().rows.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id}>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.users.empty')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <DataTablePagination table={table} className='mt-auto' />
         </div>
 
         <CreateUserDialog
@@ -238,6 +379,22 @@ export function SystemUsersPage() {
           onClose={() => setAssignUser(null)}
           isPending={assignRolesMutation.isPending}
           onSave={(id, roleIds) => assignRolesMutation.mutate({ id, roleIds })}
+        />
+
+        <ConfirmDialog
+          open={!!deleteUser}
+          onOpenChange={(open) => !open && setDeleteUser(null)}
+          title={t('system.common.delete')}
+          desc={t('system.users.confirmDelete', {
+            email: deleteUser?.email ?? '',
+          })}
+          destructive
+          isLoading={deleteMutation.isPending}
+          handleConfirm={() => {
+            if (deleteUser) {
+              deleteMutation.mutate(deleteUser.id)
+            }
+          }}
         />
       </Main>
     </>

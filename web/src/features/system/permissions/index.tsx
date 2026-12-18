@@ -12,9 +12,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { PermissionGuard } from '@/components/permission-guard'
+import { ProfileDropdown } from '@/components/profile-dropdown'
+import { Search } from '@/components/search'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { systemApi, type PermissionNode } from '../api'
 import { PermissionFormDialog } from './components/permission-dialog'
 import { PermissionTreeRows } from './components/permission-tree-table'
@@ -25,6 +30,7 @@ export function SystemPermissionsPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<PermissionNode | null>(null)
+  const [deleting, setDeleting] = useState<PermissionNode | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
 
   const { data: tree = [], isLoading } = useQuery({
@@ -35,7 +41,7 @@ export function SystemPermissionsPage() {
   const createMutation = useMutation({
     mutationFn: systemApi.createPermission,
     onSuccess: () => {
-      toast.success('Permission created')
+      toast.success(t('system.permissions.created'))
       setDialogOpen(false)
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
@@ -53,7 +59,7 @@ export function SystemPermissionsPage() {
       body: Parameters<typeof systemApi.updatePermission>[1]
     }) => systemApi.updatePermission(id, body),
     onSuccess: () => {
-      toast.success('Permission updated')
+      toast.success(t('system.permissions.updated'))
       setDialogOpen(false)
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
@@ -65,7 +71,7 @@ export function SystemPermissionsPage() {
   const deleteMutation = useMutation({
     mutationFn: systemApi.deletePermission,
     onSuccess: () => {
-      toast.success('Permission deleted')
+      toast.success(t('system.permissions.deleted'))
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
       })
@@ -87,9 +93,17 @@ export function SystemPermissionsPage() {
 
   return (
     <>
-      <Header fixed />
-      <Main>
-        <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
+      <Header fixed>
+        <Search />
+        <div className='ms-auto flex items-center space-x-4'>
+          <LanguageSwitch />
+          <ThemeSwitch />
+          <ProfileDropdown />
+        </div>
+      </Header>
+
+      <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
+        <div className='flex flex-wrap items-end justify-between gap-2'>
           <div>
             <h2 className='text-2xl font-bold tracking-tight'>
               {t('system.permissions.title')}
@@ -99,37 +113,39 @@ export function SystemPermissionsPage() {
             </p>
           </div>
           <PermissionGuard code='permission:create'>
-            <Button onClick={() => openCreate(null)}>
-              <Plus className='mr-2 h-4 w-4' />{' '}
-              {t('system.permissions.newRoot')}
+            <Button onClick={() => openCreate(null)} className='space-x-1'>
+              <span>{t('system.permissions.newRoot')}</span>
+              <Plus size={18} />
             </Button>
           </PermissionGuard>
         </div>
 
-        <div className='rounded-md border'>
+        <div className='overflow-hidden rounded-md border'>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Code</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Path</TableHead>
-                <TableHead>Sort</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className='text-right'>Actions</TableHead>
+                <TableHead>{t('system.permissions.name')}</TableHead>
+                <TableHead>{t('system.permissions.code')}</TableHead>
+                <TableHead>{t('system.permissions.type')}</TableHead>
+                <TableHead>{t('system.permissions.path')}</TableHead>
+                <TableHead>{t('system.permissions.sort')}</TableHead>
+                <TableHead>{t('system.common.status')}</TableHead>
+                <TableHead className='text-right'>
+                  {t('system.common.actions')}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className='text-center'>
-                    Loading...
+                  <TableCell colSpan={7} className='h-24 text-center'>
+                    {t('system.common.loading')}
                   </TableCell>
                 </TableRow>
               ) : tree.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className='text-center'>
-                    No permissions found.
+                  <TableCell colSpan={7} className='h-24 text-center'>
+                    {t('system.permissions.empty')}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -144,11 +160,7 @@ export function SystemPermissionsPage() {
                   }
                   onAddChild={(node) => openCreate(node)}
                   onEdit={openEdit}
-                  onDelete={(node) => {
-                    if (window.confirm(`Delete permission "${node.name}"?`)) {
-                      deleteMutation.mutate(node.id)
-                    }
-                  }}
+                  onDelete={(node) => setDeleting(node)}
                 />
               )}
             </TableBody>
@@ -164,6 +176,24 @@ export function SystemPermissionsPage() {
           isPending={createMutation.isPending || updateMutation.isPending}
           onCreate={(body) => createMutation.mutate(body)}
           onUpdate={(id, body) => updateMutation.mutate({ id, body })}
+        />
+
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={t('system.common.delete')}
+          desc={t('system.permissions.confirmDelete', {
+            name: deleting?.name ?? '',
+          })}
+          destructive
+          isLoading={deleteMutation.isPending}
+          handleConfirm={() => {
+            if (deleting) {
+              deleteMutation.mutate(deleting.id, {
+                onSuccess: () => setDeleting(null),
+              })
+            }
+          }}
         />
       </Main>
     </>

@@ -1,4 +1,11 @@
 {
+  "menu": {
+    "group": "权限管理",
+    "system": "系统管理",
+    "system_users": "用户管理",
+    "system_roles": "角色管理",
+    "system_permissions": "权限树管理"
+  },
   "common": {
     "loading": "加载中...",
     "actions": "操作",
@@ -9,7 +16,8 @@
     "save": "保存",
     "create": "创建",
     "edit": "编辑",
-    "delete": "删除"
+    "delete": "删除",
+    "createdAt": "创建时间"
   },
   "users": {
     "title": "用户管理",
@@ -34,6 +42,8 @@
     "title": "角色管理",
     "description": "配置系统角色并分配权限树。",
     "newRole": "新增角色",
+    "searchPlaceholder": "按角色编码或名称搜索...",
+    "empty": "暂无角色数据。",
     "code": "角色编码",
     "name": "角色名称",
     "roleDescription": "描述",
@@ -55,6 +65,11 @@
     "name": "名称",
     "code": "权限编码",
     "type": "类型",
+    "types": {
+      "menu": "菜单",
+      "button": "按钮",
+      "api": "接口"
+    },
     "path": "路由路径",
     "sort": "排序",
     "empty": "暂无权限节点。",

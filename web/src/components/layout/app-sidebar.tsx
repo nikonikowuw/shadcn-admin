@@ -24,22 +24,29 @@ const ICON_MAP: Record<string, React.ElementType> = {
   KeyRound,
 }
 
-function mapMenuNodes(nodes: MenuNode[]): NavItem[] {
+function mapMenuNodes(
+  nodes: MenuNode[],
+  t: (key: string, opts: { defaultValue: string }) => string
+): NavItem[] {
   return nodes.map((node) => {
     const icon = ICON_MAP[node.icon] ?? Settings
+    const codeKey = node.code.replace(/:/g, '_')
+    const title = t(`system.menu.${codeKey}`, { defaultValue: node.name })
     if (node.children && node.children.length > 0) {
       return {
-        title: node.name,
+        title,
         icon,
         items: node.children.map((child) => ({
-          title: child.name,
+          title: t(`system.menu.${child.code.replace(/:/g, '_')}`, {
+            defaultValue: child.name,
+          }),
           url: child.path as NavItem['url'],
           icon: ICON_MAP[child.icon] ?? Settings,
         })),
       }
     }
     return {
-      title: node.name,
+      title,
       url: node.path as NavItem['url'],
       icon,
     }
@@ -73,7 +80,10 @@ export function AppSidebar() {
           <NavGroup key={props.title} {...props} />
         ))}
         {user?.menus && user.menus.length > 0 && (
-          <NavGroup title='RBAC' items={mapMenuNodes(user.menus)} />
+          <NavGroup
+            title={t('system.menu.group')}
+            items={mapMenuNodes(user.menus, t)}
+          />
         )}
       </SidebarContent>
       <SidebarFooter>

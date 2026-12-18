@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -27,6 +28,7 @@ export function CreateUserDialog({
     display_name: string
   }) => void
 }) {
+  const { t } = useTranslation()
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -35,11 +37,11 @@ export function CreateUserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create User</DialogTitle>
+          <DialogTitle>{t('system.users.createTitle')}</DialogTitle>
         </DialogHeader>
         <div className='grid gap-4 py-2'>
           <div className='grid gap-2'>
-            <Label>Email</Label>
+            <Label>{t('system.users.email')}</Label>
             <Input
               type='email'
               value={email}
@@ -47,11 +49,11 @@ export function CreateUserDialog({
             />
           </div>
           <div className='grid gap-2'>
-            <Label>Display Name</Label>
+            <Label>{t('system.users.displayName')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className='grid gap-2'>
-            <Label>Password</Label>
+            <Label>{t('system.users.password')}</Label>
             <Input
               type='password'
               value={password}
@@ -61,13 +63,13 @@ export function CreateUserDialog({
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
             onClick={() => onSubmit({ email, password, display_name: name })}
           >
-            Create
+            {t('system.common.create')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -86,6 +88,7 @@ export function EditUserDialog({
   isPending: boolean
   onSubmit: (id: string, body: { display_name: string; status: string }) => void
 }) {
+  const { t } = useTranslation()
   const [name, setName] = useState(user?.display_name ?? '')
   const [status, setStatus] = useState<'active' | 'disabled'>(
     user?.status ?? 'active'
@@ -95,15 +98,15 @@ export function EditUserDialog({
     <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit User</DialogTitle>
+          <DialogTitle>{t('system.users.editTitle')}</DialogTitle>
         </DialogHeader>
         <div className='grid gap-4 py-2'>
           <div className='grid gap-2'>
-            <Label>Display Name</Label>
+            <Label>{t('system.users.displayName')}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className='grid gap-2'>
-            <Label>Status</Label>
+            <Label>{t('system.common.status')}</Label>
             <select
               className='flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm'
               value={status}
@@ -111,14 +114,14 @@ export function EditUserDialog({
                 setStatus(e.target.value as 'active' | 'disabled')
               }
             >
-              <option value='active'>active</option>
-              <option value='disabled'>disabled</option>
+              <option value='active'>{t('system.common.active')}</option>
+              <option value='disabled'>{t('system.common.disabled')}</option>
             </select>
           </div>
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
@@ -126,7 +129,7 @@ export function EditUserDialog({
               user && onSubmit(user.id, { display_name: name, status })
             }
           >
-            Save
+            {t('system.common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -151,11 +154,15 @@ export function AssignUserRolesDialog({
   isPending: boolean
   onSave: (userId: string, roleIds: string[]) => void
 }) {
+  const { t } = useTranslation()
+
   return (
     <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Assign Roles — {user?.email}</DialogTitle>
+          <DialogTitle>
+            {t('system.users.assignRoles')} — {user?.email}
+          </DialogTitle>
         </DialogHeader>
         <div className='grid max-h-72 gap-2 overflow-y-auto py-2'>
           {roles.map((role) => {
@@ -187,13 +194,13 @@ export function AssignUserRolesDialog({
         </div>
         <DialogFooter>
           <Button variant='outline' onClick={onClose}>
-            Cancel
+            {t('system.common.cancel')}
           </Button>
           <Button
             disabled={isPending}
             onClick={() => user && onSave(user.id, selectedRoleIds)}
           >
-            Save Roles
+            {t('system.users.saveRoles')}
           </Button>
         </DialogFooter>
       </DialogContent>

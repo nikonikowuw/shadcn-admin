@@ -1,4 +1,11 @@
 {
+  "menu": {
+    "group": "RBAC",
+    "system": "System Management",
+    "system_users": "User Management",
+    "system_roles": "Role Management",
+    "system_permissions": "Permission Management"
+  },
   "common": {
     "loading": "Loading...",
     "actions": "Actions",
@@ -9,7 +16,8 @@
     "save": "Save",
     "create": "Create",
     "edit": "Edit",
-    "delete": "Delete"
+    "delete": "Delete",
+    "createdAt": "Created At"
   },
   "users": {
     "title": "User Management",
@@ -34,6 +42,8 @@
     "title": "Role Management",
     "description": "Configure roles and assign permission trees.",
     "newRole": "New Role",
+    "searchPlaceholder": "Search by code or name...",
+    "empty": "No roles found.",
     "code": "Code",
     "name": "Name",
     "roleDescription": "Description",
@@ -55,6 +65,11 @@
     "name": "Name",
     "code": "Code",
     "type": "Type",
+    "types": {
+      "menu": "Menu",
+      "button": "Button",
+      "api": "API"
+    },
     "path": "Path",
     "sort": "Sort",
     "empty": "No permissions found.",

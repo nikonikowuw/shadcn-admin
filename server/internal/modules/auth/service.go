@@ -124,11 +124,16 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 		return SessionResult{}, apperr.Internal(err)
 	}
 
+	userResp, err := s.buildUserResponse(ctx, &user)
+	if err != nil {
+		return SessionResult{}, err
+	}
+
 	return SessionResult{
 		Response: Response{
 			AccessToken: accessToken,
 			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
-			User:        toUserResponse(&user),
+			User:        userResp,
 		},
 		RefreshToken: rawRefresh,
 	}, nil
@@ -186,11 +191,16 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		return SessionResult{}, apperr.Internal(err)
 	}
 
+	userResp, err := s.buildUserResponse(ctx, &user)
+	if err != nil {
+		return SessionResult{}, err
+	}
+
 	return SessionResult{
 		Response: Response{
 			AccessToken: accessToken,
 			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
-			User:        toUserResponse(&user),
+			User:        userResp,
 		},
 		RefreshToken: rawRefresh,
 	}, nil
@@ -243,11 +253,16 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 		return SessionResult{}, apperr.Internal(err)
 	}
 
+	userResp, err := s.buildUserResponse(ctx, &outcome.User)
+	if err != nil {
+		return SessionResult{}, err
+	}
+
 	return SessionResult{
 		Response: Response{
 			AccessToken: accessToken,
 			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
-			User:        toUserResponse(&outcome.User),
+			User:        userResp,
 		},
 		RefreshToken: newRawRefresh,
 	}, nil
@@ -267,9 +282,13 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, er
 	if err != nil {
 		return UserResponse{}, err
 	}
-	resp := toUserResponse(&user)
+	return s.buildUserResponse(ctx, &user)
+}
 
-	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (UserResponse, error) {
+	resp := toUserResponse(user)
+
+	roles, err := s.repo.ListUserRoleCodes(ctx, user.ID)
 	if err != nil {
 		return UserResponse{}, err
 	}
@@ -294,7 +313,7 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, er
 			perms[i] = authdb.ListUserPermissionsRow(all[i])
 		}
 	} else {
-		perms, err = s.repo.ListUserPermissions(ctx, userID)
+		perms, err = s.repo.ListUserPermissions(ctx, user.ID)
 		if err != nil {
 			return UserResponse{}, err
 		}
