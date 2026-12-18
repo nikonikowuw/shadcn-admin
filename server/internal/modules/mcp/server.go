@@ -119,7 +119,12 @@ func registerUserTools(srv *mcp.Server, deps Deps) {
 		if err := checkToolPermission(ctx, deps.Perms, "user:read"); err != nil {
 			return nil, nil, err
 		}
-		resp, err := deps.Users.List(ctx, in.Search, in.Status, in.Page, in.Limit)
+		resp, err := deps.Users.List(ctx, user.ListQuery{
+			Search:   in.Search,
+			Status:   in.Status,
+			Page:     in.Page,
+			PageSize: in.Limit,
+		})
 		if err != nil {
 			return nil, nil, err
 		}

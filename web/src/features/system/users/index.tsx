@@ -80,7 +80,7 @@ export function SystemUsersPage() {
       systemApi.listUsers({
         search: globalFilter,
         page: pagination.pageIndex + 1,
-        limit: pagination.pageSize,
+        page_size: pagination.pageSize,
       }),
     placeholderData: keepPreviousData,
   })
@@ -139,8 +139,8 @@ export function SystemUsersPage() {
   const openAssignRoles = async (user: UserItem) => {
     setAssignUser(user)
     try {
-      const ids = await systemApi.getUserRoles(user.id)
-      setSelectedRoleIds(ids)
+      const res = await systemApi.getUserRoles(user.id)
+      setSelectedRoleIds(res.role_ids)
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : 'Failed to load user roles'
@@ -250,7 +250,7 @@ export function SystemUsersPage() {
   const table = useReactTable({
     data: usersQuery.data?.items ?? [],
     columns,
-    rowCount: usersQuery.data?.total ?? 0,
+    rowCount: usersQuery.data?.pagination.total ?? 0,
     state: { pagination, globalFilter, columnVisibility },
     manualPagination: true,
     manualFiltering: true,

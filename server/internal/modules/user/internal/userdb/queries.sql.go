@@ -12,19 +12,19 @@ import (
 	"github.com/google/uuid"
 )
 
-const addUserRole = `-- name: AddUserRole :exec
+const addUserRoles = `-- name: AddUserRoles :exec
 INSERT INTO user_roles (user_id, role_id)
-VALUES ($1, $2)
+SELECT $1, unnest($2::uuid[])
 ON CONFLICT (user_id, role_id) DO NOTHING
 `
 
-type AddUserRoleParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	RoleID uuid.UUID `json:"role_id"`
+type AddUserRolesParams struct {
+	UserID  uuid.UUID   `json:"user_id"`
+	RoleIds []uuid.UUID `json:"role_ids"`
 }
 
-func (q *Queries) AddUserRole(ctx context.Context, arg AddUserRoleParams) error {
-	_, err := q.db.Exec(ctx, addUserRole, arg.UserID, arg.RoleID)
+func (q *Queries) AddUserRoles(ctx context.Context, arg AddUserRolesParams) error {
+	_, err := q.db.Exec(ctx, addUserRoles, arg.UserID, arg.RoleIds)
 	return err
 }
 

@@ -29,7 +29,7 @@ WHERE user_id = $1;
 DELETE FROM user_roles
 WHERE user_id = $1;
 
--- name: AddUserRole :exec
+-- name: AddUserRoles :exec
 INSERT INTO user_roles (user_id, role_id)
-VALUES ($1, $2)
+SELECT @user_id, unnest(@role_ids::uuid[])
 ON CONFLICT (user_id, role_id) DO NOTHING;

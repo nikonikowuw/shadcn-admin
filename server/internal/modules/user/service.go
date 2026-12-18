@@ -8,6 +8,7 @@ import (
 
 	"tianshu/server/internal/modules/user/internal/userdb"
 	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/security"
 )
 
@@ -22,23 +23,20 @@ func NewService(repo *Repo) *Service {
 }
 
 // List returns paginated users.
-func (s *Service) List(ctx context.Context, search, status string, page, limit int) (ListResponse, error) {
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
+func (s *Service) List(ctx context.Context, query ListQuery) (ListResponse, error) {
+	page, pageSize, _ := database.NormalizePagination(query.Page, query.PageSize)
 
-	items, total, err := s.repo.List(ctx, strings.TrimSpace(search), strings.TrimSpace(status), page, limit)
+	items, total, err := s.repo.List(ctx, strings.TrimSpace(query.Search), strings.TrimSpace(query.Status), page, pageSize)
 	if err != nil {
 		return ListResponse{}, err
 	}
 	return ListResponse{
 		Items: items,
-		Total: total,
-		Page:  page,
-		Limit: limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     page,
+			PageSize: pageSize,
+		},
 	}, nil
 }
 

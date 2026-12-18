@@ -19,12 +19,30 @@ type DTO struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// ListQuery binds and validates user list query parameters.
+type ListQuery struct {
+	Search   string `form:"search" validate:"omitempty,max=100"`
+	Status   string `form:"status" validate:"omitempty,oneof=active disabled"`
+	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
+	PageSize int    `form:"page_size" validate:"omitempty,min=1,max=100"`
+}
+
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
 // ListResponse is the paginated user list payload.
 type ListResponse struct {
-	Items []DTO `json:"items"`
-	Total int64 `json:"total"`
-	Page  int   `json:"page"`
-	Limit int   `json:"limit"`
+	Items      []DTO          `json:"items"`
+	Pagination PaginationMeta `json:"pagination"`
+}
+
+// RoleIDsResponse wraps a user's assigned role IDs in a named JSON object.
+type RoleIDsResponse struct {
+	RoleIDs []uuid.UUID `json:"role_ids"`
 }
 
 // CreateRequest is the payload for creating a user.

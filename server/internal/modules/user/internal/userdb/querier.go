@@ -11,7 +11,7 @@ import (
 )
 
 type Querier interface {
-	AddUserRole(ctx context.Context, arg AddUserRoleParams) error
+	AddUserRoles(ctx context.Context, arg AddUserRolesParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteUserRoles(ctx context.Context, userID uuid.UUID) error

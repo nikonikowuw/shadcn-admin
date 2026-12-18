@@ -2,7 +2,6 @@ package user
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -31,17 +30,12 @@ func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) ht
 
 // List handles GET /api/v1/users.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query()
-	page, err := strconv.Atoi(q.Get("page"))
+	query, err := httpx.BindQuery[ListQuery](r)
 	if err != nil {
-		page = 1
-	}
-	limit, err := strconv.Atoi(q.Get("limit"))
-	if err != nil {
-		limit = 20
+		return err
 	}
 
-	resp, err := h.svc.List(r.Context(), q.Get("search"), q.Get("status"), page, limit)
+	resp, err := h.svc.List(r.Context(), query)
 	if err != nil {
 		return err
 	}
@@ -104,7 +98,10 @@ func (h *Handler) GetRoles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, ids)
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	httpx.OK(w, RoleIDsResponse{RoleIDs: ids})
 	return nil
 }
 

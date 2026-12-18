@@ -129,10 +129,10 @@ func (r *Repo) SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UU
 		if err := q.DeleteUserRoles(ctx, userID); err != nil {
 			return database.MapError(err)
 		}
-		for _, rid := range roleIDs {
-			if err := q.AddUserRole(ctx, userdb.AddUserRoleParams{
-				UserID: userID,
-				RoleID: rid,
+		if len(roleIDs) > 0 {
+			if err := q.AddUserRoles(ctx, userdb.AddUserRolesParams{
+				UserID:  userID,
+				RoleIds: roleIDs,
 			}); err != nil {
 				return database.MapError(err)
 			}

@@ -12,9 +12,11 @@ export interface UserItem {
 
 export interface UserListResponse {
   items: UserItem[]
-  total: number
-  page: number
-  limit: number
+  pagination: {
+    total: number
+    page: number
+    page_size: number
+  }
 }
 
 export interface RoleItem {
@@ -95,13 +97,13 @@ export const systemApi = {
     search?: string
     status?: string
     page?: number
-    limit?: number
+    page_size?: number
   }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.status) sp.set('status', params.status)
     if (params?.page) sp.set('page', String(params.page))
-    if (params?.limit) sp.set('limit', String(params.limit))
+    if (params?.page_size) sp.set('page_size', String(params.page_size))
     const qs = sp.toString()
     return apiRequest<UserListResponse>(`/users${qs ? `?${qs}` : ''}`)
   },
@@ -122,7 +124,8 @@ export const systemApi = {
     }),
   deleteUser: (id: string) =>
     apiRequest<void>(`/users/${id}`, { method: 'DELETE' }),
-  getUserRoles: (id: string) => apiRequest<string[]>(`/users/${id}/roles`),
+  getUserRoles: (id: string) =>
+    apiRequest<{ role_ids: string[] }>(`/users/${id}/roles`),
   setUserRoles: (id: string, role_ids: string[]) =>
     apiRequest<void>(`/users/${id}/roles`, {
       method: 'PUT',
