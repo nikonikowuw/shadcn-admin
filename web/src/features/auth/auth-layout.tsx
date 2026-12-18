@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Logo } from '@/assets/logo'
 import { LanguageSwitch } from '@/components/language-switch'
 import { ThemeSwitch } from '@/components/theme-switch'
 
@@ -27,8 +28,8 @@ export function AuthLayout({ children }: AuthLayoutProps) {
 
       <div className='relative z-10 mx-auto flex w-full max-w-md flex-col justify-center space-y-4'>
         <div className='flex items-center justify-center gap-2.5'>
-          <span className='flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-sm font-bold text-white shadow-md shadow-indigo-500/25'>
-            T
+          <span className='flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25'>
+            <Logo className='size-5' />
           </span>
           <h1 className='text-xl font-semibold tracking-tight'>
             {t('app.name')}
