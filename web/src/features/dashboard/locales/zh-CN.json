@@ -1,0 +1,73 @@
+{
+  "title": "系统概览",
+  "description": "实时监控平台用户、认证健康度、操作审计趋势与活跃密钥状态。",
+  "refresh": "刷新",
+  "range": {
+    "7": "近 7 天",
+    "14": "近 14 天",
+    "30": "近 30 天"
+  },
+  "updatedAt": "更新于 {{time}}（{{tz}}）",
+  "error": {
+    "title": "无法加载系统概览数据",
+    "retry": "重试"
+  },
+  "metrics": {
+    "totalUsers": "用户总数",
+    "usersDetail": "启用 {{active}} · 禁用 {{disabled}}",
+    "todayLoginSuccess": "今日登录成功",
+    "todayLoginSuccessRate": "占今日登录 {{rate}}%（共 {{total}} 次）",
+    "todayLoginFailed": "今日登录失败",
+    "todayLoginFailedRate": "占今日登录 {{rate}}%",
+    "todayNoLogins": "今日暂无登录记录",
+    "activeApiKeys": "活跃 API Key",
+    "activeApiKeysDesc": "未吊销、未过期且所属用户为启用状态"
+  },
+  "trend": {
+    "title": "操作审计趋势",
+    "description": "最近 {{days}} 天共 {{total}} 次写操作（成功 {{success}} · 失败 {{failed}}）",
+    "empty": "所选时间窗口内暂无操作审计记录",
+    "seriesSuccess": "成功",
+    "seriesFailed": "失败",
+    "totalLabel": "总计"
+  },
+  "logins": {
+    "title": "今日登录分布与近期记录",
+    "description": "今日登录成功 {{success}} 次，失败 {{failed}} 次",
+    "successLabel": "成功",
+    "failedLabel": "失败",
+    "viewAll": "查看审计日志",
+    "empty": "暂无登录审计记录",
+    "unknownEmail": "未知账号",
+    "status": {
+      "success": "成功",
+      "failed": "失败"
+    },
+    "events": {
+      "login": "登录",
+      "logout": "登出",
+      "register": "注册",
+      "setup": "初始化",
+      "refresh_failed": "刷新失败"
+    }
+  },
+  "quickLinks": {
+    "title": "常用入口",
+    "users": "用户管理",
+    "usersDesc": "管理账号状态、密码重置与角色分配",
+    "auditLogs": "审计日志",
+    "auditLogsDesc": "检索操作日志与登录记录",
+    "apiKeys": "个人 API Key",
+    "apiKeysDesc": "管理用于 MCP / 自动化的访问密钥",
+    "profile": "个人资料",
+    "profileDesc": "更新显示名称与账号安全设置",
+    "appearance": "外观主题",
+    "appearanceDesc": "切换浅色 / 深色模式与界面样式"
+  },
+  "personal": {
+    "welcome": "欢迎回来，{{name}}",
+    "description": "您可以从下方管理个人账号、外观偏好与访问密钥。",
+    "myApiKeys": "我的活跃 API Key",
+    "myApiKeysDesc": "当前账号下未吊销的个人访问密钥数量"
+  }
+}

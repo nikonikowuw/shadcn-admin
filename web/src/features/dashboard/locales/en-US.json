@@ -1,0 +1,73 @@
+{
+  "title": "System Overview",
+  "description": "Live snapshot of platform users, authentication health, audit trends, and active API keys.",
+  "refresh": "Refresh",
+  "range": {
+    "7": "Last 7 days",
+    "14": "Last 14 days",
+    "30": "Last 30 days"
+  },
+  "updatedAt": "Updated at {{time}} ({{tz}})",
+  "error": {
+    "title": "Failed to load system overview",
+    "retry": "Retry"
+  },
+  "metrics": {
+    "totalUsers": "Total Users",
+    "usersDetail": "{{active}} active · {{disabled}} disabled",
+    "todayLoginSuccess": "Today's Logins Succeeded",
+    "todayLoginSuccessRate": "{{rate}}% of today's {{total}} attempts",
+    "todayLoginFailed": "Today's Logins Failed",
+    "todayLoginFailedRate": "{{rate}}% of today's attempts",
+    "todayNoLogins": "No login attempts today",
+    "activeApiKeys": "Active API Keys",
+    "activeApiKeysDesc": "Non-revoked, unexpired keys owned by active users"
+  },
+  "trend": {
+    "title": "Operation Audit Trend",
+    "description": "{{total}} write operations in the last {{days}} days ({{success}} succeeded · {{failed}} failed)",
+    "empty": "No operation audit records in this window",
+    "seriesSuccess": "Succeeded",
+    "seriesFailed": "Failed",
+    "totalLabel": "Total"
+  },
+  "logins": {
+    "title": "Today's Login Split & Recent Activity",
+    "description": "{{success}} succeeded and {{failed}} failed today",
+    "successLabel": "Succeeded",
+    "failedLabel": "Failed",
+    "viewAll": "View Audit Logs",
+    "empty": "No login audit records yet",
+    "unknownEmail": "Unknown account",
+    "status": {
+      "success": "Success",
+      "failed": "Failed"
+    },
+    "events": {
+      "login": "Login",
+      "logout": "Logout",
+      "register": "Register",
+      "setup": "Setup",
+      "refresh_failed": "Refresh Failed"
+    }
+  },
+  "quickLinks": {
+    "title": "Quick Access",
+    "users": "User Management",
+    "usersDesc": "Manage account status, password resets, and role assignments",
+    "auditLogs": "Audit Logs",
+    "auditLogsDesc": "Search operation logs and authentication events",
+    "apiKeys": "Personal API Keys",
+    "apiKeysDesc": "Manage access keys for MCP and automation",
+    "profile": "Profile",
+    "profileDesc": "Update your display name and account settings",
+    "appearance": "Appearance",
+    "appearanceDesc": "Customize light/dark theme and workspace preferences"
+  },
+  "personal": {
+    "welcome": "Welcome back, {{name}}",
+    "description": "Manage your account profile, theme preferences, and personal API keys below.",
+    "myApiKeys": "My Active API Keys",
+    "myApiKeysDesc": "Non-revoked personal access keys under your account"
+  }
+}
