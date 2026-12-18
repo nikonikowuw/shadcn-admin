@@ -1,0 +1,5 @@
+{
+  "ROLE_NOT_FOUND": "角色不存在。",
+  "ROLE_ALREADY_EXISTS": "角色编码已存在。",
+  "ROLE_SYSTEM_IMMUTABLE": "系统内置角色不可删除或禁用。"
+}

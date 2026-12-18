@@ -1,0 +1,142 @@
+package user
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tianshu/server/internal/modules/user/internal/userdb"
+	"tianshu/server/internal/platform/database"
+)
+
+// Repo provides PostgreSQL persistence for users.
+type Repo struct {
+	pool    *pgxpool.Pool
+	queries *userdb.Queries
+}
+
+// NewRepo constructs a user repository.
+func NewRepo(pool *pgxpool.Pool) *Repo {
+	return &Repo{
+		pool:    pool,
+		queries: userdb.New(pool),
+	}
+}
+
+// Create inserts a new user.
+func (r *Repo) Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error) {
+	u, err := r.queries.CreateUser(ctx, *arg)
+	if err != nil {
+		return userdb.CreateUserRow{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// GetByID fetches a user by primary key.
+func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow, error) {
+	u, err := r.queries.GetUserByID(ctx, id)
+	if err != nil {
+		return userdb.GetUserByIDRow{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// List returns paginated users matching optional search and status filters.
+func (r *Repo) List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error) {
+	wb := database.NewWhereBuilder()
+	if search != "" {
+		wb.And("(email ILIKE @search OR display_name ILIKE @search)", "search", "%"+search+"%")
+	}
+	if status != "" {
+		wb.And("status = @status", "status", status)
+	}
+
+	whereSQL := wb.SQL()
+	args := wb.Args()
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM users %s", whereSQL)
+
+	var total int64
+	if err := r.pool.QueryRow(ctx, countSQL, args).Scan(&total); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	args["limit"] = limit
+	args["offset"] = (page - 1) * limit
+	listSQL := fmt.Sprintf(`
+		SELECT id, email, display_name, role, status, created_at, updated_at
+		FROM users
+		%s
+		ORDER BY created_at DESC
+		LIMIT @limit OFFSET @offset
+	`, whereSQL)
+
+	rows, err := r.pool.Query(ctx, listSQL, args)
+	if err != nil {
+		return nil, 0, database.MapError(err)
+	}
+	defer rows.Close()
+
+	items := make([]DTO, 0)
+	for rows.Next() {
+		var u DTO
+		if err := rows.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Status, &u.CreatedAt, &u.UpdatedAt); err != nil {
+			return nil, 0, database.MapError(err)
+		}
+		items = append(items, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	return items, total, nil
+}
+
+// Update updates a user's profile and status.
+func (r *Repo) Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error) {
+	u, err := r.queries.UpdateUser(ctx, arg)
+	if err != nil {
+		return userdb.UpdateUserRow{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// Delete removes a user by ID.
+func (r *Repo) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
+	n, err := r.queries.DeleteUser(ctx, id)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
+// ListRoleIDs returns all role IDs assigned to a user.
+func (r *Repo) ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListUserRoleIDs(ctx, userID)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return ids, nil
+}
+
+// SetRoles atomically replaces all roles assigned to a user.
+func (r *Repo) SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error {
+	// 在同一事务内先清空旧角色再写入新角色，避免并发或部分失败导致用户权限处于中间态。
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := q.DeleteUserRoles(ctx, userID); err != nil {
+			return database.MapError(err)
+		}
+		for _, rid := range roleIDs {
+			if err := q.AddUserRole(ctx, userdb.AddUserRoleParams{
+				UserID: userID,
+				RoleID: rid,
+			}); err != nil {
+				return database.MapError(err)
+			}
+		}
+		return nil
+	})
+}

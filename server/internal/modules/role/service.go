@@ -1,0 +1,135 @@
+package role
+
+import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/modules/role/internal/roledb"
+	"tianshu/server/internal/platform/apperr"
+)
+
+// Service implements role business logic.
+type Service struct {
+	repo *Repo
+}
+
+// NewService constructs a role service.
+func NewService(repo *Repo) *Service {
+	return &Service{repo: repo}
+}
+
+// List returns all roles.
+func (s *Service) List(ctx context.Context) ([]DTO, error) {
+	rows, err := s.repo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := make([]DTO, 0, len(rows))
+	for i := range rows {
+		res = append(res, toDTO(&rows[i]))
+	}
+	return res, nil
+}
+
+// Create creates a new role.
+func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
+	status := req.Status
+	if status == "" {
+		status = StatusActive
+	}
+
+	id, err := uuid.NewV7()
+	if err != nil {
+		return DTO{}, apperr.Internal(err)
+	}
+
+	row, err := s.repo.Create(ctx, &roledb.CreateRoleParams{
+		ID:          id,
+		Code:        strings.TrimSpace(req.Code),
+		Name:        strings.TrimSpace(req.Name),
+		Description: strings.TrimSpace(req.Description),
+		IsSystem:    false,
+		Status:      status,
+	})
+	if err != nil {
+		if isAppErrCode(err, apperr.CodeConflict) {
+			return DTO{}, errAlreadyExists()
+		}
+		return DTO{}, err
+	}
+	return toDTO(&row), nil
+}
+
+// Update updates an existing role.
+func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (DTO, error) {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return DTO{}, errNotFound()
+		}
+		return DTO{}, err
+	}
+
+	// 系统内置角色（如 super_admin）禁止被禁用或删除，防止管理后台失去最高权限兜底。
+	if existing.IsSystem && req.Status == StatusDisabled {
+		return DTO{}, errSystemImmutable()
+	}
+
+	row, err := s.repo.Update(ctx, roledb.UpdateRoleParams{
+		ID:          id,
+		Name:        strings.TrimSpace(req.Name),
+		Description: strings.TrimSpace(req.Description),
+		Status:      req.Status,
+	})
+	if err != nil {
+		return DTO{}, err
+	}
+	return toDTO(&row), nil
+}
+
+// Delete removes a non-system role.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return errNotFound()
+		}
+		return err
+	}
+	if existing.IsSystem {
+		return errSystemImmutable()
+	}
+
+	n, err := s.repo.Delete(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errNotFound()
+	}
+	return nil
+}
+
+// GetPermissions returns permission IDs assigned to a role.
+func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	if _, err := s.repo.GetByID(ctx, id); err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return nil, errNotFound()
+		}
+		return nil, err
+	}
+	return s.repo.ListPermissionIDs(ctx, id)
+}
+
+// SetPermissions replaces permission IDs assigned to a role.
+func (s *Service) SetPermissions(ctx context.Context, id uuid.UUID, permissionIDs []uuid.UUID) error {
+	if _, err := s.repo.GetByID(ctx, id); err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return errNotFound()
+		}
+		return err
+	}
+	return s.repo.SetPermissions(ctx, id, permissionIDs)
+}

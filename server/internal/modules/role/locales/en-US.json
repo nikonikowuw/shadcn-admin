@@ -1,0 +1,5 @@
+{
+  "ROLE_NOT_FOUND": "Role was not found.",
+  "ROLE_ALREADY_EXISTS": "Role code already exists.",
+  "ROLE_SYSTEM_IMMUTABLE": "System role cannot be deleted or disabled."
+}

@@ -1,0 +1,32 @@
+package user
+
+import (
+	"errors"
+
+	"tianshu/server/internal/platform/apperr"
+)
+
+// User module semantic error codes.
+const (
+	CodeNotFound      = "USER_NOT_FOUND"
+	CodeAlreadyExists = "USER_ALREADY_EXISTS"
+)
+
+// Allowed user statuses.
+const (
+	StatusActive   = "active"
+	StatusDisabled = "disabled"
+)
+
+func errNotFound() *apperr.AppError {
+	return apperr.NotFound(CodeNotFound, "user was not found")
+}
+
+func errAlreadyExists() *apperr.AppError {
+	return apperr.Conflict(CodeAlreadyExists, "user email already exists")
+}
+
+func isAppErrCode(err error, code string) bool {
+	var appErr *apperr.AppError
+	return errors.As(err, &appErr) && appErr.Code == code
+}

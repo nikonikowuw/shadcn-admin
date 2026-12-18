@@ -16,6 +16,9 @@ import (
 
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/item"
+	"tianshu/server/internal/modules/permission"
+	"tianshu/server/internal/modules/role"
+	"tianshu/server/internal/modules/user"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/httpx"
@@ -105,6 +108,18 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	itemSvc := item.NewService(itemRepo)
 	itemHandler := item.NewHandler(itemSvc, res, authMW)
 
+	permissionRepo := permission.NewRepo(pool)
+	permissionSvc := permission.NewService(permissionRepo)
+	permissionHandler := permission.NewHandler(permissionSvc, res, authMW)
+
+	roleRepo := role.NewRepo(pool)
+	roleSvc := role.NewService(roleRepo)
+	roleHandler := role.NewHandler(roleSvc, res, authMW)
+
+	userRepo := user.NewRepo(pool)
+	userSvc := user.NewService(userRepo)
+	userHandler := user.NewHandler(userSvc, res, authMW)
+
 	rateLimiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
 
 	return NewWithDependencies(&Dependencies{
@@ -117,6 +132,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		Modules: []RouteRegistrar{
 			authHandler,
 			itemHandler,
+			permissionHandler,
+			roleHandler,
+			userHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
@@ -139,6 +157,9 @@ func loadCatalog() (*i18n.Catalog, error) {
 	}{
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "item", load: item.LocaleBundles},
+		{name: "permission", load: permission.LocaleBundles},
+		{name: "role", load: role.LocaleBundles},
+		{name: "user", load: user.LocaleBundles},
 	}
 	for _, loader := range loaders {
 		moduleBundles, err := loader.load()
