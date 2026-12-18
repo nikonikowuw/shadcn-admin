@@ -20,6 +20,38 @@ type Item struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+type LoginLog struct {
+	ID         uuid.UUID  `json:"id"`
+	RequestID  string     `json:"request_id"`
+	UserID     *uuid.UUID `json:"user_id"`
+	Email      string     `json:"email"`
+	Event      string     `json:"event"`
+	Status     string     `json:"status"`
+	ClientIp   string     `json:"client_ip"`
+	UserAgent  string     `json:"user_agent"`
+	FailReason string     `json:"fail_reason"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type OperationLog struct {
+	ID           uuid.UUID  `json:"id"`
+	RequestID    string     `json:"request_id"`
+	UserID       *uuid.UUID `json:"user_id"`
+	UserRole     string     `json:"user_role"`
+	Module       string     `json:"module"`
+	Action       string     `json:"action"`
+	Method       string     `json:"method"`
+	Path         string     `json:"path"`
+	Query        string     `json:"query"`
+	StatusCode   int32      `json:"status_code"`
+	LatencyMs    int64      `json:"latency_ms"`
+	ClientIp     string     `json:"client_ip"`
+	UserAgent    string     `json:"user_agent"`
+	RequestBody  string     `json:"request_body"`
+	ErrorMessage string     `json:"error_message"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
 type Permission struct {
 	ID        uuid.UUID  `json:"id"`
 	ParentID  *uuid.UUID `json:"parent_id"`
