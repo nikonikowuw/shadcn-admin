@@ -7,13 +7,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
@@ -21,33 +24,49 @@ import (
 
 type stubPermChecker struct {
 	allow bool
+	calls atomic.Int32
 }
 
-func (s stubPermChecker) HasPermission(_ context.Context, _ uuid.UUID, _ string) (bool, error) {
+func (s *stubPermChecker) HasPermission(_ context.Context, _ uuid.UUID, _ string) (bool, error) {
+	s.calls.Add(1)
 	return s.allow, nil
 }
 
-func TestStreamEventsThroughAccessLogAndBrokerClose(t *testing.T) {
+type errNotExistArtifactStore struct{}
+
+func (errNotExistArtifactStore) Put(_ context.Context, _ string, _ io.Reader) (int64, error) {
+	return 0, nil
+}
+
+func (errNotExistArtifactStore) Open(_ context.Context, _ string) (io.ReadCloser, error) {
+	return nil, os.ErrNotExist
+}
+func (errNotExistArtifactStore) Delete(_ context.Context, _ string) error { return nil }
+
+func newTestRouter(userID uuid.UUID, svc *Service, broker *Broker, perms PermissionChecker) *chi.Mux {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	res := httpx.NewResponder(log, nil)
-	broker := NewBroker("", log)
-	svc := NewService(nil, nil, broker, nil, time.Hour, log)
-	userID := uuid.New()
-
 	authMW := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := security.WithPrincipal(r.Context(), security.Principal{UserID: userID})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
-
-	h := NewHandler(svc, broker, stubPermChecker{allow: false}, res, authMW, 5*time.Second, log)
-
+	h := NewHandler(svc, broker, perms, res, authMW, 5*time.Second, log)
 	r := chi.NewRouter()
 	r.Use(middleware.AccessLogWithIP(log, nil))
 	h.RegisterRoutes(r)
+	return r
+}
 
-	srv := httptest.NewServer(r)
+func TestStreamEventsThroughAccessLogAndBrokerClose(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	broker := NewBroker("", log)
+	svc := NewService(nil, nil, broker, nil, time.Hour, log)
+	userID := uuid.New()
+	perms := &stubPermChecker{allow: false}
+
+	srv := httptest.NewServer(newTestRouter(userID, svc, broker, perms))
 	defer srv.Close()
 
 	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -115,4 +134,183 @@ func TestStreamEventsThroughAccessLogAndBrokerClose(t *testing.T) {
 	if readErr != io.EOF {
 		t.Fatalf("expected EOF after broker.Close(), got %v", readErr)
 	}
+}
+
+func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
+	ownerID := uuid.New()
+	otherID := uuid.New()
+	taskID := uuid.New()
+	artKey := uuid.NewString()
+	artName := "report.csv"
+	artMime := "text/csv; charset=utf-8"
+	artSize := int64(5)
+	future := time.Now().UTC().Add(time.Hour)
+	past := time.Now().UTC().Add(-time.Hour)
+
+	t.Run("list scope=all forbidden without permission", func(t *testing.T) {
+		svc := newTestService(&fakeTaskStore{}, nil)
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(otherID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks?scope=all", nil))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("non-owner Get checks RBAC permission and rejects when denied", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:        taskID,
+			CreatedBy: ownerID,
+			Status:    StatusSucceeded,
+			Params:    []byte("{}"),
+		}}
+		svc := newTestService(repo, nil)
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(otherID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String(), nil))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+		}
+		if perms.calls.Load() != 1 {
+			t.Fatalf("expected 1 HasPermission call for non-owner, got %d", perms.calls.Load())
+		}
+	})
+
+	t.Run("owner Get skips RBAC permission lookup", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:        taskID,
+			CreatedBy: ownerID,
+			Status:    StatusSucceeded,
+			Params:    []byte("{}"),
+		}}
+		svc := newTestService(repo, nil)
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(ownerID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+		if perms.calls.Load() != 0 {
+			t.Fatalf("expected 0 HasPermission calls for owner, got %d", perms.calls.Load())
+		}
+	})
+
+	t.Run("cancel terminal task returns 409", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:        taskID,
+			CreatedBy: ownerID,
+			Status:    StatusSucceeded,
+			Params:    []byte("{}"),
+		}}
+		svc := newTestService(repo, nil)
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(ownerID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/tasks/"+taskID.String()+"/cancel", nil))
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("download expired artifact returns 410", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:                taskID,
+			CreatedBy:         ownerID,
+			Status:            StatusSucceeded,
+			ArtifactName:      &artName,
+			ArtifactKey:       &artKey,
+			ArtifactExpiresAt: &past,
+		}}
+		svc := newTestService(repo, errNotExistArtifactStore{})
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(ownerID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String()+"/artifact", nil))
+		if rec.Code != http.StatusGone {
+			t.Fatalf("status = %d, want 410, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("download missing artifact file returns 404", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:                taskID,
+			CreatedBy:         ownerID,
+			Status:            StatusSucceeded,
+			ArtifactName:      &artName,
+			ArtifactKey:       &artKey,
+			ArtifactExpiresAt: &future,
+		}}
+		svc := newTestService(repo, errNotExistArtifactStore{})
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(ownerID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String()+"/artifact", nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("non-owner download denied without download_all", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:                taskID,
+			CreatedBy:         ownerID,
+			Status:            StatusSucceeded,
+			ArtifactName:      &artName,
+			ArtifactKey:       &artKey,
+			ArtifactExpiresAt: &future,
+		}}
+		svc := newTestService(repo, errNotExistArtifactStore{})
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(otherID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String()+"/artifact", nil))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403, body=%s", rec.Code, rec.Body.String())
+		}
+		if perms.calls.Load() != 1 {
+			t.Fatalf("expected 1 HasPermission call for non-owner, got %d", perms.calls.Load())
+		}
+	})
+
+	t.Run("download valid artifact sets safe headers", func(t *testing.T) {
+		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
+			ID:                taskID,
+			CreatedBy:         ownerID,
+			Status:            StatusSucceeded,
+			ArtifactName:      &artName,
+			ArtifactKey:       &artKey,
+			ArtifactMime:      &artMime,
+			ArtifactSize:      &artSize,
+			ArtifactExpiresAt: &future,
+		}}
+		store := &stubArtifactStore{data: map[string][]byte{artKey: []byte("a,b\n1")}}
+		svc := newTestService(repo, store)
+		perms := &stubPermChecker{allow: false}
+		r := newTestRouter(ownerID, svc, nil, perms)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks/"+taskID.String()+"/artifact", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+		}
+		if got := rec.Header().Get("Content-Disposition"); !strings.Contains(got, "report.csv") {
+			t.Fatalf("Content-Disposition = %q, want report.csv", got)
+		}
+		if rec.Body.String() != "a,b\n1" {
+			t.Fatalf("body = %q, want a,b\\n1", rec.Body.String())
+		}
+	})
 }
