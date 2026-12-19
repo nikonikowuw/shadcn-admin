@@ -134,18 +134,26 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	}
 	repo.mu.Unlock()
 
-	// Oversize avatar upload returns 413 Request Entity Too Large.
+	// Avatars must go through the dedicated /auth/me/avatar endpoint, not generic /files uploads.
+	avatarReq := httptest.NewRequest(http.MethodPost, "/files?category=avatar", nil)
+	avatarRec := httptest.NewRecorder()
+	router.ServeHTTP(avatarRec, avatarReq)
+	if avatarRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for avatar upload via /files, got %d: %s", avatarRec.Code, avatarRec.Body.String())
+	}
+
+	// Oversize attachment upload returns 413 Request Entity Too Large.
 	var bigBody bytes.Buffer
 	bigMW := multipart.NewWriter(&bigBody)
 	fw3, _ := bigMW.CreateFormFile("file", "big.png")
-	_, _ = fw3.Write(append(append([]byte{}, pngBytes...), make([]byte, 1500)...))
+	_, _ = fw3.Write(append(append([]byte{}, pngBytes...), make([]byte, 5000)...))
 	_ = bigMW.Close()
 
-	bigReq := httptest.NewRequest(http.MethodPost, "/files?category=avatar", &bigBody)
+	bigReq := httptest.NewRequest(http.MethodPost, "/files?category=attachment", &bigBody)
 	bigReq.Header.Set("Content-Type", bigMW.FormDataContentType())
 	bigRec := httptest.NewRecorder()
 	router.ServeHTTP(bigRec, bigReq)
 	if bigRec.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413 for oversized avatar, got %d: %s", bigRec.Code, bigRec.Body.String())
+		t.Fatalf("expected 413 for oversized upload, got %d: %s", bigRec.Code, bigRec.Body.String())
 	}
 }

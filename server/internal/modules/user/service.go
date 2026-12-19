@@ -26,6 +26,10 @@ type PasswordResetHook func(ctx context.Context, userID uuid.UUID) error
 // login sessions for a user.
 type SessionRevokeHook func(ctx context.Context, userID uuid.UUID) error
 
+// RoleChangeHook is invoked after a user's role assignments are replaced so
+// caches keyed by user (permissions) can be invalidated immediately.
+type RoleChangeHook func(ctx context.Context, userID uuid.UUID) error
+
 // Store defines the persistence contract required by user.Service.
 type Store interface {
 	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
@@ -44,6 +48,7 @@ type Service struct {
 	disableHooks        []DisableHook
 	passwordResetHooks  []PasswordResetHook
 	sessionRevokeHooks  []SessionRevokeHook
+	roleChangeHooks     []RoleChangeHook
 	passwordMinLengthFn func(ctx context.Context) (int, error)
 }
 
@@ -102,6 +107,16 @@ func (s *Service) WithSessionRevokeHooks(hooks ...SessionRevokeHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.sessionRevokeHooks = append(s.sessionRevokeHooks, h)
+		}
+	}
+	return s
+}
+
+// WithRoleChangeHooks registers hooks called after a user's roles are replaced.
+func (s *Service) WithRoleChangeHooks(hooks ...RoleChangeHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.roleChangeHooks = append(s.roleChangeHooks, h)
 		}
 	}
 	return s
@@ -269,5 +284,13 @@ func (s *Service) SetRoles(ctx context.Context, id uuid.UUID, roleIDs []uuid.UUI
 		}
 		return err
 	}
-	return s.repo.SetRoles(ctx, id, roleIDs)
+	if err := s.repo.SetRoles(ctx, id, roleIDs); err != nil {
+		return err
+	}
+	for _, hook := range s.roleChangeHooks {
+		if hookErr := hook(ctx, id); hookErr != nil {
+			return hookErr
+		}
+	}
+	return nil
 }

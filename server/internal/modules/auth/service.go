@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -82,6 +83,7 @@ type Service struct {
 	policy        PolicyReader
 	avatar        AvatarManager
 	reuseNotifier RefreshReuseNotifier
+	permCache     *permissionCache
 }
 
 // WithRefreshReuseNotifier attaches an optional security alert hook for refresh token reuse events.
@@ -110,10 +112,11 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 		log = slog.Default()
 	}
 	return &Service{
-		repo: repo,
-		jwt:  jwtMgr,
-		cfg:  cfg,
-		log:  log,
+		repo:      repo,
+		jwt:       jwtMgr,
+		cfg:       cfg,
+		log:       log,
+		permCache: newPermissionCache(),
 	}
 }
 
@@ -546,46 +549,31 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 
 // HasPermission checks whether userID holds the given permission code (super_admin bypasses).
 func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
-	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+	set, err := s.permissionSet(ctx, userID)
 	if err != nil {
 		return false, err
 	}
-	for _, rc := range roles {
-		if rc == "super_admin" {
-			return true, nil
-		}
+	if set.isSuperAdmin {
+		return true, nil
 	}
-	perms, err := s.repo.ListUserPermissions(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	for i := range perms {
-		if perms[i].Code == code {
-			return true, nil
-		}
-	}
-	return false, nil
+	_, ok := set.codes[code]
+	return ok, nil
 }
 
 // ListUserPermissionCodes returns all permission codes held by userID (or ["*"] for super_admin).
 func (s *Service) ListUserPermissionCodes(ctx context.Context, userID uuid.UUID) ([]string, error) {
-	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
+	set, err := s.permissionSet(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	for _, rc := range roles {
-		if rc == "super_admin" {
-			return []string{"*"}, nil
-		}
+	if set.isSuperAdmin {
+		return []string{"*"}, nil
 	}
-	perms, err := s.repo.ListUserPermissions(ctx, userID)
-	if err != nil {
-		return nil, err
+	codes := make([]string, 0, len(set.codes))
+	for code := range set.codes {
+		codes = append(codes, code)
 	}
-	codes := make([]string, len(perms))
-	for i := range perms {
-		codes[i] = perms[i].Code
-	}
+	sort.Strings(codes)
 	return codes, nil
 }
 

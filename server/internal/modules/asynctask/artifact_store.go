@@ -26,23 +26,20 @@ type ArtifactStore interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// LocalDiskStore adapts platform/storage.LocalDiskStore for task artifacts,
-// inheriting UUID validation, two-level directory sharding, atomic writes, and ctx checks.
-type LocalDiskStore struct {
-	inner *platformstorage.LocalDiskStore
+// StoreAdapter adapts any platformstorage.Store (local disk, S3, ...) to the
+// artifact store contract, mapping storage sentinel errors to os.ErrNotExist
+// so the task service keeps its existing missing-artifact handling.
+type StoreAdapter struct {
+	inner platformstorage.Store
 }
 
-// NewLocalDiskStore resolves root to an absolute clean path and ensures it exists.
-func NewLocalDiskStore(root string) (*LocalDiskStore, error) {
-	inner, err := platformstorage.NewLocalDiskStore(root)
-	if err != nil {
-		return nil, err
-	}
-	return &LocalDiskStore{inner: inner}, nil
+// NewArtifactStore wraps a platform storage backend for task artifacts.
+func NewArtifactStore(inner platformstorage.Store) *StoreAdapter {
+	return &StoreAdapter{inner: inner}
 }
 
-// Put writes content atomically to a UUID-named sharded file under root.
-func (s *LocalDiskStore) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+// Put writes content atomically through the underlying store.
+func (s *StoreAdapter) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 	res, err := s.inner.Put(ctx, key, r, platformstorage.PutOptions{})
 	if err != nil {
 		return 0, err
@@ -51,7 +48,7 @@ func (s *LocalDiskStore) Put(ctx context.Context, key string, r io.Reader) (int6
 }
 
 // Open opens a stored artifact for streaming download, mapping ErrNotFound to os.ErrNotExist.
-func (s *LocalDiskStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+func (s *StoreAdapter) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	rc, err := s.inner.Open(ctx, key)
 	if err != nil {
 		if errors.Is(err, platformstorage.ErrNotFound) {
@@ -62,7 +59,22 @@ func (s *LocalDiskStore) Open(ctx context.Context, key string) (io.ReadCloser, e
 	return rc, nil
 }
 
-// Delete removes an artifact file if it exists.
-func (s *LocalDiskStore) Delete(ctx context.Context, key string) error {
+// Delete removes an artifact if it exists.
+func (s *StoreAdapter) Delete(ctx context.Context, key string) error {
 	return s.inner.Delete(ctx, key)
+}
+
+// LocalDiskStore adapts platform/storage.LocalDiskStore for task artifacts,
+// inheriting UUID validation, two-level directory sharding, atomic writes, and ctx checks.
+type LocalDiskStore struct {
+	*StoreAdapter
+}
+
+// NewLocalDiskStore resolves root to an absolute clean path and ensures it exists.
+func NewLocalDiskStore(root string) (*LocalDiskStore, error) {
+	inner, err := platformstorage.NewLocalDiskStore(root)
+	if err != nil {
+		return nil, err
+	}
+	return &LocalDiskStore{StoreAdapter: NewArtifactStore(inner)}, nil
 }

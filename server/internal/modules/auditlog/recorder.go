@@ -9,12 +9,14 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
+	"tianshu/server/internal/platform/metrics"
 )
 
 const (
-	defaultQueueCapacity = 1024
-	defaultWriteTimeout  = 3 * time.Second
-	defaultDrainTimeout  = 5 * time.Second
+	defaultQueueCapacity   = 1024
+	defaultWriteTimeout    = 3 * time.Second
+	defaultFallbackTimeout = 2 * time.Second
+	defaultDrainTimeout    = 5 * time.Second
 )
 
 // Writer defines the persistence contract required by the async audit Recorder.
@@ -34,6 +36,7 @@ type Recorder struct {
 	log     *slog.Logger
 	ch      chan auditEvent
 	dropped atomic.Int64
+	metrics *metrics.Metrics
 }
 
 // NewRecorder constructs an asynchronous audit log Recorder with a bounded buffer.
@@ -51,9 +54,16 @@ func NewRecorder(writer Writer, log *slog.Logger, capacity int) *Recorder {
 	}
 }
 
+// WithMetrics attaches Prometheus counters for synchronous fallbacks and write failures.
+func (r *Recorder) WithMetrics(m *metrics.Metrics) *Recorder {
+	r.metrics = m
+	return r
+}
+
 // RecordOperation enqueues an operation log entry without blocking the caller.
-// When the buffer is full, the entry is dropped and logged so primary HTTP traffic is never stalled.
-func (r *Recorder) RecordOperation(entry *auditlogdb.InsertOperationLogParams) {
+// When the buffer is full the entry is persisted synchronously with a short
+// timeout instead of being silently dropped.
+func (r *Recorder) RecordOperation(ctx context.Context, entry *auditlogdb.InsertOperationLogParams) {
 	if r == nil || entry == nil {
 		return
 	}
@@ -75,17 +85,12 @@ func (r *Recorder) RecordOperation(entry *auditlogdb.InsertOperationLogParams) {
 	select {
 	case r.ch <- auditEvent{op: &cp}:
 	default:
-		n := r.dropped.Add(1)
-		r.log.Warn("audit log queue full, dropping operation log",
-			slog.String("request_id", cp.RequestID),
-			slog.String("path", cp.Path),
-			slog.Int64("dropped_total", n),
-		)
+		r.persistFallback(ctx, auditEvent{op: &cp})
 	}
 }
 
 // RecordLogin enqueues a login log entry without blocking the caller.
-func (r *Recorder) RecordLogin(entry *auditlogdb.InsertLoginLogParams) {
+func (r *Recorder) RecordLogin(ctx context.Context, entry *auditlogdb.InsertLoginLogParams) {
 	if r == nil || entry == nil {
 		return
 	}
@@ -107,16 +112,12 @@ func (r *Recorder) RecordLogin(entry *auditlogdb.InsertLoginLogParams) {
 	select {
 	case r.ch <- auditEvent{login: &cp}:
 	default:
-		n := r.dropped.Add(1)
-		r.log.Warn("audit log queue full, dropping login log",
-			slog.String("request_id", cp.RequestID),
-			slog.String("event", cp.Event),
-			slog.Int64("dropped_total", n),
-		)
+		r.persistFallback(ctx, auditEvent{login: &cp})
 	}
 }
 
-// Dropped returns the cumulative count of audit events dropped due to queue saturation.
+// Dropped returns the cumulative count of audit events that could neither be queued
+// nor persisted synchronously (i.e. synchronous fallback also failed).
 func (r *Recorder) Dropped() int64 {
 	if r == nil {
 		return 0
@@ -155,30 +156,63 @@ func (r *Recorder) drain(baseCtx context.Context) {
 }
 
 func (r *Recorder) persist(baseCtx context.Context, ev auditEvent) {
-	if r.writer == nil {
-		return
-	}
 	writeCtx, cancel := context.WithTimeout(baseCtx, defaultWriteTimeout)
 	defer cancel()
+	r.write(writeCtx, ev)
+}
+
+// persistFallback is the synchronous path taken when the async queue is saturated.
+// The short timeout and detached context keep request teardown from aborting the write
+// while still bounding latency added to the handler goroutine.
+func (r *Recorder) persistFallback(ctx context.Context, ev auditEvent) {
+	if r.metrics != nil {
+		r.metrics.AuditSyncFallbacks.Inc()
+	}
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultFallbackTimeout)
+	defer cancel()
+	if !r.write(writeCtx, ev) {
+		n := r.dropped.Add(1)
+		r.log.Error("audit log queue full and synchronous fallback failed; entry lost",
+			slog.Int64("dropped_total", n),
+		)
+	}
+}
+
+// write persists one event and reports whether the database write succeeded.
+func (r *Recorder) write(writeCtx context.Context, ev auditEvent) bool {
+	if r.writer == nil {
+		return true
+	}
 
 	if ev.op != nil {
 		if err := r.writer.InsertOperationLog(writeCtx, ev.op); err != nil {
+			r.recordWriteFailure()
 			r.log.ErrorContext(writeCtx, "failed to persist operation log",
 				slog.String("request_id", ev.op.RequestID),
 				slog.String("path", ev.op.Path),
 				slog.Any("error", err),
 			)
+			return false
 		}
-		return
+		return true
 	}
 	if ev.login != nil {
 		if err := r.writer.InsertLoginLog(writeCtx, ev.login); err != nil {
+			r.recordWriteFailure()
 			r.log.ErrorContext(writeCtx, "failed to persist login log",
 				slog.String("request_id", ev.login.RequestID),
 				slog.String("event", ev.login.Event),
 				slog.Any("error", err),
 			)
+			return false
 		}
+	}
+	return true
+}
+
+func (r *Recorder) recordWriteFailure() {
+	if r.metrics != nil {
+		r.metrics.AuditWriteFailures.Inc()
 	}
 }
 

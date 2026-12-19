@@ -150,7 +150,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				if userID == nil && status == "success" {
 					userID = extractUserIDFromResponse(rec.body.Bytes())
 				}
-				recorder.RecordLogin(&auditlogdb.InsertLoginLogParams{
+				recorder.RecordLogin(ctx, &auditlogdb.InsertLoginLogParams{
 					RequestID:  reqID,
 					UserID:     userID,
 					Email:      truncateUTF8(email, 254),
@@ -169,7 +169,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				errMsg = extractErrorMessage(rec.body.Bytes())
 			}
 
-			recorder.RecordOperation(&auditlogdb.InsertOperationLogParams{
+			recorder.RecordOperation(ctx, &auditlogdb.InsertOperationLogParams{
 				RequestID:    reqID,
 				UserID:       userID,
 				UserRole:     userRole,

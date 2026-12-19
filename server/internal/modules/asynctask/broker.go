@@ -46,6 +46,11 @@ func (b *Broker) Close() {
 	b.hub.Close()
 }
 
+// SubscriberCount reports the number of active SSE subscribers for metrics gauges.
+func (b *Broker) SubscriberCount() int {
+	return b.hub.SubscriberCount()
+}
+
 // Publish fans out a task event to authorized local subscribers without blocking.
 func (b *Broker) Publish(ev *Event) {
 	if ev == nil {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/metrics"
 )
 
 type stubStore struct {
@@ -201,18 +203,25 @@ func TestHandlerQueryValidationAndRBAC(t *testing.T) {
 	}
 }
 
-func TestRecorderDropCounterAndCleanupWorker(t *testing.T) {
+func TestRecorderSyncFallbackAndCleanupWorker(t *testing.T) {
 	writer := &memoryWriter{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	recorder := NewRecorder(writer, log, 1)
 
-	// Fill capacity=1 without running worker, second and third records must drop cleanly.
-	recorder.RecordOperation(&auditlogdb.InsertOperationLogParams{Path: "/1", Action: "create", Method: "POST"})
-	recorder.RecordOperation(&auditlogdb.InsertOperationLogParams{Path: "/2", Action: "create", Method: "POST"})
-	recorder.RecordLogin(&auditlogdb.InsertLoginLogParams{Event: "login", Status: "failed"})
+	// Fill capacity=1 without running the worker; events beyond capacity must be
+	// persisted synchronously instead of dropped.
+	recorder.RecordOperation(context.Background(), &auditlogdb.InsertOperationLogParams{Path: "/1", Action: "create", Method: "POST"})
+	recorder.RecordOperation(context.Background(), &auditlogdb.InsertOperationLogParams{Path: "/2", Action: "create", Method: "POST"})
+	recorder.RecordLogin(context.Background(), &auditlogdb.InsertLoginLogParams{Event: "login", Status: "failed"})
 
-	if got := recorder.Dropped(); got != 2 {
-		t.Fatalf("expected Dropped() == 2, got %d", got)
+	if got := recorder.Dropped(); got != 0 {
+		t.Fatalf("expected Dropped() == 0 after synchronous fallback, got %d", got)
+	}
+	if got := len(writer.ops); got != 1 {
+		t.Fatalf("expected overflow operation log to be written synchronously, got %d", got)
+	}
+	if got := len(writer.logins); got != 1 {
+		t.Fatalf("expected overflow login log to be written synchronously, got %d", got)
 	}
 
 	var purged atomic.Int64
@@ -243,4 +252,26 @@ type retentionPurgerFunc func(ctx context.Context, cutoff time.Time) (int64, err
 
 func (f retentionPurgerFunc) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error) {
 	return f(ctx, cutoff)
+}
+
+func TestRecorderFallbackCountsMetrics(t *testing.T) {
+	writer := &memoryWriter{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reg := metrics.New()
+	recorder := NewRecorder(writer, log, 1).WithMetrics(reg)
+
+	recorder.RecordOperation(context.Background(), &auditlogdb.InsertOperationLogParams{Path: "/1", Action: "create", Method: "POST"})
+	recorder.RecordOperation(context.Background(), &auditlogdb.InsertOperationLogParams{Path: "/2", Action: "create", Method: "POST"})
+
+	rec := httptest.NewRecorder()
+	reg.Handler("").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		"tianshu_audit_log_sync_fallbacks_total 1",
+		"tianshu_audit_log_write_failures_total 0",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("expected %q in metrics output, got:\n%s", want, body)
+		}
+	}
 }

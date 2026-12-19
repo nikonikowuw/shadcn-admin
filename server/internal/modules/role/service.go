@@ -23,12 +23,30 @@ type Store interface {
 
 // Service implements role business logic.
 type Service struct {
-	repo Store
+	repo         Store
+	mutationHook []func(context.Context)
 }
 
 // NewService constructs a role service.
 func NewService(repo Store) *Service {
 	return &Service{repo: repo}
+}
+
+// WithMutationHooks registers callbacks invoked after any role mutation so
+// dependent caches (such as the auth permission cache) can be invalidated.
+func (s *Service) WithMutationHooks(hooks ...func(context.Context)) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.mutationHook = append(s.mutationHook, h)
+		}
+	}
+	return s
+}
+
+func (s *Service) notifyMutation(ctx context.Context) {
+	for _, h := range s.mutationHook {
+		h(ctx)
+	}
 }
 
 // List returns all roles.
@@ -80,6 +98,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		}
 		return DTO{}, err
 	}
+	s.notifyMutation(ctx)
 	return toDTO(&row), nil
 }
 
@@ -115,6 +134,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 		}
 		return DTO{}, err
 	}
+	s.notifyMutation(ctx)
 	return toDTO(&row), nil
 }
 
@@ -138,6 +158,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	if n == 0 {
 		return errNotFound()
 	}
+	s.notifyMutation(ctx)
 	return nil
 }
 
@@ -154,7 +175,11 @@ func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID
 
 // SetPermissions replaces permission IDs assigned to a non-system role.
 func (s *Service) SetPermissions(ctx context.Context, id uuid.UUID, permissionIDs []uuid.UUID) error {
-	return s.repo.SetPermissions(ctx, id, permissionIDs)
+	if err := s.repo.SetPermissions(ctx, id, permissionIDs); err != nil {
+		return err
+	}
+	s.notifyMutation(ctx)
+	return nil
 }
 
 func validateRoleCode(code string) error {

@@ -34,12 +34,30 @@ type UpdatePatch struct {
 
 // Service implements permission tree business logic.
 type Service struct {
-	repo Store
+	repo         Store
+	mutationHook []func(context.Context)
 }
 
 // NewService constructs a permission service.
 func NewService(repo Store) *Service {
 	return &Service{repo: repo}
+}
+
+// WithMutationHooks registers callbacks invoked after any permission mutation so
+// dependent caches (such as the auth permission cache) can be invalidated.
+func (s *Service) WithMutationHooks(hooks ...func(context.Context)) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.mutationHook = append(s.mutationHook, h)
+		}
+	}
+	return s
+}
+
+func (s *Service) notifyMutation(ctx context.Context) {
+	for _, h := range s.mutationHook {
+		h(ctx)
+	}
 }
 
 // ListTree returns all permissions as a nested tree.
@@ -147,7 +165,7 @@ func (s *Service) Create(ctx context.Context, req *CreateRequest) (DTO, error) {
 	if err != nil {
 		return DTO{}, err
 	}
-
+	s.notifyMutation(ctx)
 	return toDTO(&p), nil
 }
 
@@ -206,7 +224,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req *UpdateRequest) 
 	if err != nil {
 		return DTO{}, err
 	}
-
+	s.notifyMutation(ctx)
 	return toDTO(&p), nil
 }
 
@@ -219,7 +237,11 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	if existing.IsSystem {
 		return errSystemImmutable()
 	}
-	return s.repo.Delete(ctx, id)
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.notifyMutation(ctx)
+	return nil
 }
 
 // validateHierarchy walks up from targetParentID to root to ensure id is not an ancestor
