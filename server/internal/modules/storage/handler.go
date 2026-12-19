@@ -50,7 +50,12 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	category := normalizeCategory(r.URL.Query().Get("category"))
-	visibility := normalizeVisibility(r.URL.Query().Get("visibility"))
+	if category == CategoryAvatar {
+		return errFileInvalidCategory()
+	}
+	if strings.TrimSpace(r.URL.Query().Get("visibility")) != "" {
+		return errFileInvalidVisibility()
+	}
 	bizType := strings.TrimSpace(r.URL.Query().Get("biz_type"))
 	bizID := strings.TrimSpace(r.URL.Query().Get("biz_id"))
 
@@ -72,6 +77,12 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var uploaded *FileDTO
+	accepted := false
+	defer func(ctx context.Context) {
+		if uploaded != nil && !accepted {
+			h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(ctx), uploaded.ID)
+		}
+	}(r.Context())
 	for {
 		part, nextErr := mr.NextPart()
 		if errors.Is(nextErr, io.EOF) {
@@ -92,11 +103,9 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 				if closeErr := part.Close(); closeErr != nil {
 					h.log.DebugContext(r.Context(), "close trailing multipart field failed", slog.Any("error", closeErr))
 				}
-				h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(r.Context()), uploaded.ID)
 				return errFileInvalidMultipart(errors.New("metadata form fields must precede file field or use query parameters"))
 			default:
 				if closeErr := part.Close(); closeErr != nil {
-					h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(r.Context()), uploaded.ID)
 					return errFileInvalidMultipart(closeErr)
 				}
 				continue
@@ -108,14 +117,11 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 			dto, uploadErr := h.svc.Upload(r.Context(), &UploadParams{
 				Category:     category,
 				OriginalName: part.FileName(),
-				Visibility:   visibility,
 				BizType:      bizType,
 				BizID:        bizID,
 				UploadedBy:   &ownerID,
 			}, part)
-			if closeErr := part.Close(); closeErr != nil && uploadErr == nil {
-				return errFileInvalidMultipart(closeErr)
-			}
+			closeErr := part.Close()
 			if uploadErr != nil {
 				var maxErr *http.MaxBytesError
 				if errors.As(uploadErr, &maxErr) {
@@ -124,6 +130,9 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 				return uploadErr
 			}
 			uploaded = &dto
+			if closeErr != nil {
+				return errFileInvalidMultipart(closeErr)
+			}
 			continue
 		}
 
@@ -138,11 +147,12 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 		case "category":
 			if category == "" {
 				category = normalizeCategory(value)
+				if category == CategoryAvatar {
+					return errFileInvalidCategory()
+				}
 			}
 		case "visibility":
-			if visibility == "" {
-				visibility = normalizeVisibility(value)
-			}
+			return errFileInvalidVisibility()
 		case "biz_type":
 			if bizType == "" {
 				bizType = strings.TrimSpace(value)
@@ -159,6 +169,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	httpx.Created(w, uploaded)
+	accepted = true
 	return nil
 }
 

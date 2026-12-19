@@ -34,7 +34,7 @@ const (
 type CategoryPolicy struct {
 	MaxBytes          int64
 	AllowedMIMEs      map[string]struct{}
-	DefaultVisibility string
+	DefaultVisibility string // Uploaders cannot override the category's access boundary.
 	DefaultTTL        time.Duration
 }
 
@@ -73,7 +73,6 @@ func BuildPolicies(cfg *config.StorageConfig) map[string]CategoryPolicy {
 				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 			),
 			DefaultVisibility: VisibilityPrivate,
-			DefaultTTL:        exportTTL,
 		},
 		CategoryExport: {
 			MaxBytes: maxUpload,
@@ -110,9 +109,5 @@ func BuildPolicies(cfg *config.StorageConfig) map[string]CategoryPolicy {
 }
 
 func normalizeCategory(raw string) string {
-	return strings.ToLower(strings.TrimSpace(raw))
-}
-
-func normalizeVisibility(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }

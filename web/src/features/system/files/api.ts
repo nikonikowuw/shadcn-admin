@@ -1,6 +1,7 @@
 import { apiFetchResponse, apiRequest, type ApiUser } from '@/lib/api-client'
 
 export type FileCategory = 'avatar' | 'import' | 'export' | 'attachment'
+export type UploadFileCategory = Exclude<FileCategory, 'avatar'>
 export type FileVisibility = 'private' | 'authenticated'
 
 export interface StoredFileDTO {
@@ -55,7 +56,7 @@ export function listFiles(
 
 export function uploadFile(
   file: File,
-  category: FileCategory
+  category: UploadFileCategory
 ): Promise<StoredFileDTO> {
   const form = new FormData()
   form.append('file', file)

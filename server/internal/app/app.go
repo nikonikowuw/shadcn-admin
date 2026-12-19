@@ -317,7 +317,6 @@ func (a avatarStorageAdapter) UploadAvatar(ctx context.Context, userID uuid.UUID
 	dto, err := a.svc.Upload(ctx, &storage.UploadParams{
 		Category:     storage.CategoryAvatar,
 		OriginalName: filename,
-		Visibility:   storage.VisibilityAuthenticated,
 		BizType:      "user_avatar",
 		BizID:        userID.String(),
 		UploadedBy:   &ownerID,

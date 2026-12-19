@@ -58,7 +58,6 @@ type ListResponse struct {
 type UploadParams struct {
 	Category     string
 	OriginalName string
-	Visibility   string
 	BizType      string
 	BizID        string
 	UploadedBy   *uuid.UUID

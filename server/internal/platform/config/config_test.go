@@ -143,11 +143,9 @@ func TestValidateStorageConfig(t *testing.T) {
 		t.Fatal("expected max_avatar_bytes > max_upload_bytes to fail")
 	}
 
-	unregisteredS3 := cfg
-	unregisteredS3.Storage.Driver = "s3"
-	unregisteredS3.Storage.S3.Bucket = "tianshu-prod"
-	unregisteredS3.Storage.S3.Region = "us-west-2"
-	if err := config.Validate(&unregisteredS3); err == nil {
-		t.Fatal("expected s3 driver to fail validation until an S3 adapter is registered")
+	unsupportedDriver := cfg
+	unsupportedDriver.Storage.Driver = "s3"
+	if err := config.Validate(&unsupportedDriver); err == nil {
+		t.Fatal("expected unsupported storage driver to fail validation")
 	}
 }

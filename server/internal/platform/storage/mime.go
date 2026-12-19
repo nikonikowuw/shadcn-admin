@@ -149,7 +149,7 @@ func detectCanonicalMIME(header []byte, ext string) string {
 		return mimePDF
 	}
 
-	// ZIP magic bytes also back OOXML containers (.docx/.xlsx/.pptx).
+	// ZIP signatures identify only the container; Upload performs a structural OOXML check before acceptance.
 	if isZIPHeader(header) {
 		switch ext {
 		case ".docx":

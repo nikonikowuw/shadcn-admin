@@ -33,8 +33,8 @@ Start from [`.trellis/spec/index.md`](.trellis/spec/index.md) before modifying a
 ## Architecture & Module Boundaries
 
 - **Backend (`server/`)**:
-  - `server/internal/platform/` contains cross-cutting packages (`apperr`, `config`, `database`, `httpx`, `i18n`, `logger`, `middleware`, `security`). Platform packages must NEVER import `server/internal/modules/*` (enforced by `.golangci.yml` `depguard`).
-  - `server/internal/modules/<domain>/` holds self-contained vertical slices (`auth`, `user`, `role`, `permission`, `auditlog`, `apikey`: `routes.go`, `handler.go`, `service.go`, `repo.go`, `dto.go`, `errors.go`, `queries.sql`, `internal/<domain>db/`). Pure protocol adapters such as `mcp` omit DB/migrations/`sqlc` and consume narrow service interfaces.
+  - `server/internal/platform/` contains cross-cutting packages (`apperr`, `config`, `database`, `httpx`, `i18n`, `logger`, `middleware`, `security`, `storage`). Platform packages must NEVER import `server/internal/modules/*` (enforced by `.golangci.yml` `depguard`).
+  - `server/internal/modules/<domain>/` holds self-contained vertical slices (`auth`, `user`, `role`, `permission`, `auditlog`, `apikey`, `storage`: `routes.go`, `handler.go`, `service.go`, `repo.go`, `dto.go`, `errors.go`, `queries.sql`, `internal/<domain>db/`). Pure protocol adapters such as `mcp` omit DB/migrations/`sqlc` and consume narrow service interfaces.
   - `server/internal/app/` wires `/api/v1` modules and mounts `/mcp` behind `RateLimiter` + `mcp.AuthenticateMCP`.
   - `server/migrations/` is the single database schema source of truth (`goose` embedded migrations).
   - Each DB-backed module defines its own `sqlc` target in `sqlc.yaml` generating into `internal/<domain>db/`.

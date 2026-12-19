@@ -89,7 +89,7 @@ func (s *Service) PolicyFor(category string) (CategoryPolicy, bool) {
 	return p, ok
 }
 
-// Upload validates the stream against category size and MIME magic-byte policies,
+// Upload validates category size and MIME policies, structurally checks OOXML packages,
 // persists bytes atomically via the configured storage driver, and stores metadata in PostgreSQL.
 func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader) (FileDTO, error) {
 	category := normalizeCategory(params.Category)
@@ -99,14 +99,6 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 	policy, ok := s.policies[category]
 	if !ok {
 		return FileDTO{}, errFileInvalidCategory()
-	}
-
-	visibility := normalizeVisibility(params.Visibility)
-	if visibility == "" {
-		visibility = policy.DefaultVisibility
-	}
-	if visibility != VisibilityPrivate && visibility != VisibilityAuthenticated {
-		return FileDTO{}, errFileInvalidVisibility()
 	}
 
 	sniff, bodyReader, err := platformstorage.SniffAndValidate(r, params.OriginalName, platformstorage.ValidationPolicy{
@@ -146,6 +138,27 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 		return FileDTO{}, apperr.Internal(err)
 	}
 
+	if platformstorage.IsOOXMLMIME(sniff.MIMEType) {
+		object, openErr := s.backend.Open(ctx, putRes.Key)
+		if openErr != nil {
+			s.cleanupObject(ctx, putRes.Key, "failed to clean up object after OOXML open error")
+			return FileDTO{}, apperr.Internal(openErr)
+		}
+		validationErr := platformstorage.ValidateOOXML(object, putRes.Size, sniff.MIMEType)
+		closeErr := object.Close()
+		if validationErr != nil {
+			s.cleanupObject(ctx, putRes.Key, "failed to clean up invalid OOXML object")
+			if errors.Is(validationErr, platformstorage.ErrInvalidOOXML) {
+				return FileDTO{}, errFileInvalidType("application/zip")
+			}
+			return FileDTO{}, apperr.Internal(validationErr)
+		}
+		if closeErr != nil {
+			s.cleanupObject(ctx, putRes.Key, "failed to clean up object after OOXML close error")
+			return FileDTO{}, apperr.Internal(closeErr)
+		}
+	}
+
 	var expiresAt *time.Time
 	if params.ExpiresAt != nil {
 		t := params.ExpiresAt.UTC()
@@ -165,7 +178,7 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 		MimeType:      sniff.MIMEType,
 		SizeBytes:     putRes.Size,
 		Sha256:        putRes.SHA256,
-		Visibility:    visibility,
+		Visibility:    policy.DefaultVisibility,
 		BizType:       truncateField(strings.TrimSpace(params.BizType), 64),
 		BizID:         truncateField(strings.TrimSpace(params.BizID), 128),
 		UploadedBy:    params.UploadedBy,
@@ -173,16 +186,20 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 	})
 	if err != nil {
 		// Best-effort rollback so failed DB writes do not leak orphaned files.
-		if delErr := s.backend.Delete(context.WithoutCancel(ctx), putRes.Key); delErr != nil {
-			s.log.WarnContext(ctx, "failed to clean up orphaned object after db error",
-				slog.String("storage_key", putRes.Key),
-				slog.Any("error", delErr),
-			)
-		}
+		s.cleanupObject(ctx, putRes.Key, "failed to clean up orphaned object after db error")
 		return FileDTO{}, err
 	}
 
 	return toFileDTO(&row, time.Now().UTC()), nil
+}
+
+func (s *Service) cleanupObject(ctx context.Context, key, message string) {
+	if err := s.backend.Delete(context.WithoutCancel(ctx), key); err != nil {
+		s.log.WarnContext(ctx, message,
+			slog.String("storage_key", key),
+			slog.Any("error", err),
+		)
+	}
 }
 
 // Get returns metadata for fileID after enforcing visibility/ownership/RBAC checks.
@@ -343,32 +360,47 @@ func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context
 }
 
 func (s *Service) runGC(ctx context.Context) {
-	now := time.Now().UTC()
-	candidates, err := s.repo.ListForGC(ctx, s.backend.Driver(), now.Add(-softDeleteGraceDelay), now, defaultGCBatchSize)
-	if err != nil {
-		s.log.WarnContext(ctx, "storage gc query failed", slog.Any("error", err))
-		return
-	}
-	for _, c := range candidates {
+	for {
 		if ctx.Err() != nil {
 			return
 		}
-		if c.StorageDriver != s.backend.Driver() {
-			continue
+		now := time.Now().UTC()
+		candidates, err := s.repo.ListForGC(ctx, s.backend.Driver(), now.Add(-softDeleteGraceDelay), now, defaultGCBatchSize)
+		if err != nil {
+			s.log.WarnContext(ctx, "storage gc query failed", slog.Any("error", err))
+			return
 		}
-		if err := s.backend.Delete(ctx, c.StorageKey); err != nil {
-			s.log.WarnContext(ctx, "storage gc failed to delete object",
-				slog.String("file_id", c.ID.String()),
-				slog.String("storage_key", c.StorageKey),
-				slog.Any("error", err),
-			)
-			continue
+		if len(candidates) == 0 {
+			return
 		}
-		if _, err := s.repo.HardDelete(ctx, c.ID); err != nil {
-			s.log.WarnContext(ctx, "storage gc failed to delete metadata row",
-				slog.String("file_id", c.ID.String()),
-				slog.Any("error", err),
-			)
+
+		progress := false
+		for _, c := range candidates {
+			if ctx.Err() != nil {
+				return
+			}
+			if c.StorageDriver != s.backend.Driver() {
+				continue
+			}
+			if err := s.backend.Delete(ctx, c.StorageKey); err != nil {
+				s.log.WarnContext(ctx, "storage gc failed to delete object",
+					slog.String("file_id", c.ID.String()),
+					slog.String("storage_key", c.StorageKey),
+					slog.Any("error", err),
+				)
+				continue
+			}
+			if _, err := s.repo.HardDelete(ctx, c.ID); err != nil {
+				s.log.WarnContext(ctx, "storage gc failed to delete metadata row",
+					slog.String("file_id", c.ID.String()),
+					slog.Any("error", err),
+				)
+				continue
+			}
+			progress = true
+		}
+		if !progress || len(candidates) < defaultGCBatchSize {
+			return
 		}
 	}
 }

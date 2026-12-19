@@ -206,3 +206,30 @@ Topics: [.trellis/spec/frontend/i18n.md](../../spec/frontend/i18n.md)
 ### Testing
 
 - pnpm run typecheck; eslint; prettier --check; pnpm run i18n:check; vitest system configs/dicts; go test ./internal/modules/asynctask/...; 集成测试 TestIntegrationLifecycleAuthNotifyAndRetry
+
+
+## Session 12: 文件存储权限与校验修复
+<!-- trellis-session: v=3 fp=1cc30b3923158b3a -->
+
+**Date**: 2026-12-19
+**Task**: 文件存储权限与校验修复
+**Branch**: `main`
+
+### Summary
+
+收紧普通上传的可见性与头像分类，新增存量文件权限回收迁移、OOXML 包结构校验、multipart 失败清理和多批次 GC；配置与实现统一为仅支持本地存储，import 不再套用 export TTL。
+Topics: [.trellis/spec/backend/conventions.md](../../spec/backend/conventions.md)
+
+### Main Changes
+
+- 普通 /files 上传固定采用分类可见性，avatar 分类保留给个人头像流程。
+- OOXML 上传校验包内容关系，失败对象清理；错误 multipart 不保留已上传记录。
+- GC 连续处理有进展的批次，配置只接受 local 驱动。
+
+### Git Commits
+
+(No associated commits)
+
+### Testing
+
+- 未运行测试。

@@ -82,6 +82,7 @@ import {
   formatFileSize,
   listFiles,
   type StoredFileDTO,
+  type UploadFileCategory,
   uploadFile,
 } from './api'
 
@@ -206,7 +207,7 @@ export function SystemFilesPage() {
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadCategory, setUploadCategory] =
-    useState<FileCategory>('attachment')
+    useState<UploadFileCategory>('attachment')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -251,7 +252,7 @@ export function SystemFilesPage() {
       targetCategory,
     }: {
       file: File
-      targetCategory: FileCategory
+      targetCategory: UploadFileCategory
     }) => uploadFile(file, targetCategory),
     onSuccess: () => {
       toast.success(t('system.files.toast.uploadSuccess'))
@@ -616,7 +617,7 @@ export function SystemFilesPage() {
               <Select
                 value={uploadCategory}
                 onValueChange={(value) =>
-                  setUploadCategory(value as FileCategory)
+                  setUploadCategory(value as UploadFileCategory)
                 }
               >
                 <SelectTrigger>
@@ -625,9 +626,6 @@ export function SystemFilesPage() {
                 <SelectContent>
                   <SelectItem value='attachment'>
                     {t('system.files.category.attachment')}
-                  </SelectItem>
-                  <SelectItem value='avatar'>
-                    {t('system.files.category.avatar')}
                   </SelectItem>
                   <SelectItem value='import'>
                     {t('system.files.category.import')}

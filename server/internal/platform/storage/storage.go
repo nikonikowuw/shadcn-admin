@@ -11,11 +11,12 @@ import (
 
 // Sentinel errors returned by Store implementations and validation helpers.
 var (
-	ErrNotFound    = errors.New("storage object not found")
-	ErrInvalidKey  = errors.New("invalid storage object key")
-	ErrTooLarge    = errors.New("storage object exceeds maximum size")
-	ErrEmptyFile   = errors.New("storage object is empty")
-	ErrInvalidMIME = errors.New("storage object mime type is not allowed")
+	ErrNotFound     = errors.New("storage object not found")
+	ErrInvalidKey   = errors.New("invalid storage object key")
+	ErrTooLarge     = errors.New("storage object exceeds maximum size")
+	ErrEmptyFile    = errors.New("storage object is empty")
+	ErrInvalidMIME  = errors.New("storage object mime type is not allowed")
+	ErrInvalidOOXML = errors.New("storage object is not a valid OOXML package")
 )
 
 // PutOptions configures object write behavior across local and object-store drivers.

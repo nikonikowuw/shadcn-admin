@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 11
+- **Total Sessions**: 12
 - **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~208 | Active |
+| `journal-1.md` | ~235 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 12 | 2026-12-19 | 文件存储权限与校验修复 | - | `main` |
 | 11 | 2026-12-19 | 列表页对齐前端 Spec：系统参数、数据字典、异步任务中心、文件存储 | - | `main` |
 | 10 | 2026-12-17 | i18n 词条归属模块化：平台保留机制，模块内嵌 locales 并由 app 汇总 | - | `main` |
 | 9 | 2026-12-17 | 升级 sqlc 为按业务模块 internal/<domain>db 编译期物理隔离 | - | `main` |
