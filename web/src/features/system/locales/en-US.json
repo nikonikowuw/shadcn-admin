@@ -225,7 +225,6 @@
     "title": "System Parameters",
     "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
     "newConfig": "New Parameter",
-    "allGroups": "All Groups",
     "searchPlaceholder": "Search by key or description...",
     "empty": "No system parameters found.",
     "key": "Key",
@@ -268,16 +267,19 @@
   "dicts": {
     "title": "Data Dictionaries",
     "description": "Centralize reusable enum categories and options instead of hardcoding mappings.",
+    "typesSectionTitle": "Dictionary Types",
+    "itemsSectionTitle": "Dictionary Options",
     "newType": "New Dictionary",
     "newItem": "New Option",
     "searchTypePlaceholder": "Search by code or name...",
-    "allStatuses": "All statuses",
+    "searchItemPlaceholder": "Search by label or value...",
     "loadError": "Failed to load data.",
     "retry": "Retry",
     "emptyTypes": "No dictionary types found.",
     "emptyItems": "No options in this dictionary yet.",
-    "selectTypeHint": "Select a dictionary type on the left to manage its options.",
-    "itemCount": "{{count}} items",
+    "selectTypeHint": "Select a dictionary type to manage its options.",
+    "itemCountColumn": "Options",
+    "manageItems": "Manage Options",
     "code": "Code",
     "name": "Name",
     "typeDescription": "Description",
@@ -325,13 +327,12 @@
     "empty": "No async tasks found.",
     "cancelling": "Cancelling...",
     "artifactExpired": "Expired",
-    "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
     "scope": {
       "mine": "My Tasks",
       "all": "All Tasks"
     },
     "filters": {
-      "allStatus": "All Status"
+      "searchPlaceholder": "Search by task title or type..."
     },
     "status": {
       "pending": "Pending",
@@ -351,9 +352,7 @@
       "refresh": "Refresh",
       "download": "Download artifact",
       "cancel": "Cancel task",
-      "retry": "Retry task",
-      "prev": "Previous",
-      "next": "Next"
+      "retry": "Retry task"
     },
     "toast": {
       "cancelRequested": "Cancellation requested.",
@@ -368,13 +367,11 @@
     "empty": "No files found.",
     "expired": "Expired",
     "previewFailed": "Failed to load image preview.",
-    "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
     "scope": {
       "mine": "My Files",
       "all": "All Files"
     },
     "filters": {
-      "allCategories": "All Categories",
       "searchPlaceholder": "Search by filename..."
     },
     "category": {
@@ -392,17 +389,14 @@
       "category": "Category",
       "typeSize": "Type / Size",
       "visibility": "Visibility",
-      "createdAt": "Uploaded",
-      "actions": "Actions"
+      "createdAt": "Uploaded"
     },
     "actions": {
       "refresh": "Refresh",
       "upload": "Upload File",
       "preview": "Preview",
       "download": "Download",
-      "delete": "Delete",
-      "prev": "Previous",
-      "next": "Next"
+      "delete": "Delete"
     },
     "uploadDialog": {
       "title": "Upload File",

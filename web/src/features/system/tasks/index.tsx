@@ -1,6 +1,26 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Download, RefreshCw, RotateCcw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type PaginationState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import {
+  Ban,
+  Download,
+  MoreHorizontal,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { isApiError } from '@/lib/api-client'
@@ -8,12 +28,11 @@ import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -23,6 +42,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -39,8 +63,6 @@ import {
   retryTask,
 } from './api'
 import { useTaskEvents } from './use-task-events'
-
-const PAGE_SIZE = 20
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return ''
@@ -65,6 +87,45 @@ function statusBadgeVariant(
   }
 }
 
+// 后端仅接受单值 status，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
+function normalizeStatusFilter(
+  filters: ColumnFiltersState
+): ColumnFiltersState {
+  return filters.map((entry) => {
+    if (entry.id !== 'status' || !Array.isArray(entry.value)) return entry
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    if (values.length <= 1) return entry
+    return { ...entry, value: [values[values.length - 1]] }
+  })
+}
+
+function extractSingleFilterValue(
+  filters: ColumnFiltersState,
+  id: string
+): string | undefined {
+  const entry = filters.find((f) => f.id === id)
+  if (!entry) return undefined
+  if (Array.isArray(entry.value)) {
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    return values.length > 0 ? values[values.length - 1] : undefined
+  }
+  return typeof entry.value === 'string' && entry.value
+    ? entry.value
+    : undefined
+}
+
+const STATUS_FILTER_VALUES: AsyncTaskStatus[] = [
+  'pending',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+]
+
 export function SystemTasksPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -73,26 +134,53 @@ export function SystemTasksPage() {
   const canDownloadAll = usePermission('async_task:download_all')
 
   const [scope, setScope] = useState<'mine' | 'all'>('mine')
-  const [status, setStatus] = useState<AsyncTaskStatus | 'all'>('all')
-  const [page, setPage] = useState(1)
+  const [globalFilter, setGlobalFilter] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
 
   useTaskEvents(true)
 
-  const queryKey = [
-    'system',
-    'tasks',
-    { scope, status, page, limit: PAGE_SIZE },
-  ] as const
+  useEffect(() => {
+    const trimmed = globalFilter.trim()
+    if (!trimmed) {
+      setDebouncedSearch('')
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [globalFilter])
+
+  const effectiveScope = canReadAll ? scope : 'mine'
+  const statusFilter = extractSingleFilterValue(columnFilters, 'status')
 
   const tasksQuery = useQuery({
-    queryKey,
+    queryKey: [
+      'system',
+      'tasks',
+      {
+        scope: effectiveScope,
+        status: statusFilter ?? '',
+        search: debouncedSearch,
+        page: pagination.pageIndex + 1,
+        limit: pagination.pageSize,
+      },
+    ],
     queryFn: () =>
       listTasks({
-        scope,
-        status: status === 'all' ? '' : status,
-        page,
-        limit: PAGE_SIZE,
+        scope: effectiveScope,
+        status: (statusFilter as AsyncTaskStatus | undefined) ?? '',
+        search: debouncedSearch || undefined,
+        page: pagination.pageIndex + 1,
+        limit: pagination.pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const cancelMutation = useMutation({
@@ -131,9 +219,214 @@ export function SystemTasksPage() {
     }
   }
 
-  const items = tasksQuery.data?.items ?? []
-  const total = tasksQuery.data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const columns: ColumnDef<AsyncTaskDTO>[] = [
+    {
+      accessorKey: 'title',
+      meta: { label: t('system.tasks.columns.title') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.tasks.columns.title')}
+        />
+      ),
+      cell: ({ row }) => (
+        <div>
+          <div className='font-medium'>{row.original.title}</div>
+          <div className='text-xs text-muted-foreground'>
+            {row.original.task_type}
+          </div>
+          {row.original.error_message ? (
+            <div className='mt-1 text-xs text-destructive'>
+              {row.original.error_message}
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'status',
+      meta: { label: t('system.tasks.columns.status') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.tasks.columns.status')}
+        />
+      ),
+      cell: ({ row }) => (
+        <div>
+          <Badge variant={statusBadgeVariant(row.original.status)}>
+            {t(`system.tasks.status.${row.original.status}`)}
+          </Badge>
+          {row.original.cancel_requested &&
+          row.original.status === 'running' ? (
+            <div className='mt-1 text-xs text-muted-foreground'>
+              {t('system.tasks.cancelling')}
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: 'progress',
+      meta: { label: t('system.tasks.columns.progress') },
+      header: () => (
+        <div className='min-w-44'>{t('system.tasks.columns.progress')}</div>
+      ),
+      cell: ({ row }) => (
+        <div>
+          <div className='flex items-center gap-2'>
+            <div className='h-2 w-full overflow-hidden rounded-full bg-muted'>
+              <div
+                className='h-full bg-primary transition-all duration-300'
+                style={{ width: `${row.original.progress}%` }}
+              />
+            </div>
+            <span className='w-9 text-end text-xs text-muted-foreground tabular-nums'>
+              {row.original.progress}%
+            </span>
+          </div>
+          {row.original.stage ? (
+            <div className='mt-1 text-xs text-muted-foreground'>
+              {row.original.stage}
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: 'queue',
+      meta: { label: t('system.tasks.columns.queue') },
+      header: () => <div>{t('system.tasks.columns.queue')}</div>,
+      cell: ({ row }) => (
+        <div className='text-xs'>
+          <div>{row.original.queue_name}</div>
+          <div className='text-muted-foreground'>
+            {row.original.attempt}/{row.original.max_attempts}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'artifact',
+      meta: { label: t('system.tasks.columns.artifact') },
+      header: () => <div>{t('system.tasks.columns.artifact')}</div>,
+      cell: ({ row }) => {
+        const task = row.original
+        if (task.has_artifact) {
+          return (
+            <div className='text-xs'>
+              <div className='max-w-44 truncate'>{task.artifact_name}</div>
+              <div className='text-muted-foreground'>
+                {formatBytes(task.artifact_size)}
+              </div>
+            </div>
+          )
+        }
+        if (task.artifact_expired) {
+          return (
+            <span className='text-xs text-muted-foreground'>
+              {t('system.tasks.artifactExpired')}
+            </span>
+          )
+        }
+        return <span className='text-xs text-muted-foreground'>—</span>
+      },
+    },
+    {
+      accessorKey: 'created_at',
+      meta: { label: t('system.common.createdAt') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.common.createdAt')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-xs whitespace-nowrap text-muted-foreground'>
+          {formatDateTime(row.original.created_at)}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      cell: ({ row }) => {
+        const task = row.original
+        const isMineScope = effectiveScope === 'mine'
+        const canCancel =
+          (task.status === 'pending' || task.status === 'running') &&
+          !task.cancel_requested &&
+          (isMineScope || canManage)
+        const canRetry =
+          (task.status === 'failed' || task.status === 'cancelled') &&
+          (isMineScope || canManage)
+        const canDownload = task.has_artifact && (isMineScope || canDownloadAll)
+        if (!canCancel && !canRetry && !canDownload) return null
+        return (
+          <div className='flex justify-end'>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' className='h-8 w-8 p-0'>
+                  <MoreHorizontal className='h-4 w-4' />
+                  <span className='sr-only'>{t('system.common.actions')}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-[180px]'>
+                {canDownload ? (
+                  <DropdownMenuItem onClick={() => void handleDownload(task)}>
+                    <Download className='mr-2 h-4 w-4' />
+                    {t('system.tasks.actions.download')}
+                  </DropdownMenuItem>
+                ) : null}
+                {canRetry ? (
+                  <DropdownMenuItem
+                    onClick={() => retryMutation.mutate(task.id)}
+                    disabled={retryMutation.isPending}
+                  >
+                    <RotateCcw className='mr-2 h-4 w-4' />
+                    {t('system.tasks.actions.retry')}
+                  </DropdownMenuItem>
+                ) : null}
+                {canCancel ? (
+                  <DropdownMenuItem
+                    onClick={() => cancelMutation.mutate(task.id)}
+                    disabled={cancelMutation.isPending}
+                  >
+                    <Ban className='mr-2 h-4 w-4' />
+                    {t('system.tasks.actions.cancel')}
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const table = useReactTable({
+    data: tasksQuery.data?.items ?? [],
+    columns,
+    defaultColumn: { enableSorting: false },
+    rowCount: tasksQuery.data?.total ?? 0,
+    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    manualPagination: true,
+    manualFiltering: true,
+    onPaginationChange: setPagination,
+    onColumnVisibilityChange: setColumnVisibility,
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters((prev) =>
+        normalizeStatusFilter(
+          typeof updater === 'function' ? updater(prev) : updater
+        )
+      )
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    getCoreRowModel: getCoreRowModel(),
+  })
 
   return (
     <>
@@ -158,22 +451,23 @@ export function SystemTasksPage() {
           </div>
           <Button
             variant='outline'
-            size='sm'
             onClick={() => void tasksQuery.refetch()}
             disabled={tasksQuery.isFetching}
           >
-            <RefreshCw className='me-2 h-4 w-4' />
+            <RefreshCw
+              className={`me-2 h-4 w-4 ${tasksQuery.isFetching ? 'animate-spin' : ''}`}
+            />
             {t('system.tasks.actions.refresh')}
           </Button>
         </div>
 
-        <div className='flex flex-wrap items-center justify-between gap-3'>
+        <div className='flex flex-1 flex-col gap-4'>
           {canReadAll ? (
             <Tabs
               value={scope}
               onValueChange={(value) => {
                 setScope(value as 'mine' | 'all')
-                setPage(1)
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }))
               }}
             >
               <TabsList>
@@ -185,222 +479,83 @@ export function SystemTasksPage() {
                 </TabsTrigger>
               </TabsList>
             </Tabs>
-          ) : (
-            <div />
-          )}
+          ) : null}
 
-          <Select
-            value={status}
-            onValueChange={(value) => {
-              setStatus(value as AsyncTaskStatus | 'all')
-              setPage(1)
-            }}
-          >
-            <SelectTrigger className='w-44'>
-              <SelectValue placeholder={t('system.tasks.filters.allStatus')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>
-                {t('system.tasks.filters.allStatus')}
-              </SelectItem>
-              <SelectItem value='pending'>
-                {t('system.tasks.status.pending')}
-              </SelectItem>
-              <SelectItem value='running'>
-                {t('system.tasks.status.running')}
-              </SelectItem>
-              <SelectItem value='succeeded'>
-                {t('system.tasks.status.succeeded')}
-              </SelectItem>
-              <SelectItem value='failed'>
-                {t('system.tasks.status.failed')}
-              </SelectItem>
-              <SelectItem value='cancelled'>
-                {t('system.tasks.status.cancelled')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+          <DataTableToolbar
+            table={table}
+            searchPlaceholder={t('system.tasks.filters.searchPlaceholder')}
+            filters={[
+              {
+                columnId: 'status',
+                title: t('system.common.status'),
+                options: STATUS_FILTER_VALUES.map((status) => ({
+                  label: t(`system.tasks.status.${status}`),
+                  value: status,
+                })),
+              },
+            ]}
+          />
 
-        <div className='overflow-hidden rounded-md border'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('system.tasks.columns.title')}</TableHead>
-                <TableHead>{t('system.tasks.columns.status')}</TableHead>
-                <TableHead className='w-44'>
-                  {t('system.tasks.columns.progress')}
-                </TableHead>
-                <TableHead>{t('system.tasks.columns.queue')}</TableHead>
-                <TableHead>{t('system.tasks.columns.artifact')}</TableHead>
-                <TableHead>{t('system.common.createdAt')}</TableHead>
-                <TableHead className='text-end'>
-                  {t('system.common.actions')}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {tasksQuery.isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={7} className='py-8 text-center'>
-                    {t('system.common.loading')}
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={7}
-                    className='py-8 text-center text-muted-foreground'
-                  >
-                    {t('system.tasks.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((task) => {
-                  const canCancel =
-                    (task.status === 'pending' || task.status === 'running') &&
-                    !task.cancel_requested &&
-                    (scope === 'mine' || canManage)
-                  const canRetry =
-                    (task.status === 'failed' || task.status === 'cancelled') &&
-                    (scope === 'mine' || canManage)
-                  const canDownload =
-                    task.has_artifact && (scope === 'mine' || canDownloadAll)
-
-                  return (
-                    <TableRow key={task.id}>
-                      <TableCell>
-                        <div className='font-medium'>{task.title}</div>
-                        <div className='text-xs text-muted-foreground'>
-                          {task.task_type}
-                        </div>
-                        {task.error_message ? (
-                          <div className='mt-1 text-xs text-destructive'>
-                            {task.error_message}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusBadgeVariant(task.status)}>
-                          {t(`system.tasks.status.${task.status}`)}
-                        </Badge>
-                        {task.cancel_requested && task.status === 'running' ? (
-                          <div className='mt-1 text-xs text-muted-foreground'>
-                            {t('system.tasks.cancelling')}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex items-center gap-2'>
-                          <div className='h-2 w-full overflow-hidden rounded-full bg-muted'>
-                            <div
-                              className='h-full bg-primary transition-all duration-300'
-                              style={{ width: `${task.progress}%` }}
-                            />
-                          </div>
-                          <span className='w-9 text-end text-xs text-muted-foreground tabular-nums'>
-                            {task.progress}%
-                          </span>
-                        </div>
-                        {task.stage ? (
-                          <div className='mt-1 text-xs text-muted-foreground'>
-                            {task.stage}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className='text-xs'>
-                        <div>{task.queue_name}</div>
-                        <div className='text-muted-foreground'>
-                          {task.attempt}/{task.max_attempts}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-xs'>
-                        {task.has_artifact ? (
-                          <div>
-                            <div className='max-w-44 truncate'>
-                              {task.artifact_name}
-                            </div>
-                            <div className='text-muted-foreground'>
-                              {formatBytes(task.artifact_size)}
-                            </div>
-                          </div>
-                        ) : task.artifact_expired ? (
-                          <span className='text-muted-foreground'>
-                            {t('system.tasks.artifactExpired')}
-                          </span>
-                        ) : (
-                          <span className='text-muted-foreground'>—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className='text-xs whitespace-nowrap text-muted-foreground'>
-                        {formatDateTime(task.created_at)}
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex justify-end gap-1'>
-                          {canDownload ? (
-                            <Button
-                              variant='outline'
-                              size='sm'
-                              onClick={() => void handleDownload(task)}
-                              title={t('system.tasks.actions.download')}
-                            >
-                              <Download className='h-3.5 w-3.5' />
-                            </Button>
-                          ) : null}
-                          {canCancel ? (
-                            <Button
-                              variant='outline'
-                              size='sm'
-                              onClick={() => cancelMutation.mutate(task.id)}
-                              disabled={cancelMutation.isPending}
-                              title={t('system.tasks.actions.cancel')}
-                            >
-                              <Ban className='h-3.5 w-3.5' />
-                            </Button>
-                          ) : null}
-                          {canRetry ? (
-                            <Button
-                              variant='outline'
-                              size='sm'
-                              onClick={() => retryMutation.mutate(task.id)}
-                              disabled={retryMutation.isPending}
-                              title={t('system.tasks.actions.retry')}
-                            >
-                              <RotateCcw className='h-3.5 w-3.5' />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </TableCell>
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {tasksQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : table.getRowModel().rows.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className='first:ps-2.5'>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
                     </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        <div className='flex items-center justify-between text-sm'>
-          <span className='text-muted-foreground'>
-            {t('system.tasks.pagination', { page, totalPages, total })}
-          </span>
-          <div className='flex gap-2'>
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              {t('system.tasks.actions.prev')}
-            </Button>
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              {t('system.tasks.actions.next')}
-            </Button>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.tasks.empty')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
+
+          <DataTablePagination table={table} className='mt-auto' />
         </div>
       </Main>
     </>

@@ -182,3 +182,27 @@ Topics: [.trellis/spec/frontend/i18n.md](../../spec/frontend/i18n.md)
 ### Git Commits
 
 (No associated commits)
+
+
+## Session 11: 列表页对齐前端 Spec：系统参数、数据字典、异步任务中心、文件存储
+<!-- trellis-session: v=2 fp=8a8f0125cab94c90 -->
+
+**Date**: 2026-12-19
+**Task**: 列表页对齐前端 Spec：系统参数、数据字典、异步任务中心、文件存储
+**Branch**: `main`
+
+### Summary
+
+将系统参数、数据字典、异步任务中心、文件存储四个列表页统一迁移到 shadcn-admin 标准列表模板：去掉外层 Card、改用 DataTableToolbar（即时搜索 + 分面筛选 + 列显隐）+ 独立 rounded-md border Table（首列 first:ps-2.5、加载/空态占位）+ DataTablePagination，行内操作统一收敛为 MoreHorizontal 下拉菜单；数据字典改为「字典类型 / 字典项」两张标准表并支持管理选项入口，文件删除改用 ConfirmDialog；异步任务 GET /api/v1/tasks 新增 search 关键词（标题/任务类型 ILIKE，转义通配符）并补充真实 PG 集成断言；同步清理中英双语 locale 死键。
+
+### Main Changes
+
+- web/src/features/system/{configs,dicts,tasks,files}/index.tsx, server/internal/modules/asynctask/{dto,service,repo}.go
+
+### Git Commits
+
+(No associated commits)
+
+### Testing
+
+- pnpm run typecheck; eslint; prettier --check; pnpm run i18n:check; vitest system configs/dicts; go test ./internal/modules/asynctask/...; 集成测试 TestIntegrationLifecycleAuthNotifyAndRetry

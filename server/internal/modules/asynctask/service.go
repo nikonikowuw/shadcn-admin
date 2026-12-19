@@ -209,6 +209,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, canReadAll bool, q
 	filter := TaskListFilter{
 		Status:   q.Status,
 		TaskType: q.TaskType,
+		Search:   q.Search,
 		Page:     page,
 		Limit:    limit,
 	}

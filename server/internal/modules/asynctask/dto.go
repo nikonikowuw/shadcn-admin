@@ -68,6 +68,7 @@ type TaskListQuery struct {
 	Scope     string `form:"scope" validate:"omitempty,oneof=mine all"`
 	Status    string `form:"status" validate:"omitempty,oneof=pending running succeeded failed cancelled"`
 	TaskType  string `form:"task_type" validate:"omitempty,max=100"`
+	Search    string `form:"search" validate:"omitempty,max=100"`
 	CreatedBy string `form:"created_by" validate:"omitempty,uuid"`
 	Page      int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	Limit     int    `form:"limit" validate:"omitempty,min=1,max=100"`
@@ -77,6 +78,7 @@ type TaskListQuery struct {
 type TaskListFilter struct {
 	Status    string
 	TaskType  string
+	Search    string
 	CreatedBy *uuid.UUID
 	Page      int
 	Limit     int

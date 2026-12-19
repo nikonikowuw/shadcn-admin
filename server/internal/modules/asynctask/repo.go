@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -186,6 +187,9 @@ func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.A
 	}
 	if f.TaskType != "" {
 		wb.And("task_type = @task_type", "task_type", f.TaskType)
+	}
+	if search := strings.TrimSpace(f.Search); search != "" {
+		wb.And(`(title ILIKE @search ESCAPE '\' OR task_type ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(search)+"%")
 	}
 
 	whereSQL := wb.SQL()

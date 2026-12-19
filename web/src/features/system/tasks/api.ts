@@ -46,6 +46,7 @@ export interface AsyncTaskListParams {
   scope?: 'mine' | 'all'
   status?: AsyncTaskStatus | ''
   task_type?: string
+  search?: string
   page?: number
   limit?: number
 }
@@ -78,6 +79,7 @@ export function listTasks(
   if (params.scope) sp.set('scope', params.scope)
   if (params.status) sp.set('status', params.status)
   if (params.task_type) sp.set('task_type', params.task_type)
+  if (params.search?.trim()) sp.set('search', params.search.trim())
   if (params.page) sp.set('page', String(params.page))
   if (params.limit) sp.set('limit', String(params.limit))
   const qs = sp.toString()

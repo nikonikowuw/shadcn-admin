@@ -1,12 +1,32 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type SortingState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import { MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { PUBLIC_CONFIGS_QUERY_KEY } from '@/hooks/use-public-configs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -15,8 +35,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -28,7 +52,7 @@ import { ForbiddenError } from '@/features/errors/forbidden'
 import { type SysConfigItem, sysconfigApi } from '../sysconfig-api'
 import { ConfigDialog } from './components/config-dialog'
 
-const ALL_GROUPS = '__all__'
+const EMPTY_GROUPS: string[] = []
 
 export function SystemConfigsPage() {
   const { t } = useTranslation()
@@ -37,21 +61,13 @@ export function SystemConfigsPage() {
   const canUpdate = usePermission('config:update')
   const canDelete = usePermission('config:delete')
 
-  const [group, setGroup] = useState<string>(ALL_GROUPS)
-  const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [globalFilter, setGlobalFilter] = useState('')
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [sorting, setSorting] = useState<SortingState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<SysConfigItem | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SysConfigItem | null>(null)
-
-  useEffect(() => {
-    const trimmed = search.trim()
-    if (trimmed === debouncedSearch) return
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed)
-    }, 200)
-    return () => window.clearTimeout(timer)
-  }, [search, debouncedSearch])
 
   const groupsQuery = useQuery({
     queryKey: ['system-configs', 'groups'],
@@ -59,26 +75,32 @@ export function SystemConfigsPage() {
     enabled: canRead,
   })
 
-  const groups = groupsQuery.data ?? []
-  const effectiveGroup =
-    group !== ALL_GROUPS && groupsQuery.isSuccess && !groups.includes(group)
-      ? ALL_GROUPS
-      : group
-  const activeGroup = effectiveGroup === ALL_GROUPS ? undefined : effectiveGroup
-
   const configsQuery = useQuery({
-    queryKey: ['system-configs', 'list', activeGroup ?? '', debouncedSearch],
-    queryFn: () =>
-      sysconfigApi.listConfigs({
-        group: activeGroup,
-        search: debouncedSearch || undefined,
-      }),
+    queryKey: ['system-configs', 'list'],
+    queryFn: () => sysconfigApi.listConfigs(),
     enabled: canRead,
   })
 
+  const groups = groupsQuery.data ?? EMPTY_GROUPS
   const items = configsQuery.data ?? []
   const showActions = canUpdate || canDelete
-  const colCount = 6 + (showActions ? 1 : 0)
+
+  // 分组筛选可能引用已被删除的分组（例如外部刷新后 groups 变化），此时清理失效选项避免出现空结果
+  useEffect(() => {
+    if (!groupsQuery.isSuccess) return
+    setColumnFilters((prev) => {
+      const entry = prev.find((f) => f.id === 'group_name')
+      if (!entry || !Array.isArray(entry.value)) return prev
+      const valid = entry.value.filter(
+        (v): v is string => typeof v === 'string' && groups.includes(v)
+      )
+      if (valid.length === entry.value.length) return prev
+      if (valid.length === 0) return prev.filter((f) => f.id !== 'group_name')
+      return prev.map((f) =>
+        f.id === 'group_name' ? { ...f, value: valid } : f
+      )
+    })
+  }, [groups, groupsQuery.isSuccess])
 
   const invalidateConfigs = () => {
     void queryClient.invalidateQueries({ queryKey: ['system-configs'] })
@@ -118,6 +140,191 @@ export function SystemConfigsPage() {
     },
   })
 
+  const columns: ColumnDef<SysConfigItem>[] = [
+    {
+      accessorKey: 'key',
+      meta: { label: t('system.configs.key') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.key')}
+        />
+      ),
+      cell: ({ row }) => (
+        <div className='flex items-center gap-1.5'>
+          <code className='font-mono text-xs font-medium'>
+            {row.original.key}
+          </code>
+          {row.original.is_system && (
+            <Badge variant='outline' className='text-[10px]'>
+              {t('system.configs.systemBadge')}
+            </Badge>
+          )}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'value',
+      meta: { label: t('system.configs.value') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.value')}
+        />
+      ),
+      cell: ({ row }) =>
+        row.original.value_type === 'boolean' ? (
+          <Badge
+            variant={row.original.value === 'true' ? 'default' : 'secondary'}
+          >
+            {row.original.value}
+          </Badge>
+        ) : (
+          <code className='block max-w-[220px] truncate font-mono text-xs'>
+            {row.original.value}
+          </code>
+        ),
+    },
+    {
+      accessorKey: 'value_type',
+      meta: { label: t('system.configs.type') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.type')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge variant='secondary'>
+          {t(`system.configs.types.${row.original.value_type}`)}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: 'group_name',
+      meta: { label: t('system.configs.group') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.group')}
+        />
+      ),
+      filterFn: (row, id, value: unknown) => {
+        if (!Array.isArray(value) || value.length === 0) return true
+        return value.includes(row.getValue<string>(id))
+      },
+      cell: ({ row }) => (
+        <span className='text-xs text-muted-foreground'>
+          {row.original.group_name}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'is_public',
+      meta: { label: t('system.configs.visibility') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.visibility')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge variant={row.original.is_public ? 'outline' : 'secondary'}>
+          {row.original.is_public
+            ? t('system.configs.public')
+            : t('system.configs.internal')}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: 'description',
+      meta: { label: t('system.configs.configDescription') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.configs.configDescription')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='block max-w-[240px] truncate text-xs text-muted-foreground'>
+          {row.original.description || '-'}
+        </span>
+      ),
+    },
+    ...(showActions
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }) => {
+              const item = row.original
+              const canDeleteRow = canDelete && !item.is_system
+              if (!canUpdate && !canDeleteRow) return null
+              return (
+                <div className='flex justify-end'>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant='ghost' className='h-8 w-8 p-0'>
+                        <MoreHorizontal className='h-4 w-4' />
+                        <span className='sr-only'>
+                          {t('system.common.actions')}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align='end' className='w-[160px]'>
+                      {canUpdate ? (
+                        <DropdownMenuItem onClick={() => setEditTarget(item)}>
+                          <Pencil className='mr-2 h-4 w-4' />
+                          {t('system.common.edit')}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canDeleteRow ? (
+                        <>
+                          {canUpdate && <DropdownMenuSeparator />}
+                          <DropdownMenuItem
+                            className='text-destructive focus:text-destructive'
+                            onClick={() => setDeleteTarget(item)}
+                          >
+                            <Trash2 className='mr-2 h-4 w-4' />
+                            {t('system.common.delete')}
+                          </DropdownMenuItem>
+                        </>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<SysConfigItem>,
+        ]
+      : []),
+  ]
+
+  const table = useReactTable({
+    data: items,
+    columns,
+    state: { globalFilter, columnFilters, sorting, columnVisibility },
+    onGlobalFilterChange: setGlobalFilter,
+    onColumnFiltersChange: setColumnFilters,
+    onSortingChange: setSorting,
+    onColumnVisibilityChange: setColumnVisibility,
+    globalFilterFn: (row, _columnId, filterValue) => {
+      const q = String(filterValue ?? '')
+        .trim()
+        .toLowerCase()
+      if (!q) return true
+      return (
+        row.original.key.toLowerCase().includes(q) ||
+        row.original.description.toLowerCase().includes(q)
+      )
+    },
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  })
+
   if (!canRead) {
     return <ForbiddenError />
   }
@@ -151,139 +358,82 @@ export function SystemConfigsPage() {
           </PermissionGuard>
         </div>
 
-        <div className='flex flex-wrap items-center justify-between gap-3'>
-          <Tabs value={effectiveGroup} onValueChange={setGroup}>
-            <TabsList>
-              <TabsTrigger value={ALL_GROUPS}>
-                {t('system.configs.allGroups')}
-              </TabsTrigger>
-              {groups.map((g) => (
-                <TabsTrigger key={g} value={g}>
-                  {g}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('system.configs.searchPlaceholder')}
-            className='max-w-xs'
+        <div className='flex flex-1 flex-col gap-4'>
+          <DataTableToolbar
+            table={table}
+            searchPlaceholder={t('system.configs.searchPlaceholder')}
+            filters={[
+              {
+                columnId: 'group_name',
+                title: t('system.configs.group'),
+                options: groups.map((group) => ({
+                  label: group,
+                  value: group,
+                })),
+              },
+            ]}
           />
-        </div>
 
-        <div className='overflow-hidden rounded-md border'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('system.configs.key')}</TableHead>
-                <TableHead>{t('system.configs.value')}</TableHead>
-                <TableHead>{t('system.configs.type')}</TableHead>
-                <TableHead>{t('system.configs.group')}</TableHead>
-                <TableHead>{t('system.configs.visibility')}</TableHead>
-                <TableHead>{t('system.configs.configDescription')}</TableHead>
-                {(canUpdate || canDelete) && (
-                  <TableHead className='text-end'>
-                    {t('system.common.actions')}
-                  </TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {configsQuery.isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={colCount} className='h-24 text-center'>
-                    {t('system.common.loading')}
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={colCount}
-                    className='h-24 text-center text-muted-foreground'
-                  >
-                    {t('system.configs.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      <div className='flex items-center gap-1.5'>
-                        <code className='font-mono text-xs font-medium'>
-                          {item.key}
-                        </code>
-                        {item.is_system && (
-                          <Badge variant='outline' className='text-[10px]'>
-                            {t('system.configs.systemBadge')}
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {item.value_type === 'boolean' ? (
-                        <Badge
-                          variant={
-                            item.value === 'true' ? 'default' : 'secondary'
-                          }
-                        >
-                          {item.value}
-                        </Badge>
-                      ) : (
-                        <code className='block max-w-[220px] truncate font-mono text-xs'>
-                          {item.value}
-                        </code>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant='secondary'>
-                        {t(`system.configs.types.${item.value_type}`)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-xs text-muted-foreground'>
-                      {item.group_name}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={item.is_public ? 'outline' : 'secondary'}>
-                        {item.is_public
-                          ? t('system.configs.public')
-                          : t('system.configs.internal')}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='max-w-[240px] truncate text-xs text-muted-foreground'>
-                      {item.description || '-'}
-                    </TableCell>
-                    {(canUpdate || canDelete) && (
-                      <TableCell className='text-end'>
-                        <div className='inline-flex items-center gap-1'>
-                          {canUpdate && (
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              onClick={() => setEditTarget(item)}
-                              aria-label={t('system.common.edit')}
-                            >
-                              <Pencil className='h-4 w-4' />
-                            </Button>
-                          )}
-                          {canDelete && !item.is_system && (
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              onClick={() => setDeleteTarget(item)}
-                              aria-label={t('system.common.delete')}
-                            >
-                              <Trash2 className='h-4 w-4 text-destructive' />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    )}
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    ))}
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {configsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : table.getRowModel().rows.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className='first:ps-2.5'>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.configs.empty')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <DataTablePagination table={table} className='mt-auto' />
         </div>
 
         {createOpen && (

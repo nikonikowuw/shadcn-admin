@@ -227,9 +227,7 @@ describe('SystemDictsPage', () => {
 
     await userEvent.fill(screen.getByPlaceholder('按编码或名称搜索...'), 'nope')
     await expect
-      .element(
-        screen.getByText('请在左侧选择一个字典类型以管理其选项。').first()
-      )
+      .element(screen.getByText('请选择一个字典类型以管理其选项。').first())
       .toBeVisible()
   })
 

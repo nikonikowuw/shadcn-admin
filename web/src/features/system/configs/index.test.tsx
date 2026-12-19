@@ -112,15 +112,8 @@ describe('SystemConfigsPage', () => {
     listConfigGroupsMock.mockResolvedValue(['feature', 'general'])
   })
 
-  it('lists configs and passes selected group to server query', async () => {
-    listConfigsMock.mockImplementation(
-      async (params?: { group?: string; search?: string }) => {
-        if (params?.group) {
-          return sampleConfigs.filter((c) => c.group_name === params.group)
-        }
-        return sampleConfigs
-      }
-    )
+  it('lists configs and filters by group through the toolbar faceted filter', async () => {
+    listConfigsMock.mockResolvedValue(sampleConfigs)
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -134,15 +127,11 @@ describe('SystemConfigsPage', () => {
     await expect.element(screen.getByText('site.name')).toBeVisible()
     await expect.element(screen.getByText('feature.beta')).toBeVisible()
 
-    await userEvent.click(screen.getByRole('tab', { name: 'feature' }))
+    await userEvent.click(screen.getByRole('button', { name: '分组' }).first())
+    await userEvent.click(screen.getByRole('option', { name: /feature/ }))
     await expect.element(screen.getByText('feature.beta')).toBeVisible()
-    await vi.waitFor(() => {
-      expect(listConfigsMock).toHaveBeenCalledWith({
-        group: 'feature',
-        search: undefined,
-      })
-    })
     expect(document.body.textContent).not.toContain('site.name')
+    expect(listConfigsMock).toHaveBeenCalledWith()
   })
 
   it('resets create dialog state when closed and reopened and blocks sensitive public keys', async () => {
@@ -250,11 +239,9 @@ describe('SystemConfigsPage', () => {
     }
   })
 
-  it('falls back to all groups when the selected group no longer exists', async () => {
+  it('clears stale group filter when the selected group no longer exists', async () => {
     listConfigGroupsMock.mockResolvedValueOnce(['feature', 'general'])
-    listConfigsMock.mockImplementation(async (params?: { group?: string }) =>
-      params?.group === 'feature' ? [sampleConfigs[1]] : [sampleConfigs[0]]
-    )
+    listConfigsMock.mockResolvedValue(sampleConfigs)
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -265,25 +252,17 @@ describe('SystemConfigsPage', () => {
       </QueryClientProvider>
     )
 
-    await expect
-      .element(screen.getByRole('tab', { name: 'feature' }))
-      .toBeVisible()
-    await userEvent.click(screen.getByRole('tab', { name: 'feature' }))
-    await expect
-      .element(screen.getByRole('tab', { name: 'feature' }))
-      .toHaveAttribute('data-state', 'active')
+    await userEvent.click(screen.getByRole('button', { name: '分组' }).first())
+    await userEvent.click(screen.getByRole('option', { name: /feature/ }))
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toContain('site.name')
+    })
 
     listConfigGroupsMock.mockResolvedValue(['general'])
     await qc.invalidateQueries({ queryKey: ['system-configs', 'groups'] })
 
-    await expect
-      .element(screen.getByRole('tab', { name: '全部分组' }))
-      .toHaveAttribute('data-state', 'active')
     await vi.waitFor(() => {
-      expect(listConfigsMock).toHaveBeenLastCalledWith({
-        group: undefined,
-        search: undefined,
-      })
+      expect(document.body.textContent).toContain('site.name')
     })
   })
 

@@ -225,7 +225,6 @@
     "title": "系统参数",
     "description": "维护动态 KV 运行参数、功能开关与公开站点配置。",
     "newConfig": "新增参数",
-    "allGroups": "全部分组",
     "searchPlaceholder": "按参数键或描述搜索...",
     "empty": "暂无系统参数。",
     "key": "参数键",
@@ -268,16 +267,19 @@
   "dicts": {
     "title": "数据字典",
     "description": "集中维护通用枚举分类与选项值，避免业务代码硬编码映射。",
+    "typesSectionTitle": "字典类型",
+    "itemsSectionTitle": "字典项",
     "newType": "新增字典",
     "newItem": "新增字典项",
     "searchTypePlaceholder": "按编码或名称搜索...",
-    "allStatuses": "全部状态",
+    "searchItemPlaceholder": "按显示文本或字典值搜索...",
     "loadError": "加载数据失败。",
     "retry": "重试",
     "emptyTypes": "暂无字典类型。",
     "emptyItems": "当前字典下暂无选项。",
-    "selectTypeHint": "请在左侧选择一个字典类型以管理其选项。",
-    "itemCount": "{{count}} 项",
+    "selectTypeHint": "请选择一个字典类型以管理其选项。",
+    "itemCountColumn": "选项数",
+    "manageItems": "管理选项",
     "code": "字典编码",
     "name": "字典名称",
     "typeDescription": "描述",
@@ -325,13 +327,12 @@
     "empty": "暂无异步任务。",
     "cancelling": "取消中...",
     "artifactExpired": "已过期",
-    "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
     "scope": {
       "mine": "我的任务",
       "all": "全部任务"
     },
     "filters": {
-      "allStatus": "全部状态"
+      "searchPlaceholder": "按任务标题或类型搜索..."
     },
     "status": {
       "pending": "排队中",
@@ -351,9 +352,7 @@
       "refresh": "刷新",
       "download": "下载产物",
       "cancel": "取消任务",
-      "retry": "重试任务",
-      "prev": "上一页",
-      "next": "下一页"
+      "retry": "重试任务"
     },
     "toast": {
       "cancelRequested": "已请求取消任务。",
@@ -368,13 +367,11 @@
     "empty": "暂无文件。",
     "expired": "已过期",
     "previewFailed": "图片预览加载失败。",
-    "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
     "scope": {
       "mine": "我的文件",
       "all": "全部文件"
     },
     "filters": {
-      "allCategories": "全部分类",
       "searchPlaceholder": "按文件名搜索..."
     },
     "category": {
@@ -392,17 +389,14 @@
       "category": "分类",
       "typeSize": "类型 / 大小",
       "visibility": "可见性",
-      "createdAt": "上传时间",
-      "actions": "操作"
+      "createdAt": "上传时间"
     },
     "actions": {
       "refresh": "刷新",
       "upload": "上传文件",
       "preview": "预览",
       "download": "下载",
-      "delete": "删除",
-      "prev": "上一页",
-      "next": "下一页"
+      "delete": "删除"
     },
     "uploadDialog": {
       "title": "上传文件",

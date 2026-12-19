@@ -1,6 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Eye, Loader2, RefreshCw, Trash2, Upload } from 'lucide-react'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type PaginationState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import {
+  Download,
+  Eye,
+  Loader2,
+  MoreHorizontal,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
@@ -17,6 +39,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -35,6 +64,12 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -52,14 +87,19 @@ import {
   uploadFile,
 } from './api'
 
-const PAGE_SIZE = 20
-
 const SAFE_PREVIEW_MIMES = new Set([
   'image/jpeg',
   'image/png',
   'image/gif',
   'image/webp',
 ])
+
+const CATEGORY_FILTER_VALUES: FileCategory[] = [
+  'attachment',
+  'avatar',
+  'import',
+  'export',
+]
 
 function categoryVariant(
   category: FileCategory
@@ -73,6 +113,37 @@ function categoryVariant(
     default:
       return 'outline'
   }
+}
+
+// 后端仅接受单值 category，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
+function normalizeCategoryFilter(
+  filters: ColumnFiltersState
+): ColumnFiltersState {
+  return filters.map((entry) => {
+    if (entry.id !== 'category' || !Array.isArray(entry.value)) return entry
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    if (values.length <= 1) return entry
+    return { ...entry, value: [values[values.length - 1]] }
+  })
+}
+
+function extractSingleFilterValue(
+  filters: ColumnFiltersState,
+  id: string
+): string | undefined {
+  const entry = filters.find((f) => f.id === id)
+  if (!entry) return undefined
+  if (Array.isArray(entry.value)) {
+    const values = entry.value.filter(
+      (v): v is string => typeof v === 'string' && v.length > 0
+    )
+    return values.length > 0 ? values[values.length - 1] : undefined
+  }
+  return typeof entry.value === 'string' && entry.value
+    ? entry.value
+    : undefined
 }
 
 function ImagePreviewBody({ file }: { file: StoredFileDTO }) {
@@ -114,19 +185,26 @@ export function SystemFilesPage() {
   const canManage = usePermission('file:manage')
 
   const [scope, setScope] = useState<'mine' | 'all'>('mine')
-  const [category, setCategory] = useState<FileCategory | 'all'>('all')
-  const [search, setSearch] = useState('')
+  const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [page, setPage] = useState(1)
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 20,
+  })
 
   useEffect(() => {
-    if (search === debouncedSearch) return
+    const trimmed = globalFilter.trim()
+    if (!trimmed) {
+      setDebouncedSearch('')
+      return
+    }
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(search)
-      setPage(1)
+      setDebouncedSearch(trimmed)
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [search, debouncedSearch])
+  }, [globalFilter])
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [uploadCategory, setUploadCategory] =
@@ -144,29 +222,29 @@ export function SystemFilesPage() {
   const [deleteTarget, setDeleteTarget] = useState<StoredFileDTO | null>(null)
 
   const effectiveScope = canReadAll ? scope : 'mine'
-
-  const queryKey = [
-    'system',
-    'files',
-    {
-      scope: effectiveScope,
-      category,
-      search: debouncedSearch,
-      page,
-      page_size: PAGE_SIZE,
-    },
-  ] as const
+  const categoryFilter = extractSingleFilterValue(columnFilters, 'category')
 
   const filesQuery = useQuery({
-    queryKey,
+    queryKey: [
+      'system',
+      'files',
+      {
+        scope: effectiveScope,
+        category: categoryFilter ?? '',
+        search: debouncedSearch,
+        page: pagination.pageIndex + 1,
+        page_size: pagination.pageSize,
+      },
+    ],
     queryFn: () =>
       listFiles({
         scope: effectiveScope,
-        category: category === 'all' ? '' : category,
+        category: (categoryFilter as FileCategory | undefined) ?? '',
         search: debouncedSearch,
-        page,
-        page_size: PAGE_SIZE,
+        page: pagination.pageIndex + 1,
+        page_size: pagination.pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const uploadMutation = useMutation({
@@ -195,8 +273,15 @@ export function SystemFilesPage() {
     onSuccess: () => {
       toast.success(t('system.files.toast.deleteSuccess'))
       setDeleteTarget(null)
-      if ((filesQuery.data?.items.length ?? 0) === 1 && page > 1) {
-        setPage((p) => Math.max(1, p - 1))
+      // 删除当前页最后一条时回退一页，避免停留在一个空页上
+      if (
+        (filesQuery.data?.items.length ?? 0) === 1 &&
+        pagination.pageIndex > 0
+      ) {
+        setPagination((prev) => ({
+          ...prev,
+          pageIndex: Math.max(0, prev.pageIndex - 1),
+        }))
       }
       void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
     },
@@ -217,9 +302,166 @@ export function SystemFilesPage() {
     }
   }
 
-  const items = filesQuery.data?.items ?? []
-  const total = filesQuery.data?.pagination.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const columns: ColumnDef<StoredFileDTO>[] = [
+    {
+      accessorKey: 'original_name',
+      meta: { label: t('system.files.columns.name') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.files.columns.name')}
+        />
+      ),
+      cell: ({ row }) => (
+        <div className='max-w-[260px]'>
+          <div className='truncate font-medium'>
+            {row.original.original_name}
+          </div>
+          <div className='font-mono text-xs text-muted-foreground'>
+            {row.original.sha256.slice(0, 12)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'category',
+      meta: { label: t('system.files.columns.category') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.files.columns.category')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Badge variant={categoryVariant(row.original.category)}>
+          {t(`system.files.category.${row.original.category}`)}
+        </Badge>
+      ),
+    },
+    {
+      id: 'typeSize',
+      meta: { label: t('system.files.columns.typeSize') },
+      header: () => <div>{t('system.files.columns.typeSize')}</div>,
+      cell: ({ row }) => (
+        <div>
+          <div className='text-xs text-muted-foreground'>
+            {row.original.mime_type}
+          </div>
+          <div className='text-sm'>
+            {formatFileSize(row.original.size_bytes)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'visibility',
+      meta: { label: t('system.files.columns.visibility') },
+      header: () => <div>{t('system.files.columns.visibility')}</div>,
+      cell: ({ row }) => (
+        <div className='flex flex-col gap-1'>
+          <Badge variant='outline' className='w-fit'>
+            {t(`system.files.visibility.${row.original.visibility}`)}
+          </Badge>
+          {row.original.expired ? (
+            <Badge variant='destructive' className='w-fit'>
+              {t('system.files.expired')}
+            </Badge>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'created_at',
+      meta: { label: t('system.files.columns.createdAt') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.files.columns.createdAt')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-sm whitespace-nowrap text-muted-foreground'>
+          {formatDateTime(row.original.created_at)}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      cell: ({ row }) => {
+        const file = row.original
+        const isOwner = !!currentUserId && file.uploaded_by === currentUserId
+        const canDownload =
+          !file.expired &&
+          (file.visibility === 'authenticated' || isOwner || canDownloadAll)
+        const canDelete = isOwner || canManage
+        const canPreview = canDownload && SAFE_PREVIEW_MIMES.has(file.mime_type)
+        if (!canPreview && !canDownload && !canDelete) return null
+        return (
+          <div className='flex justify-end'>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' className='h-8 w-8 p-0'>
+                  <MoreHorizontal className='h-4 w-4' />
+                  <span className='sr-only'>{t('system.common.actions')}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-[160px]'>
+                {canPreview ? (
+                  <DropdownMenuItem onClick={() => setPreviewTarget(file)}>
+                    <Eye className='mr-2 h-4 w-4' />
+                    {t('system.files.actions.preview')}
+                  </DropdownMenuItem>
+                ) : null}
+                {canDownload ? (
+                  <DropdownMenuItem onClick={() => void handleDownload(file)}>
+                    <Download className='mr-2 h-4 w-4' />
+                    {t('system.files.actions.download')}
+                  </DropdownMenuItem>
+                ) : null}
+                {canDelete ? (
+                  <>
+                    {(canPreview || canDownload) && <DropdownMenuSeparator />}
+                    <DropdownMenuItem
+                      className='text-destructive focus:text-destructive'
+                      onClick={() => setDeleteTarget(file)}
+                    >
+                      <Trash2 className='mr-2 h-4 w-4' />
+                      {t('system.files.actions.delete')}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const table = useReactTable({
+    data: filesQuery.data?.items ?? [],
+    columns,
+    defaultColumn: { enableSorting: false },
+    rowCount: filesQuery.data?.pagination.total ?? 0,
+    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    manualPagination: true,
+    manualFiltering: true,
+    onPaginationChange: setPagination,
+    onColumnVisibilityChange: setColumnVisibility,
+    onColumnFiltersChange: (updater) => {
+      setColumnFilters((prev) =>
+        normalizeCategoryFilter(
+          typeof updater === 'function' ? updater(prev) : updater
+        )
+      )
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    onGlobalFilterChange: (updater) => {
+      setGlobalFilter(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
+    getCoreRowModel: getCoreRowModel(),
+  })
 
   return (
     <>
@@ -245,7 +487,6 @@ export function SystemFilesPage() {
           <div className='flex items-center gap-2'>
             <Button
               variant='outline'
-              size='sm'
               onClick={() => void filesQuery.refetch()}
               disabled={filesQuery.isFetching}
             >
@@ -254,20 +495,20 @@ export function SystemFilesPage() {
               />
               {t('system.files.actions.refresh')}
             </Button>
-            <Button size='sm' onClick={() => setUploadOpen(true)}>
+            <Button onClick={() => setUploadOpen(true)}>
               <Upload className='me-1.5 h-4 w-4' />
               {t('system.files.actions.upload')}
             </Button>
           </div>
         </div>
 
-        <div className='flex flex-wrap items-center gap-3'>
+        <div className='flex flex-1 flex-col gap-4'>
           {canReadAll ? (
             <Tabs
               value={scope}
               onValueChange={(value) => {
                 setScope(value as 'mine' | 'all')
-                setPage(1)
+                setPagination((prev) => ({ ...prev, pageIndex: 0 }))
               }}
             >
               <TabsList>
@@ -281,187 +522,81 @@ export function SystemFilesPage() {
             </Tabs>
           ) : null}
 
-          <Select
-            value={category}
-            onValueChange={(value) => {
-              setCategory(value as FileCategory | 'all')
-              setPage(1)
-            }}
-          >
-            <SelectTrigger className='w-40'>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value='all'>
-                {t('system.files.filters.allCategories')}
-              </SelectItem>
-              <SelectItem value='attachment'>
-                {t('system.files.category.attachment')}
-              </SelectItem>
-              <SelectItem value='avatar'>
-                {t('system.files.category.avatar')}
-              </SelectItem>
-              <SelectItem value='import'>
-                {t('system.files.category.import')}
-              </SelectItem>
-              <SelectItem value='export'>
-                {t('system.files.category.export')}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Input
-            className='max-w-xs'
-            placeholder={t('system.files.filters.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+          <DataTableToolbar
+            table={table}
+            searchPlaceholder={t('system.files.filters.searchPlaceholder')}
+            filters={[
+              {
+                columnId: 'category',
+                title: t('system.files.columns.category'),
+                options: CATEGORY_FILTER_VALUES.map((category) => ({
+                  label: t(`system.files.category.${category}`),
+                  value: category,
+                })),
+              },
+            ]}
           />
-        </div>
 
-        <div className='rounded-md border'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('system.files.columns.name')}</TableHead>
-                <TableHead>{t('system.files.columns.category')}</TableHead>
-                <TableHead>{t('system.files.columns.typeSize')}</TableHead>
-                <TableHead>{t('system.files.columns.visibility')}</TableHead>
-                <TableHead>{t('system.files.columns.createdAt')}</TableHead>
-                <TableHead className='text-end'>
-                  {t('system.files.columns.actions')}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filesQuery.isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='py-10 text-center'>
-                    <Loader2 className='mx-auto h-5 w-5 animate-spin text-muted-foreground' />
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className='py-10 text-center text-muted-foreground'
-                  >
-                    {t('system.files.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((file) => {
-                  const isOwner =
-                    !!currentUserId && file.uploaded_by === currentUserId
-                  const canDownload =
-                    !file.expired &&
-                    (file.visibility === 'authenticated' ||
-                      isOwner ||
-                      canDownloadAll)
-                  const canDelete = isOwner || canManage
-                  const canPreview =
-                    canDownload && SAFE_PREVIEW_MIMES.has(file.mime_type)
-
-                  return (
-                    <TableRow key={file.id}>
-                      <TableCell className='max-w-[260px]'>
-                        <div className='truncate font-medium'>
-                          {file.original_name}
-                        </div>
-                        <div className='font-mono text-xs text-muted-foreground'>
-                          {file.sha256.slice(0, 12)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={categoryVariant(file.category)}>
-                          {t(`system.files.category.${file.category}`)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className='text-xs text-muted-foreground'>
-                          {file.mime_type}
-                        </div>
-                        <div className='text-sm'>
-                          {formatFileSize(file.size_bytes)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex flex-col gap-1'>
-                          <Badge variant='outline' className='w-fit'>
-                            {t(`system.files.visibility.${file.visibility}`)}
-                          </Badge>
-                          {file.expired ? (
-                            <Badge variant='destructive' className='w-fit'>
-                              {t('system.files.expired')}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-sm whitespace-nowrap text-muted-foreground'>
-                        {formatDateTime(file.created_at)}
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex justify-end gap-1'>
-                          {canPreview ? (
-                            <Button
-                              variant='ghost'
-                              size='icon'
-                              title={t('system.files.actions.preview')}
-                              onClick={() => setPreviewTarget(file)}
-                            >
-                              <Eye className='h-4 w-4' />
-                            </Button>
-                          ) : null}
-                          <Button
-                            variant='ghost'
-                            size='icon'
-                            title={t('system.files.actions.download')}
-                            disabled={!canDownload}
-                            onClick={() => void handleDownload(file)}
-                          >
-                            <Download className='h-4 w-4' />
-                          </Button>
-                          {canDelete ? (
-                            <Button
-                              variant='ghost'
-                              size='icon'
-                              title={t('system.files.actions.delete')}
-                              onClick={() => setDeleteTarget(file)}
-                            >
-                              <Trash2 className='h-4 w-4 text-destructive' />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </TableCell>
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {filesQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : table.getRowModel().rows.length ? (
+                  table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id} className='first:ps-2.5'>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
                     </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        <div className='flex items-center justify-between text-sm text-muted-foreground'>
-          <span>
-            {t('system.files.pagination', { page, totalPages, total })}
-          </span>
-          <div className='flex gap-2'>
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              {t('system.files.actions.prev')}
-            </Button>
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              {t('system.files.actions.next')}
-            </Button>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center text-muted-foreground'
+                    >
+                      {t('system.files.empty')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
+
+          <DataTablePagination table={table} className='mt-auto' />
         </div>
       </Main>
 
@@ -573,46 +708,23 @@ export function SystemFilesPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <ConfirmDialog
         open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null)
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={t('system.files.deleteDialog.title')}
+        desc={t('system.files.deleteDialog.description', {
+          name: deleteTarget?.original_name ?? '',
+        })}
+        cancelBtnText={t('common.cancel')}
+        confirmText={t('system.files.actions.delete')}
+        destructive
+        isLoading={deleteMutation.isPending}
+        handleConfirm={() => {
+          if (deleteTarget) {
+            deleteMutation.mutate(deleteTarget.id)
+          }
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('system.files.deleteDialog.title')}</DialogTitle>
-            <DialogDescription>
-              {t('system.files.deleteDialog.description', {
-                name: deleteTarget?.original_name ?? '',
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant='outline'
-              onClick={() => setDeleteTarget(null)}
-              disabled={deleteMutation.isPending}
-            >
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant='destructive'
-              disabled={!deleteTarget || deleteMutation.isPending}
-              onClick={() => {
-                if (deleteTarget) {
-                  deleteMutation.mutate(deleteTarget.id)
-                }
-              }}
-            >
-              {deleteMutation.isPending ? (
-                <Loader2 className='me-1.5 h-4 w-4 animate-spin' />
-              ) : null}
-              {t('system.files.actions.delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
     </>
   )
 }

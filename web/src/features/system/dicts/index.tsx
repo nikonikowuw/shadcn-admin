@@ -1,26 +1,39 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  type Row,
+  type SortingState,
+  type VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  getFacetedRowModel,
+  getFacetedUniqueValues,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import {
+  ChevronRight,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -30,6 +43,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import {
+  DataTableColumnHeader,
+  DataTablePagination,
+  DataTableToolbar,
+} from '@/components/data-table'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
@@ -56,6 +74,17 @@ const COLOR_DOT_CLASSES: Record<Exclude<DictColor, ''>, string> = {
   violet: 'bg-violet-500',
 }
 
+const STATUS_FILTER_VALUES = ['active', 'disabled'] as const
+
+function matchesStatusFilter<T>(
+  row: Row<T>,
+  _id: string,
+  value: unknown
+): boolean {
+  if (!Array.isArray(value) || value.length === 0) return true
+  return value.includes(row.getValue('status'))
+}
+
 export function SystemDictsPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -63,11 +92,19 @@ export function SystemDictsPage() {
   const canUpdate = usePermission('dict:update')
   const canDelete = usePermission('dict:delete')
 
-  const [typeSearch, setTypeSearch] = useState('')
-  const [typeStatusFilter, setTypeStatusFilter] = useState<
-    'all' | 'active' | 'disabled'
-  >('all')
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null)
+  const [typeGlobalFilter, setTypeGlobalFilter] = useState('')
+  const [typeColumnFilters, setTypeColumnFilters] =
+    useState<ColumnFiltersState>([])
+  const [typeSorting, setTypeSorting] = useState<SortingState>([])
+  const [typeColumnVisibility, setTypeColumnVisibility] =
+    useState<VisibilityState>({})
+  const [itemGlobalFilter, setItemGlobalFilter] = useState('')
+  const [itemColumnFilters, setItemColumnFilters] =
+    useState<ColumnFiltersState>([])
+  const [itemSorting, setItemSorting] = useState<SortingState>([])
+  const [itemColumnVisibility, setItemColumnVisibility] =
+    useState<VisibilityState>({})
   const [createTypeOpen, setCreateTypeOpen] = useState(false)
   const [editType, setEditType] = useState<DictTypeItem | null>(null)
   const [deleteType, setDeleteType] = useState<DictTypeItem | null>(null)
@@ -81,35 +118,355 @@ export function SystemDictsPage() {
     enabled: canRead,
   })
 
-  const filteredTypes = useMemo(() => {
-    const q = typeSearch.trim().toLowerCase()
-    return (typesQuery.data ?? []).filter((item) => {
-      if (typeStatusFilter !== 'all' && item.status !== typeStatusFilter) {
-        return false
-      }
+  const hasTypeActions = canUpdate || canDelete
+
+  const typeColumns: ColumnDef<DictTypeItem>[] = [
+    {
+      accessorKey: 'name',
+      meta: { label: t('system.dicts.name') },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('system.dicts.name')} />
+      ),
+      cell: ({ row }) => (
+        <div className='flex items-center gap-1.5'>
+          <span className='font-medium'>{row.original.name}</span>
+          {row.original.is_system && (
+            <Badge variant='outline' className='text-[10px]'>
+              {t('system.dicts.systemBadge')}
+            </Badge>
+          )}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'code',
+      meta: { label: t('system.dicts.code') },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title={t('system.dicts.code')} />
+      ),
+      cell: ({ row }) => (
+        <code className='font-mono text-xs'>{row.original.code}</code>
+      ),
+    },
+    {
+      accessorKey: 'description',
+      meta: { label: t('system.dicts.typeDescription') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.typeDescription')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='block max-w-[260px] truncate text-xs text-muted-foreground'>
+          {row.original.description || '-'}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'item_count',
+      meta: { label: t('system.dicts.itemCountColumn') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.itemCountColumn')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-xs tabular-nums'>{row.original.item_count}</span>
+      ),
+    },
+    {
+      accessorKey: 'status',
+      meta: { label: t('system.common.status') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.common.status')}
+        />
+      ),
+      filterFn: matchesStatusFilter,
+      cell: ({ row }) => (
+        <Badge
+          variant={row.original.status === 'active' ? 'default' : 'secondary'}
+        >
+          {t(`system.common.${row.original.status}`)}
+        </Badge>
+      ),
+    },
+    ...(hasTypeActions
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }) => {
+              const dictType = row.original
+              const canDeleteRow = canDelete && !dictType.is_system
+              if (!canUpdate && !canDeleteRow) return null
+              return (
+                <div
+                  className='flex justify-end'
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant='ghost' className='h-8 w-8 p-0'>
+                        <MoreHorizontal className='h-4 w-4' />
+                        <span className='sr-only'>
+                          {t('system.common.actions')}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align='end' className='w-[180px]'>
+                      <DropdownMenuItem
+                        onClick={() => setSelectedTypeId(dictType.id)}
+                      >
+                        <ChevronRight className='mr-2 h-4 w-4' />
+                        {t('system.dicts.manageItems')}
+                      </DropdownMenuItem>
+                      {canUpdate ? (
+                        <DropdownMenuItem onClick={() => setEditType(dictType)}>
+                          <Pencil className='mr-2 h-4 w-4' />
+                          {t('system.common.edit')}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canDeleteRow ? (
+                        <>
+                          {canUpdate && <DropdownMenuSeparator />}
+                          <DropdownMenuItem
+                            className='text-destructive focus:text-destructive'
+                            onClick={() => setDeleteType(dictType)}
+                          >
+                            <Trash2 className='mr-2 h-4 w-4' />
+                            {t('system.common.delete')}
+                          </DropdownMenuItem>
+                        </>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<DictTypeItem>,
+        ]
+      : []),
+  ]
+
+  const typesTable = useReactTable({
+    data: typesQuery.data ?? [],
+    columns: typeColumns,
+    state: {
+      globalFilter: typeGlobalFilter,
+      columnFilters: typeColumnFilters,
+      sorting: typeSorting,
+      columnVisibility: typeColumnVisibility,
+    },
+    onGlobalFilterChange: setTypeGlobalFilter,
+    onColumnFiltersChange: setTypeColumnFilters,
+    onSortingChange: setTypeSorting,
+    onColumnVisibilityChange: setTypeColumnVisibility,
+    globalFilterFn: (row, _columnId, filterValue) => {
+      const q = String(filterValue ?? '')
+        .trim()
+        .toLowerCase()
       if (!q) return true
       return (
-        item.code.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q)
+        row.original.name.toLowerCase().includes(q) ||
+        row.original.code.toLowerCase().includes(q)
       )
-    })
-  }, [typesQuery.data, typeSearch, typeStatusFilter])
+    },
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
+  })
 
-  const activeType = useMemo(() => {
-    if (selectedTypeId) {
-      const matched = filteredTypes.find((item) => item.id === selectedTypeId)
-      if (matched) return matched
-    }
-    return filteredTypes[0] ?? null
-  }, [filteredTypes, selectedTypeId])
+  // 当前选中类型被筛选条件隐藏时回退到筛选结果首项，避免右侧表格展示已不可见的字典
+  const filteredTypes = typesTable
+    .getFilteredRowModel()
+    .rows.map((row) => row.original)
+  const activeType =
+    filteredTypes.find((item) => item.id === selectedTypeId) ??
+    filteredTypes[0] ??
+    null
 
   const showItemActions = canUpdate || canDelete
-  const itemColCount = 5 + (showItemActions ? 1 : 0)
 
   const itemsQuery = useQuery({
     queryKey: ['system-dict-items', activeType?.id],
     queryFn: () => sysconfigApi.listDictItems(activeType!.id),
     enabled: canRead && !!activeType,
+  })
+
+  const itemColumns: ColumnDef<DictItem>[] = [
+    {
+      accessorKey: 'label',
+      meta: { label: t('system.dicts.label') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.label')}
+        />
+      ),
+      cell: ({ row }) => (
+        <div className='flex items-center gap-2'>
+          {row.original.color && (
+            <span
+              className={cn(
+                'h-2.5 w-2.5 rounded-full',
+                COLOR_DOT_CLASSES[row.original.color]
+              )}
+            />
+          )}
+          <span className='font-medium'>{row.original.label}</span>
+          {row.original.is_system && (
+            <Badge variant='outline' className='text-[10px]'>
+              {t('system.dicts.systemBadge')}
+            </Badge>
+          )}
+        </div>
+      ),
+    },
+    {
+      accessorKey: 'value',
+      meta: { label: t('system.dicts.value') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.value')}
+        />
+      ),
+      cell: ({ row }) => (
+        <code className='font-mono text-xs'>{row.original.value}</code>
+      ),
+    },
+    {
+      accessorKey: 'sort_order',
+      meta: { label: t('system.dicts.sortOrder') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.sortOrder')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-xs tabular-nums'>{row.original.sort_order}</span>
+      ),
+    },
+    {
+      accessorKey: 'status',
+      meta: { label: t('system.common.status') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.common.status')}
+        />
+      ),
+      filterFn: matchesStatusFilter,
+      cell: ({ row }) => (
+        <Badge
+          variant={row.original.status === 'active' ? 'default' : 'secondary'}
+        >
+          {t(`system.common.${row.original.status}`)}
+        </Badge>
+      ),
+    },
+    {
+      accessorKey: 'remark',
+      meta: { label: t('system.dicts.remark') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.dicts.remark')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span
+          className='block max-w-[200px] truncate text-xs text-muted-foreground'
+          title={row.original.remark || undefined}
+        >
+          {row.original.remark || '-'}
+        </span>
+      ),
+    },
+    ...(showItemActions
+      ? [
+          {
+            id: 'actions',
+            cell: ({ row }) => {
+              const item = row.original
+              const canDeleteRow = canDelete && !item.is_system
+              if (!canUpdate && !canDeleteRow) return null
+              return (
+                <div className='flex justify-end'>
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant='ghost' className='h-8 w-8 p-0'>
+                        <MoreHorizontal className='h-4 w-4' />
+                        <span className='sr-only'>
+                          {t('system.common.actions')}
+                        </span>
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align='end' className='w-[160px]'>
+                      {canUpdate ? (
+                        <DropdownMenuItem onClick={() => setEditItem(item)}>
+                          <Pencil className='mr-2 h-4 w-4' />
+                          {t('system.common.edit')}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {canDeleteRow ? (
+                        <>
+                          {canUpdate && <DropdownMenuSeparator />}
+                          <DropdownMenuItem
+                            className='text-destructive focus:text-destructive'
+                            onClick={() => setDeleteItem(item)}
+                          >
+                            <Trash2 className='mr-2 h-4 w-4' />
+                            {t('system.common.delete')}
+                          </DropdownMenuItem>
+                        </>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            },
+          } satisfies ColumnDef<DictItem>,
+        ]
+      : []),
+  ]
+
+  const itemsTable = useReactTable({
+    data: itemsQuery.data ?? [],
+    columns: itemColumns,
+    state: {
+      globalFilter: itemGlobalFilter,
+      columnFilters: itemColumnFilters,
+      sorting: itemSorting,
+      columnVisibility: itemColumnVisibility,
+    },
+    onGlobalFilterChange: setItemGlobalFilter,
+    onColumnFiltersChange: setItemColumnFilters,
+    onSortingChange: setItemSorting,
+    onColumnVisibilityChange: setItemColumnVisibility,
+    globalFilterFn: (row, _columnId, filterValue) => {
+      const q = String(filterValue ?? '')
+        .trim()
+        .toLowerCase()
+      if (!q) return true
+      return (
+        row.original.label.toLowerCase().includes(q) ||
+        row.original.value.toLowerCase().includes(q)
+      )
+    },
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    getFacetedRowModel: getFacetedRowModel(),
+    getFacetedUniqueValues: getFacetedUniqueValues(),
   })
 
   const createTypeMutation = useMutation({
@@ -200,6 +557,11 @@ export function SystemDictsPage() {
     return <ForbiddenError />
   }
 
+  const statusFilterOptions = STATUS_FILTER_VALUES.map((status) => ({
+    label: t(`system.common.${status}`),
+    value: status as string,
+  }))
+
   return (
     <>
       <Header fixed>
@@ -232,324 +594,250 @@ export function SystemDictsPage() {
           </PermissionGuard>
         </div>
 
-        <div className='grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12'>
-          <Card className='lg:col-span-4'>
-            <CardHeader className='space-y-3 pb-3'>
-              <div className='flex items-center gap-2'>
-                <Input
-                  value={typeSearch}
-                  onChange={(e) => setTypeSearch(e.target.value)}
-                  placeholder={t('system.dicts.searchTypePlaceholder')}
-                  className='min-w-0 flex-1'
-                />
-                <Select
-                  value={typeStatusFilter}
-                  onValueChange={(v) =>
-                    setTypeStatusFilter(v as 'all' | 'active' | 'disabled')
-                  }
-                >
-                  <SelectTrigger
-                    className='w-28 shrink-0'
-                    aria-label={t('system.common.status')}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>
-                      {t('system.dicts.allStatuses')}
-                    </SelectItem>
-                    <SelectItem value='active'>
-                      {t('system.common.active')}
-                    </SelectItem>
-                    <SelectItem value='disabled'>
-                      {t('system.common.disabled')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardHeader>
-            <CardContent className='space-y-2'>
-              {typesQuery.isLoading ? (
-                <p className='py-6 text-center text-sm text-muted-foreground'>
-                  {t('system.common.loading')}
-                </p>
-              ) : typesQuery.isError ? (
-                <div className='flex flex-col items-center gap-2 py-6 text-center'>
-                  <p className='text-sm text-destructive'>
-                    {t('system.dicts.loadError')}
-                  </p>
-                  <Button
-                    size='sm'
-                    variant='outline'
-                    onClick={() => void typesQuery.refetch()}
-                  >
-                    {t('system.dicts.retry')}
-                  </Button>
-                </div>
-              ) : filteredTypes.length === 0 ? (
-                <p className='py-6 text-center text-sm text-muted-foreground'>
-                  {t('system.dicts.emptyTypes')}
-                </p>
-              ) : (
-                filteredTypes.map((dt) => {
-                  const isActive = activeType?.id === dt.id
-                  const isDisabled = dt.status === 'disabled'
-                  return (
-                    <div
-                      key={dt.id}
-                      role='button'
-                      tabIndex={0}
-                      aria-pressed={isActive}
-                      onClick={() => setSelectedTypeId(dt.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          setSelectedTypeId(dt.id)
-                        }
-                      }}
-                      className={cn(
-                        'flex cursor-pointer items-center justify-between gap-2 rounded-md border p-3 transition-colors',
-                        isActive
-                          ? 'border-primary bg-primary/5'
-                          : 'hover:bg-muted/50',
-                        isDisabled && 'opacity-70'
-                      )}
-                    >
-                      <div className='min-w-0 flex-1 space-y-0.5'>
-                        <div className='flex flex-wrap items-center gap-1.5'>
-                          <span className='truncate text-sm font-medium'>
-                            {dt.name}
-                          </span>
-                          {dt.is_system && (
-                            <Badge variant='outline' className='text-[10px]'>
-                              {t('system.dicts.systemBadge')}
-                            </Badge>
-                          )}
-                          {isDisabled && (
-                            <Badge variant='secondary' className='text-[10px]'>
-                              {t('system.common.disabled')}
-                            </Badge>
-                          )}
-                        </div>
-                        <div className='flex items-center gap-2 text-xs text-muted-foreground'>
-                          <code className='truncate font-mono'>{dt.code}</code>
-                          <span>·</span>
-                          <span>
-                            {t('system.dicts.itemCount', {
-                              count: dt.item_count,
-                            })}
-                          </span>
-                        </div>
-                      </div>
-                      <div
-                        className='flex shrink-0 items-center gap-0.5'
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {canUpdate && (
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            className='h-7 w-7'
-                            onClick={() => setEditType(dt)}
-                            aria-label={t('system.common.edit')}
-                          >
-                            <Pencil className='h-3.5 w-3.5' />
-                          </Button>
-                        )}
-                        {canDelete && !dt.is_system && (
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            className='h-7 w-7'
-                            onClick={() => setDeleteType(dt)}
-                            aria-label={t('system.common.delete')}
-                          >
-                            <Trash2 className='h-3.5 w-3.5 text-destructive' />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })
-              )}
-            </CardContent>
-          </Card>
+        <div className='flex flex-1 flex-col gap-4'>
+          <h3 className='text-lg font-semibold tracking-tight'>
+            {t('system.dicts.typesSectionTitle')}
+          </h3>
 
-          <Card className='lg:col-span-8'>
-            <CardHeader className='flex flex-row items-start justify-between gap-2 space-y-0'>
-              <div className='space-y-1'>
-                <div className='flex items-center gap-2'>
-                  <CardTitle>
-                    {activeType ? activeType.name : t('system.dicts.title')}
-                  </CardTitle>
-                  {activeType?.status === 'disabled' && (
-                    <Badge variant='secondary'>
-                      {t('system.common.disabled')}
-                    </Badge>
-                  )}
-                </div>
-                <CardDescription>
-                  {activeType
-                    ? `${activeType.code}${activeType.description ? ` · ${activeType.description}` : ''}`
-                    : t('system.dicts.selectTypeHint')}
-                </CardDescription>
-              </div>
-              {activeType && (
-                <PermissionGuard code='dict:create'>
-                  <Button size='sm' onClick={() => setCreateItemOpen(true)}>
-                    <Plus className='me-1 h-4 w-4' />
-                    {t('system.dicts.newItem')}
-                  </Button>
-                </PermissionGuard>
-              )}
-            </CardHeader>
-            <CardContent>
-              {!activeType ? (
-                <div className='flex h-40 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground'>
-                  {t('system.dicts.selectTypeHint')}
-                </div>
-              ) : (
-                <div className='overflow-hidden rounded-md border'>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('system.dicts.label')}</TableHead>
-                        <TableHead>{t('system.dicts.value')}</TableHead>
-                        <TableHead>{t('system.dicts.sortOrder')}</TableHead>
-                        <TableHead>{t('system.common.status')}</TableHead>
-                        <TableHead>{t('system.dicts.remark')}</TableHead>
-                        {(canUpdate || canDelete) && (
-                          <TableHead className='text-end'>
-                            {t('system.common.actions')}
-                          </TableHead>
-                        )}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {itemsQuery.isLoading ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={itemColCount}
-                            className='h-24 text-center'
-                          >
-                            {t('system.common.loading')}
-                          </TableCell>
-                        </TableRow>
-                      ) : itemsQuery.isError ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={itemColCount}
-                            className='h-24 text-center'
-                          >
-                            <div className='flex flex-col items-center gap-2'>
-                              <p className='text-sm text-destructive'>
-                                {t('system.dicts.loadError')}
-                              </p>
-                              <Button
-                                size='sm'
-                                variant='outline'
-                                onClick={() => void itemsQuery.refetch()}
-                              >
-                                {t('system.dicts.retry')}
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ) : (itemsQuery.data ?? []).length === 0 ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={itemColCount}
-                            className='h-24 text-center text-muted-foreground'
-                          >
-                            {t('system.dicts.emptyItems')}
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        (itemsQuery.data ?? []).map((item) => (
-                          <TableRow key={item.id}>
-                            <TableCell>
-                              <div className='flex items-center gap-2'>
-                                {item.color && (
-                                  <span
-                                    className={cn(
-                                      'h-2.5 w-2.5 rounded-full',
-                                      COLOR_DOT_CLASSES[item.color]
-                                    )}
-                                  />
-                                )}
-                                <span className='font-medium'>
-                                  {item.label}
-                                </span>
-                                {item.is_system && (
-                                  <Badge
-                                    variant='outline'
-                                    className='text-[10px]'
-                                  >
-                                    {t('system.dicts.systemBadge')}
-                                  </Badge>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <code className='font-mono text-xs'>
-                                {item.value}
-                              </code>
-                            </TableCell>
-                            <TableCell className='text-xs tabular-nums'>
-                              {item.sort_order}
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                variant={
-                                  item.status === 'active'
-                                    ? 'default'
-                                    : 'secondary'
-                                }
-                              >
-                                {t(`system.common.${item.status}`)}
-                              </Badge>
-                            </TableCell>
-                            <TableCell
-                              className='max-w-[200px] truncate text-xs text-muted-foreground'
-                              title={item.remark || undefined}
-                            >
-                              {item.remark || '-'}
-                            </TableCell>
-                            {(canUpdate || canDelete) && (
-                              <TableCell className='text-end'>
-                                <div className='inline-flex items-center gap-1'>
-                                  {canUpdate && (
-                                    <Button
-                                      size='icon'
-                                      variant='ghost'
-                                      onClick={() => setEditItem(item)}
-                                      aria-label={t('system.common.edit')}
-                                    >
-                                      <Pencil className='h-4 w-4' />
-                                    </Button>
-                                  )}
-                                  {canDelete && !item.is_system && (
-                                    <Button
-                                      size='icon'
-                                      variant='ghost'
-                                      onClick={() => setDeleteItem(item)}
-                                      aria-label={t('system.common.delete')}
-                                    >
-                                      <Trash2 className='h-4 w-4 text-destructive' />
-                                    </Button>
-                                  )}
-                                </div>
-                              </TableCell>
+          <DataTableToolbar
+            table={typesTable}
+            searchPlaceholder={t('system.dicts.searchTypePlaceholder')}
+            filters={[
+              {
+                columnId: 'status',
+                title: t('system.common.status'),
+                options: statusFilterOptions,
+              },
+            ]}
+          />
+
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                {typesTable.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead
+                        key={header.id}
+                        colSpan={header.colSpan}
+                        className='first:ps-2.5'
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
                             )}
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {typesQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={typeColumns.length}
+                      className='h-24 text-center'
+                    >
+                      {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : typesQuery.isError ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={typeColumns.length}
+                      className='h-24 text-center'
+                    >
+                      <div className='flex flex-col items-center gap-2'>
+                        <p className='text-sm text-destructive'>
+                          {t('system.dicts.loadError')}
+                        </p>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => void typesQuery.refetch()}
+                        >
+                          {t('system.dicts.retry')}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : typesTable.getRowModel().rows.length ? (
+                  typesTable.getRowModel().rows.map((row) => {
+                    const isActive = activeType?.id === row.original.id
+                    const isDisabled = row.original.status === 'disabled'
+                    return (
+                      <TableRow
+                        key={row.id}
+                        data-state={isActive ? 'selected' : undefined}
+                        onClick={() => setSelectedTypeId(row.original.id)}
+                        className={cn(
+                          'cursor-pointer',
+                          isActive && 'bg-muted/50',
+                          isDisabled && 'text-muted-foreground'
+                        )}
+                      >
+                        {row.getVisibleCells().map((cell) => (
+                          <TableCell key={cell.id} className='first:ps-2.5'>
+                            {flexRender(
+                              cell.column.columnDef.cell,
+                              cell.getContext()
+                            )}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    )
+                  })
+                ) : (
+                  <TableRow>
+                    <TableCell
+                      colSpan={typeColumns.length}
+                      className='h-24 text-center text-muted-foreground'
+                    >
+                      {t('system.dicts.emptyTypes')}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <DataTablePagination table={typesTable} />
+
+          <div className='flex flex-wrap items-end justify-between gap-2'>
+            <div className='space-y-1'>
+              <div className='flex items-center gap-2'>
+                <h3 className='text-lg font-semibold tracking-tight'>
+                  {activeType
+                    ? activeType.name
+                    : t('system.dicts.itemsSectionTitle')}
+                </h3>
+                {activeType?.status === 'disabled' && (
+                  <Badge variant='secondary'>
+                    {t('system.common.disabled')}
+                  </Badge>
+                )}
+              </div>
+              <p className='text-sm text-muted-foreground'>
+                {activeType
+                  ? `${activeType.code}${activeType.description ? ` · ${activeType.description}` : ''}`
+                  : t('system.dicts.selectTypeHint')}
+              </p>
+            </div>
+            {activeType && (
+              <PermissionGuard code='dict:create'>
+                <Button
+                  onClick={() => setCreateItemOpen(true)}
+                  className='space-x-1'
+                >
+                  <span>{t('system.dicts.newItem')}</span>
+                  <Plus size={18} />
+                </Button>
+              </PermissionGuard>
+            )}
+          </div>
+
+          {!activeType ? (
+            <div className='flex h-40 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground'>
+              {t('system.dicts.selectTypeHint')}
+            </div>
+          ) : (
+            <>
+              <DataTableToolbar
+                table={itemsTable}
+                searchPlaceholder={t('system.dicts.searchItemPlaceholder')}
+                filters={[
+                  {
+                    columnId: 'status',
+                    title: t('system.common.status'),
+                    options: statusFilterOptions,
+                  },
+                ]}
+              />
+
+              <div className='overflow-hidden rounded-md border'>
+                <Table>
+                  <TableHeader>
+                    {itemsTable.getHeaderGroups().map((headerGroup) => (
+                      <TableRow key={headerGroup.id}>
+                        {headerGroup.headers.map((header) => (
+                          <TableHead
+                            key={header.id}
+                            colSpan={header.colSpan}
+                            className='first:ps-2.5'
+                          >
+                            {header.isPlaceholder
+                              ? null
+                              : flexRender(
+                                  header.column.columnDef.header,
+                                  header.getContext()
+                                )}
+                          </TableHead>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {itemsQuery.isLoading ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={itemColumns.length}
+                          className='h-24 text-center'
+                        >
+                          {t('system.common.loading')}
+                        </TableCell>
+                      </TableRow>
+                    ) : itemsQuery.isError ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={itemColumns.length}
+                          className='h-24 text-center'
+                        >
+                          <div className='flex flex-col items-center gap-2'>
+                            <p className='text-sm text-destructive'>
+                              {t('system.dicts.loadError')}
+                            </p>
+                            <Button
+                              size='sm'
+                              variant='outline'
+                              onClick={() => void itemsQuery.refetch()}
+                            >
+                              {t('system.dicts.retry')}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : itemsTable.getRowModel().rows.length ? (
+                      itemsTable.getRowModel().rows.map((row) => (
+                        <TableRow key={row.id}>
+                          {row.getVisibleCells().map((cell) => (
+                            <TableCell key={cell.id} className='first:ps-2.5'>
+                              {flexRender(
+                                cell.column.columnDef.cell,
+                                cell.getContext()
+                              )}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell
+                          colSpan={itemColumns.length}
+                          className='h-24 text-center text-muted-foreground'
+                        >
+                          {t('system.dicts.emptyItems')}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <DataTablePagination table={itemsTable} className='mt-auto' />
+            </>
+          )}
         </div>
 
         {createTypeOpen && (
