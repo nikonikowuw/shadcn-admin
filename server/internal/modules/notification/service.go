@@ -206,9 +206,11 @@ func (s *Service) ListNotifications(ctx context.Context, userID uuid.UUID, q *Li
 	}
 	return ListResponse{
 		Items: items,
-		Total: total,
-		Page:  page,
-		Limit: limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     page,
+			PageSize: limit,
+		},
 	}, nil
 }
 
@@ -312,9 +314,11 @@ func (s *Service) ListAnnouncements(ctx context.Context, q *AnnouncementListQuer
 	}
 	return AnnouncementListResponse{
 		Items: items,
-		Total: total,
-		Page:  page,
-		Limit: limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     page,
+			PageSize: limit,
+		},
 	}, nil
 }
 

@@ -152,7 +152,10 @@ func (h *Handler) ListActiveAnnouncements(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []ActiveAnnouncementDTO{}
+	}
+	httpx.OK(w, ActiveAnnouncementListResponse{Items: items})
 	return nil
 }
 

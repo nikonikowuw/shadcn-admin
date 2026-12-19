@@ -41,7 +41,10 @@ func (h *Handler) ListPublicConfigs(w http.ResponseWriter, r *http.Request) erro
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []PublicConfigDTO{}
+	}
+	httpx.OK(w, PublicConfigListResponse{Items: items})
 	return nil
 }
 
@@ -51,7 +54,10 @@ func (h *Handler) ListConfigGroups(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, groups)
+	if groups == nil {
+		groups = []string{}
+	}
+	httpx.OK(w, ConfigGroupListResponse{Items: groups})
 	return nil
 }
 
@@ -79,7 +85,10 @@ func (h *Handler) ListConfigs(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []ConfigDTO{}
+	}
+	httpx.OK(w, ConfigListResponse{Items: items})
 	return nil
 }
 
@@ -135,7 +144,10 @@ func (h *Handler) LookupDictItems(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []DictLookupItemDTO{}
+	}
+	httpx.OK(w, DictLookupItemListResponse{Items: items})
 	return nil
 }
 
@@ -149,7 +161,10 @@ func (h *Handler) ListDictTypes(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []DictTypeDTO{}
+	}
+	httpx.OK(w, DictTypeListResponse{Items: items})
 	return nil
 }
 
@@ -208,7 +223,10 @@ func (h *Handler) ListDictItems(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, items)
+	if items == nil {
+		items = []DictItemDTO{}
+	}
+	httpx.OK(w, DictItemListResponse{Items: items})
 	return nil
 }
 

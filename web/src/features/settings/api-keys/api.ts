@@ -24,7 +24,8 @@ export interface CreateAPIKeyResponse extends APIKeyItem {
 }
 
 export const apiKeysApi = {
-  list: () => apiRequest<APIKeyItem[]>('/api-keys'),
+  list: () =>
+    apiRequest<{ items: APIKeyItem[] }>('/api-keys').then((res) => res.items),
   create: (data: CreateAPIKeyRequest) =>
     apiRequest<CreateAPIKeyResponse>('/api-keys', {
       method: 'POST',

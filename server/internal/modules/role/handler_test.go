@@ -133,11 +133,11 @@ func TestHandlerSetPermissionsValidationAndEmptyClear(t *testing.T) {
 		t.Fatalf("expected 204 for empty permission_ids clear, got %d: %s", clearRec.Code, clearRec.Body.String())
 	}
 
-	// GET permissions returns [] JSON array, not null.
+	// GET permissions returns {"permission_ids":[]}, not null.
 	getRec := httptest.NewRecorder()
 	r.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/roles/"+created.ID.String()+"/permissions", nil))
-	if getRec.Code != http.StatusOK || strings.TrimSpace(getRec.Body.String()) != "[]" {
-		t.Fatalf("expected 200 [], got %d: %s", getRec.Code, getRec.Body.String())
+	if getRec.Code != http.StatusOK || strings.TrimSpace(getRec.Body.String()) != `{"permission_ids":[]}` {
+		t.Fatalf(`expected 200 {"permission_ids":[]}, got %d: %s`, getRec.Code, getRec.Body.String())
 	}
 }
 

@@ -283,11 +283,11 @@ func TestHandlerSessions(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var listed []ActiveSessionResponse
+	var listed SessionsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
 		t.Fatalf("decode sessions: %v", err)
 	}
-	if len(listed) != 2 || !listed[0].IsCurrent || listed[1].IsCurrent {
+	if len(listed.Items) != 2 || !listed.Items[0].IsCurrent || listed.Items[1].IsCurrent {
 		t.Fatalf("unexpected session list: %+v", listed)
 	}
 

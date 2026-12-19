@@ -277,9 +277,11 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, canReadAll bool, q
 
 	return TaskListResponse{
 		Items: items,
-		Total: total,
-		Page:  page,
-		Limit: limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     page,
+			PageSize: limit,
+		},
 	}, nil
 }
 

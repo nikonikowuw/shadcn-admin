@@ -246,7 +246,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
     data: query.data?.items ?? [],
     columns,
     defaultColumn: { enableSorting: false },
-    rowCount: query.data?.total ?? 0,
+    rowCount: query.data?.pagination.total ?? 0,
     state: { pagination, globalFilter, columnFilters, columnVisibility },
     manualPagination: true,
     manualFiltering: true,

@@ -65,11 +65,15 @@ export interface OperationLogItem {
   created_at: string
 }
 
-export interface OperationLogListResponse {
-  items: OperationLogItem[]
+export interface PaginationMeta {
   total: number
   page: number
-  limit: number
+  page_size: number
+}
+
+export interface OperationLogListResponse {
+  items: OperationLogItem[]
+  pagination: PaginationMeta
 }
 
 export interface LoginLogItem {
@@ -87,9 +91,7 @@ export interface LoginLogItem {
 
 export interface LoginLogListResponse {
   items: LoginLogItem[]
-  total: number
-  page: number
-  limit: number
+  pagination: PaginationMeta
 }
 
 export const systemApi = {
@@ -141,7 +143,8 @@ export const systemApi = {
     }),
 
   // Roles
-  listRoles: () => apiRequest<RoleItem[]>('/roles'),
+  listRoles: () =>
+    apiRequest<{ items: RoleItem[] }>('/roles').then((res) => res.items),
   createRole: (body: {
     code: string
     name: string
@@ -163,7 +166,9 @@ export const systemApi = {
   deleteRole: (id: string) =>
     apiRequest<void>(`/roles/${id}`, { method: 'DELETE' }),
   getRolePermissions: (id: string) =>
-    apiRequest<string[]>(`/roles/${id}/permissions`),
+    apiRequest<{ permission_ids: string[] }>(`/roles/${id}/permissions`).then(
+      (res) => res.permission_ids
+    ),
   setRolePermissions: (id: string, permission_ids: string[]) =>
     apiRequest<void>(`/roles/${id}/permissions`, {
       method: 'PUT',
@@ -171,7 +176,10 @@ export const systemApi = {
     }),
 
   // Permissions
-  listPermissionTree: () => apiRequest<PermissionNode[]>('/permissions/tree'),
+  listPermissionTree: () =>
+    apiRequest<{ items: PermissionNode[] }>('/permissions/tree').then(
+      (res) => res.items
+    ),
   createPermission: (body: {
     parent_id?: string | null
     code: string

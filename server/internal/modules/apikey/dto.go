@@ -27,6 +27,11 @@ type Response struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// ListResponse wraps a user's API keys in a named JSON object.
+type ListResponse struct {
+	Items []Response `json:"items"`
+}
+
 // CreateResponse includes the raw secret key, returned only once at creation time.
 type CreateResponse struct {
 	Response

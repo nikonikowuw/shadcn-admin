@@ -37,9 +37,11 @@ export interface AsyncTaskDTO {
 
 export interface AsyncTaskListResponse {
   items: AsyncTaskDTO[]
-  total: number
-  page: number
-  limit: number
+  pagination: {
+    total: number
+    page: number
+    page_size: number
+  }
 }
 
 export interface AsyncTaskListParams {

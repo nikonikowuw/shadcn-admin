@@ -101,11 +101,11 @@ func TestHandlerCRUDAndLocalizedErrors(t *testing.T) {
 	store := newStubPermissionStore()
 	r := newTestPermissionRouter(t, store)
 
-	// Empty tree returns [] JSON array, not null.
+	// Empty tree returns {"items":[]}, not null.
 	emptyRec := httptest.NewRecorder()
 	r.ServeHTTP(emptyRec, httptest.NewRequest(http.MethodGet, "/permissions/tree", nil))
-	if emptyRec.Code != http.StatusOK || strings.TrimSpace(emptyRec.Body.String()) != "[]" {
-		t.Fatalf("expected 200 [], got %d: %s", emptyRec.Code, emptyRec.Body.String())
+	if emptyRec.Code != http.StatusOK || strings.TrimSpace(emptyRec.Body.String()) != `{"items":[]}` {
+		t.Fatalf(`expected 200 {"items":[]}, got %d: %s`, emptyRec.Code, emptyRec.Body.String())
 	}
 
 	// Create root -> 201.

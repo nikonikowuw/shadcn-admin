@@ -17,9 +17,11 @@ export interface NotificationItem {
 
 export interface NotificationListResponse {
   items: NotificationItem[]
-  total: number
-  page: number
-  limit: number
+  pagination: {
+    total: number
+    page: number
+    page_size: number
+  }
 }
 
 export interface UnreadCountResponse {
@@ -102,7 +104,9 @@ export const notificationsApi = {
     }),
 
   listActiveAnnouncements: () =>
-    apiRequest<ActiveAnnouncementItem[]>('/announcements/active'),
+    apiRequest<{ items: ActiveAnnouncementItem[] }>(
+      '/announcements/active'
+    ).then((res) => res.items),
 
   markAnnouncementRead: (id: string) =>
     apiRequest<void>(`/announcements/${encodeURIComponent(id)}/read`, {

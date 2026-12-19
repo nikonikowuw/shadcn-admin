@@ -190,9 +190,11 @@ func TestMCPToolsPermissionsValidationAndAnnotations(t *testing.T) {
 				Module: "user",
 				Method: http.MethodPost,
 			}},
-			Total: 1,
-			Page:  1,
-			Limit: 10,
+			Pagination: auditlog.PaginationMeta{
+				Total:    1,
+				Page:     1,
+				PageSize: 10,
+			},
 		},
 	}
 	checker := &stubPermChecker{allow: true}

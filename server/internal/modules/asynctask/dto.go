@@ -84,12 +84,17 @@ type TaskListFilter struct {
 	Limit     int
 }
 
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
 // TaskListResponse is the paginated response returned by GET /api/v1/tasks.
 type TaskListResponse struct {
-	Items []TaskDTO `json:"items"`
-	Total int64     `json:"total"`
-	Page  int       `json:"page"`
-	Limit int       `json:"limit"`
+	Items      []TaskDTO      `json:"items"`
+	Pagination PaginationMeta `json:"pagination"`
 }
 
 // Event is the compact JSON payload broadcast over PostgreSQL NOTIFY and SSE.

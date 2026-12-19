@@ -65,12 +65,17 @@ type ListQuery struct {
 	Read     string `form:"read" validate:"omitempty,oneof=all read unread"`
 }
 
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
 // ListResponse returns paginated personal notifications.
 type ListResponse struct {
-	Items []DTO `json:"items"`
-	Total int64 `json:"total"`
-	Page  int   `json:"page"`
-	Limit int   `json:"limit"`
+	Items      []DTO          `json:"items"`
+	Pagination PaginationMeta `json:"pagination"`
 }
 
 // UnreadCountResponse summarizes unread personal notifications and active announcements.
@@ -93,6 +98,11 @@ type ActiveAnnouncementDTO struct {
 	ReadAt    *time.Time `json:"read_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// ActiveAnnouncementListResponse wraps active announcements in a named JSON object.
+type ActiveAnnouncementListResponse struct {
+	Items []ActiveAnnouncementDTO `json:"items"`
 }
 
 // AnnouncementDTO represents a full announcement row for admin management.
@@ -122,10 +132,8 @@ type AnnouncementListQuery struct {
 
 // AnnouncementListResponse returns paginated announcements for administrators.
 type AnnouncementListResponse struct {
-	Items []AnnouncementDTO `json:"items"`
-	Total int64             `json:"total"`
-	Page  int               `json:"page"`
-	Limit int               `json:"limit"`
+	Items      []AnnouncementDTO `json:"items"`
+	Pagination PaginationMeta    `json:"pagination"`
 }
 
 // CreateAnnouncementRequest validates POST /api/v1/announcements.

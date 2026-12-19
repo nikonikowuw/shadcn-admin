@@ -102,6 +102,11 @@ type ActiveSessionResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// SessionsResponse wraps active refresh sessions in a named JSON object.
+type SessionsResponse struct {
+	Items []ActiveSessionResponse `json:"items"`
+}
+
 func toUserResponse(u *authdb.User) UserResponse {
 	var avatarURL string
 	if u.AvatarFileID != nil && *u.AvatarFileID != uuid.Nil {

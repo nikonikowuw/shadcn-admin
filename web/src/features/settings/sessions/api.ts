@@ -10,7 +10,10 @@ export interface ActiveSessionItem {
 }
 
 export const sessionsApi = {
-  list: () => apiRequest<ActiveSessionItem[]>('/auth/sessions'),
+  list: () =>
+    apiRequest<{ items: ActiveSessionItem[] }>('/auth/sessions').then(
+      (res) => res.items
+    ),
   revoke: (id: string) =>
     apiRequest<void>(`/auth/sessions/${id}`, {
       method: 'DELETE',

@@ -211,8 +211,11 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if sessions == nil {
+		sessions = []ActiveSessionResponse{}
+	}
 
-	httpx.OK(w, sessions)
+	httpx.OK(w, SessionsResponse{Items: sessions})
 	return nil
 }
 

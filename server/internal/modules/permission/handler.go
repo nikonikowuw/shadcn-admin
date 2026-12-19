@@ -36,7 +36,10 @@ func (h *Handler) ListTree(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, tree)
+	if tree == nil {
+		tree = []*Node{}
+	}
+	httpx.OK(w, TreeResponse{Items: tree})
 	return nil
 }
 

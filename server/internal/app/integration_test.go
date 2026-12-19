@@ -393,11 +393,11 @@ func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
 	if treeRec.Code != http.StatusOK {
 		t.Fatalf("expected permissions tree 200, got %d: %s", treeRec.Code, treeRec.Body.String())
 	}
-	var permTree []*permission.Node
+	var permTree permission.TreeResponse
 	if err := json.Unmarshal(treeRec.Body.Bytes(), &permTree); err != nil {
 		t.Fatalf("decode permission tree: %v", err)
 	}
-	permIDs := findPermissionIDs(permTree, "user:read", "role:read")
+	permIDs := findPermissionIDs(permTree.Items, "user:read", "role:read")
 	if len(permIDs) != 2 {
 		t.Fatalf("expected user:read and role:read in seeded permissions, got %+v", permIDs)
 	}
@@ -514,9 +514,9 @@ func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
 	if listKeysRec.Code != http.StatusOK {
 		t.Fatalf("expected list api-keys 200, got %d", listKeysRec.Code)
 	}
-	var listedKeys []apikey.Response
+	var listedKeys apikey.ListResponse
 	_ = json.Unmarshal(listKeysRec.Body.Bytes(), &listedKeys)
-	if len(listedKeys) != 1 || listedKeys[0].LastUsedAt == nil {
+	if len(listedKeys.Items) != 1 || listedKeys.Items[0].LastUsedAt == nil {
 		t.Fatalf("expected key1 last_used_at to be populated, got %+v", listedKeys)
 	}
 
@@ -619,7 +619,7 @@ func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(mcpToolText(t, auditOK)), &auditOut); err != nil {
 		t.Fatalf("decode MCP list_audit_logs response: %v", err)
 	}
-	if auditOut.Total != 1 || len(auditOut.Items) != 1 || auditOut.Items[0].ID != seededLogID {
-		t.Fatalf("expected seeded operation log %s, got total=%d items=%+v", seededLogID, auditOut.Total, auditOut.Items)
+	if auditOut.Pagination.Total != 1 || len(auditOut.Items) != 1 || auditOut.Items[0].ID != seededLogID {
+		t.Fatalf("expected seeded operation log %s, got total=%d items=%+v", seededLogID, auditOut.Pagination.Total, auditOut.Items)
 	}
 }

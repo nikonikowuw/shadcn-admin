@@ -28,6 +28,36 @@ type PublicConfigDTO struct {
 	ValueType string `json:"value_type"`
 }
 
+// ConfigListResponse wraps system parameters in a named JSON object.
+type ConfigListResponse struct {
+	Items []ConfigDTO `json:"items"`
+}
+
+// PublicConfigListResponse wraps public system parameters in a named JSON object.
+type PublicConfigListResponse struct {
+	Items []PublicConfigDTO `json:"items"`
+}
+
+// ConfigGroupListResponse wraps distinct config group names in a named JSON object.
+type ConfigGroupListResponse struct {
+	Items []string `json:"items"`
+}
+
+// DictTypeListResponse wraps dictionary types in a named JSON object.
+type DictTypeListResponse struct {
+	Items []DictTypeDTO `json:"items"`
+}
+
+// DictItemListResponse wraps dictionary items in a named JSON object.
+type DictItemListResponse struct {
+	Items []DictItemDTO `json:"items"`
+}
+
+// DictLookupItemListResponse wraps active lookup dictionary items in a named JSON object.
+type DictLookupItemListResponse struct {
+	Items []DictLookupItemDTO `json:"items"`
+}
+
 // ListConfigsQuery filters system parameters.
 type ListConfigsQuery struct {
 	Group  string `form:"group" validate:"omitempty,max=64"`

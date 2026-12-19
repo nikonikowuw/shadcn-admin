@@ -50,9 +50,11 @@ func (s *Service) ListOperationLogs(ctx context.Context, f *OperationLogFilter) 
 	}
 	return OperationLogListResponse{
 		Items: items,
-		Total: total,
-		Page:  f.Page,
-		Limit: f.Limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     f.Page,
+			PageSize: f.Limit,
+		},
 	}, nil
 }
 
@@ -88,9 +90,11 @@ func (s *Service) ListLoginLogs(ctx context.Context, f LoginLogFilter) (LoginLog
 	}
 	return LoginLogListResponse{
 		Items: items,
-		Total: total,
-		Page:  f.Page,
-		Limit: f.Limit,
+		Pagination: PaginationMeta{
+			Total:    total,
+			Page:     f.Page,
+			PageSize: f.Limit,
+		},
 	}, nil
 }
 

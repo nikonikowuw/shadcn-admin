@@ -246,15 +246,15 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List search: %v", err)
 	}
-	if listed.Total != 1 || len(listed.Items) != 1 || listed.Items[0].ID != created.ID {
+	if listed.Pagination.Total != 1 || len(listed.Items) != 1 || listed.Items[0].ID != created.ID {
 		t.Fatalf("unexpected search result: %+v", listed)
 	}
 	none, err := svc.List(ctx, userA, false, &TaskListQuery{Search: "%", Page: 1, Limit: 20}, i18n.LocaleEnUS)
 	if err != nil {
 		t.Fatalf("List escaped search: %v", err)
 	}
-	if none.Total != 0 {
-		t.Fatalf("expected literal %% search to match nothing, got %d", none.Total)
+	if none.Pagination.Total != 0 {
+		t.Fatalf("expected literal %% search to match nothing, got %d", none.Pagination.Total)
 	}
 
 	// Verify at least one real PG NOTIFY event arrived for userA.

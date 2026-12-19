@@ -48,7 +48,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		h.res.WriteError(w, r, err)
 		return
 	}
-	httpx.OK(w, keys)
+	if keys == nil {
+		keys = []Response{}
+	}
+	httpx.OK(w, ListResponse{Items: keys})
 }
 
 // Create issues a new personal API key for the authenticated user.

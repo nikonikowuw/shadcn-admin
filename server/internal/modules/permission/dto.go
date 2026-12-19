@@ -32,6 +32,11 @@ type Node struct {
 	Children []*Node `json:"children"`
 }
 
+// TreeResponse wraps the permission tree in a named JSON object.
+type TreeResponse struct {
+	Items []*Node `json:"items"`
+}
+
 // OptionalUUID records whether the parent_id field was present in a JSON payload so an
 // explicit null (promote to root) can be distinguished from an omitted field (leave unchanged).
 type OptionalUUID struct {

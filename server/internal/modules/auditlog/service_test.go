@@ -92,8 +92,8 @@ func TestServiceNormalizationAndNotFoundMapping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListOperationLogs: %v", err)
 	}
-	if opResp.Page != maxAuditPage || opResp.Limit != 20 {
-		t.Fatalf("expected clamped page=%d limit=20, got page=%d limit=%d", maxAuditPage, opResp.Page, opResp.Limit)
+	if opResp.Pagination.Page != maxAuditPage || opResp.Pagination.PageSize != 20 {
+		t.Fatalf("expected clamped page=%d page_size=20, got page=%d page_size=%d", maxAuditPage, opResp.Pagination.Page, opResp.Pagination.PageSize)
 	}
 	if store.lastOpFilter.Method != "POST" || store.lastOpFilter.Status != "success" || store.lastOpFilter.Search != "/users" {
 		t.Fatalf("unexpected normalized op filter: %+v", store.lastOpFilter)
@@ -109,8 +109,8 @@ func TestServiceNormalizationAndNotFoundMapping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListLoginLogs: %v", err)
 	}
-	if loginResp.Page != 1 || loginResp.Limit != 20 {
-		t.Fatalf("expected page=1 limit=20, got page=%d limit=%d", loginResp.Page, loginResp.Limit)
+	if loginResp.Pagination.Page != 1 || loginResp.Pagination.PageSize != 20 {
+		t.Fatalf("expected page=1 page_size=20, got page=%d page_size=%d", loginResp.Pagination.Page, loginResp.Pagination.PageSize)
 	}
 	if store.lastLoginFilter.Event != "login" || store.lastLoginFilter.Status != "failed" {
 		t.Fatalf("unexpected normalized login filter: %+v", store.lastLoginFilter)

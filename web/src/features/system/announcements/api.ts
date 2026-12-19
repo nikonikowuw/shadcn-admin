@@ -20,9 +20,11 @@ export interface AnnouncementItem {
 
 export interface AnnouncementListResponse {
   items: AnnouncementItem[]
-  total: number
-  page: number
-  limit: number
+  pagination: {
+    total: number
+    page: number
+    page_size: number
+  }
 }
 
 export interface AnnouncementPayload {

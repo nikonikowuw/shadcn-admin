@@ -188,15 +188,19 @@ describe('SystemAuditLogsPage', () => {
     authState.permissions = []
     listOperationLogsMock.mockResolvedValue({
       items: sampleOperationLogs,
-      total: 1,
-      page: 1,
-      limit: 20,
+      pagination: {
+        total: 1,
+        page: 1,
+        page_size: 20,
+      },
     })
     listLoginLogsMock.mockResolvedValue({
       items: sampleLoginLogs,
-      total: 1,
-      page: 1,
-      limit: 20,
+      pagination: {
+        total: 1,
+        page: 1,
+        page_size: 20,
+      },
     })
   })
 

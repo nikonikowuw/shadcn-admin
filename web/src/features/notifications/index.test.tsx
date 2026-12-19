@@ -86,9 +86,11 @@ describe('notifications feature', () => {
           created_at: '2026-04-01T08:00:00Z',
         },
       ],
-      total: 1,
-      page: 1,
-      limit: 20,
+      pagination: {
+        total: 1,
+        page: 1,
+        page_size: 20,
+      },
     })
     vi.mocked(notificationsApi.listActiveAnnouncements).mockResolvedValue([
       {

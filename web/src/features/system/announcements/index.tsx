@@ -630,7 +630,7 @@ export function SystemAnnouncementsPage() {
     data: listQuery.data?.items ?? [],
     columns,
     defaultColumn: { enableSorting: false },
-    rowCount: listQuery.data?.total ?? 0,
+    rowCount: listQuery.data?.pagination.total ?? 0,
     getRowId: (row) => row.id,
     enableRowSelection: canBulk,
     state: {

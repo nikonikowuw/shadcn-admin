@@ -34,7 +34,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.OK(w, roles)
+	if roles == nil {
+		roles = []DTO{}
+	}
+	httpx.OK(w, ListResponse{Items: roles})
 	return nil
 }
 
@@ -96,7 +99,7 @@ func (h *Handler) GetPermissions(w http.ResponseWriter, r *http.Request) error {
 	if ids == nil {
 		ids = []uuid.UUID{}
 	}
-	httpx.OK(w, ids)
+	httpx.OK(w, PermissionIDsResponse{PermissionIDs: ids})
 	return nil
 }
 

@@ -26,12 +26,17 @@ type OperationLogDTO struct {
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
 // OperationLogListResponse is the paginated response for operation logs.
 type OperationLogListResponse struct {
-	Items []OperationLogDTO `json:"items"`
-	Total int64             `json:"total"`
-	Page  int               `json:"page"`
-	Limit int               `json:"limit"`
+	Items      []OperationLogDTO `json:"items"`
+	Pagination PaginationMeta    `json:"pagination"`
 }
 
 // OperationLogQuery binds and validates query parameters for listing operation logs.
@@ -70,10 +75,8 @@ type LoginLogDTO struct {
 
 // LoginLogListResponse is the paginated response for login logs.
 type LoginLogListResponse struct {
-	Items []LoginLogDTO `json:"items"`
-	Total int64         `json:"total"`
-	Page  int           `json:"page"`
-	Limit int           `json:"limit"`
+	Items      []LoginLogDTO  `json:"items"`
+	Pagination PaginationMeta `json:"pagination"`
 }
 
 // LoginLogQuery binds and validates query parameters for listing login logs.

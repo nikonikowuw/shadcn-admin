@@ -405,7 +405,7 @@ export function SystemTasksPage() {
     data: tasksQuery.data?.items ?? [],
     columns,
     defaultColumn: { enableSorting: false },
-    rowCount: tasksQuery.data?.total ?? 0,
+    rowCount: tasksQuery.data?.pagination.total ?? 0,
     state: { pagination, globalFilter, columnFilters, columnVisibility },
     manualPagination: true,
     manualFiltering: true,

@@ -152,7 +152,7 @@ export function NotificationsPage() {
   })
 
   const items = listData?.items ?? []
-  const total = listData?.total ?? 0
+  const total = listData?.pagination.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const totalUnread = unread?.total ?? 0
 

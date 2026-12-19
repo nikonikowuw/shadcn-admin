@@ -20,6 +20,16 @@ type DTO struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// ListResponse wraps the list of roles in a named JSON object.
+type ListResponse struct {
+	Items []DTO `json:"items"`
+}
+
+// PermissionIDsResponse wraps a role's assigned permission IDs in a named JSON object.
+type PermissionIDsResponse struct {
+	PermissionIDs []uuid.UUID `json:"permission_ids"`
+}
+
 // CreateRequest is the payload for creating a role.
 type CreateRequest struct {
 	Code        string `json:"code" validate:"required,min=2,max=50"`

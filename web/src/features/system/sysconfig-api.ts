@@ -193,13 +193,16 @@ export const sysconfigApi = {
     if (params?.group) sp.set('group', params.group)
     if (params?.search) sp.set('search', params.search)
     const qs = sp.toString()
-    return apiRequest<SysConfigItem[]>(`/configs${qs ? `?${qs}` : ''}`)
+    return apiRequest<{ items: SysConfigItem[] }>(
+      `/configs${qs ? `?${qs}` : ''}`
+    ).then((res) => res.items)
   },
-  listConfigGroups: () => apiRequest<string[]>('/configs/groups'),
+  listConfigGroups: () =>
+    apiRequest<{ items: string[] }>('/configs/groups').then((res) => res.items),
   listPublicConfigs: () =>
-    apiRequest<PublicSysConfigItem[]>('/configs/public', {
+    apiRequest<{ items: PublicSysConfigItem[] }>('/configs/public', {
       skipAuthRefresh: true,
-    }),
+    }).then((res) => res.items),
   createConfig: (body: {
     key: string
     value: string
@@ -231,13 +234,17 @@ export const sysconfigApi = {
 
   // Data Dictionaries
   lookupDict: (code: string) =>
-    apiRequest<DictLookupItem[]>(`/dicts/lookup/${encodeURIComponent(code)}`),
+    apiRequest<{ items: DictLookupItem[] }>(
+      `/dicts/lookup/${encodeURIComponent(code)}`
+    ).then((res) => res.items),
   listDictTypes: (params?: { search?: string; status?: string }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.status) sp.set('status', params.status)
     const qs = sp.toString()
-    return apiRequest<DictTypeItem[]>(`/dicts/types${qs ? `?${qs}` : ''}`)
+    return apiRequest<{ items: DictTypeItem[] }>(
+      `/dicts/types${qs ? `?${qs}` : ''}`
+    ).then((res) => res.items)
   },
   createDictType: (body: {
     code: string
@@ -264,7 +271,9 @@ export const sysconfigApi = {
   deleteDictType: (id: string) =>
     apiRequest<void>(`/dicts/types/${id}`, { method: 'DELETE' }),
   listDictItems: (typeId: string) =>
-    apiRequest<DictItem[]>(`/dicts/types/${typeId}/items`),
+    apiRequest<{ items: DictItem[] }>(`/dicts/types/${typeId}/items`).then(
+      (res) => res.items
+    ),
   createDictItem: (
     typeId: string,
     body: {
