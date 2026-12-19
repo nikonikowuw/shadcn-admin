@@ -11,30 +11,19 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import type { LoginLogItem, OperationLogItem } from '../../api'
+import {
+  getActionLabel,
+  getModuleLabel,
+  getRoleLabel,
+  methodBadgeClass,
+  statusBadgeClass,
+} from '../audit-log-meta'
 import { JsonViewer } from './json-viewer'
-
-function methodBadgeClass(method: string): string {
-  switch (method.toUpperCase()) {
-    case 'POST':
-      return 'bg-emerald-500/12 text-emerald-700 border-emerald-500/25 dark:text-emerald-300'
-    case 'PUT':
-    case 'PATCH':
-      return 'bg-amber-500/12 text-amber-700 border-amber-500/25 dark:text-amber-300'
-    case 'DELETE':
-      return 'bg-rose-500/12 text-rose-700 border-rose-500/25 dark:text-rose-300'
-    default:
-      return 'bg-sky-500/12 text-sky-700 border-sky-500/25 dark:text-sky-300'
-  }
-}
 
 function StatusPill({ ok, label }: { ok: boolean; label: string | number }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${
-        ok
-          ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-          : 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-      }`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${statusBadgeClass(ok)}`}
     >
       <span
         className={`h-2 w-2 rounded-full ${
@@ -205,8 +194,11 @@ export function OperationLogDetailSheet({
             <dl className='space-y-1'>
               <InfoRow
                 label={t('system.auditLogs.columns.module')}
-                value={log.module || '-'}
-                mono
+                value={getModuleLabel(t, log.module)}
+              />
+              <InfoRow
+                label={t('system.auditLogs.columns.action')}
+                value={getActionLabel(t, log.action)}
               />
               <InfoRow
                 label={t('system.auditLogs.detail.requestId')}
@@ -224,7 +216,7 @@ export function OperationLogDetailSheet({
               />
               <InfoRow
                 label={t('system.auditLogs.detail.userRole')}
-                value={log.user_role || '-'}
+                value={getRoleLabel(t, log.user_role)}
               />
               <InfoRow
                 label={t('system.auditLogs.columns.clientIp')}
@@ -311,7 +303,6 @@ export function LoginLogDetailSheet({
                 value={t(`system.auditLogs.events.${log.event}`, {
                   defaultValue: log.event,
                 })}
-                mono
               />
               <InfoRow
                 label={t('system.auditLogs.columns.email')}

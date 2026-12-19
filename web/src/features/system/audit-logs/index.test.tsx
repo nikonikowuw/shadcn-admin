@@ -283,4 +283,50 @@ describe('SystemAuditLogsPage', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Operation Logs' }))
     await expect.element(searchInput).toHaveValue('req-op-1')
   })
+
+  it('localizes module, action, and role labels in zh-CN including kebab-case keys', async () => {
+    await setAppLocale('zh-CN')
+    authState.permissions = ['audit_log:read']
+    listOperationLogsMock.mockResolvedValue({
+      items: [
+        ...sampleOperationLogs,
+        {
+          ...sampleOperationLogs[0],
+          id: 'op-2',
+          module: 'api-keys',
+          path: '/api/v1/api-keys',
+        },
+        {
+          ...sampleOperationLogs[0],
+          id: 'op-3',
+          module: 'files',
+          path: '/api/v1/files',
+        },
+      ],
+      pagination: {
+        total: 3,
+        page: 1,
+        page_size: 20,
+      },
+    })
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('用户')).toBeInTheDocument()
+    await expect.element(screen.getByText('API 密钥')).toBeInTheDocument()
+    await expect.element(screen.getByText('文件存储')).toBeInTheDocument()
+
+    // Open detail sheet for the first row and verify localized module/action/role
+    const viewButtons = screen.getByRole('button', { name: '查看' })
+    await userEvent.click(viewButtons.first())
+
+    await expect.element(screen.getByText('操作日志详情')).toBeInTheDocument()
+    await expect.element(screen.getByText('创建')).toBeInTheDocument()
+    await expect.element(screen.getByText('管理员')).toBeInTheDocument()
+  })
 })

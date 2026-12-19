@@ -28,6 +28,7 @@ import {
   DataTableToolbar,
 } from '@/components/data-table'
 import { systemApi, type LoginLogItem } from '../../api'
+import { statusBadgeClass } from '../audit-log-meta'
 import { LoginLogDetailSheet } from './audit-log-detail-sheets'
 
 const SINGLE_SELECT_FILTER_IDS = new Set(['event'])
@@ -185,9 +186,8 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       ),
       cell: ({ row }) => (
         <Badge
-          variant={
-            row.original.status === 'success' ? 'default' : 'destructive'
-          }
+          variant='outline'
+          className={statusBadgeClass(row.original.status === 'success')}
         >
           {t(`system.auditLogs.statuses.${row.original.status}`, {
             defaultValue: row.original.status,

@@ -173,6 +173,7 @@
     "columns": {
       "time": "时间",
       "module": "模块",
+      "action": "操作",
       "method": "方法",
       "path": "路径",
       "status": "状态",
@@ -205,10 +206,27 @@
       "users": "用户",
       "roles": "角色",
       "permissions": "权限",
-      "apiKeys": "API 密钥",
+      "api-keys": "API 密钥",
       "auth": "认证",
       "configs": "系统参数",
-      "dicts": "数据字典"
+      "dicts": "数据字典",
+      "files": "文件存储",
+      "tasks": "异步任务",
+      "audit-logs": "审计日志",
+      "notifications": "通知消息",
+      "announcements": "系统公告",
+      "dashboard": "仪表盘"
+    },
+    "actions": {
+      "create": "创建",
+      "update": "更新",
+      "delete": "删除",
+      "revoke": "吊销"
+    },
+    "roles": {
+      "super_admin": "超级管理员",
+      "admin": "管理员",
+      "user": "普通用户"
     },
     "events": {
       "login": "登录",

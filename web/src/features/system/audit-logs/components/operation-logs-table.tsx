@@ -28,6 +28,12 @@ import {
   DataTableToolbar,
 } from '@/components/data-table'
 import { systemApi, type OperationLogItem } from '../../api'
+import {
+  AUDIT_MODULE_KEYS,
+  getModuleLabel,
+  methodBadgeClass,
+  statusBadgeClass,
+} from '../audit-log-meta'
 import { OperationLogDetailSheet } from './audit-log-detail-sheets'
 
 const SINGLE_SELECT_FILTER_IDS = new Set(['module', 'method'])
@@ -181,7 +187,9 @@ export function OperationLogsTable({
         />
       ),
       cell: ({ row }) => (
-        <Badge variant='outline'>{row.original.module || '-'}</Badge>
+        <Badge variant='outline'>
+          {getModuleLabel(t, row.original.module)}
+        </Badge>
       ),
     },
     {
@@ -194,7 +202,12 @@ export function OperationLogsTable({
         />
       ),
       cell: ({ row }) => (
-        <Badge variant='secondary'>{row.original.method}</Badge>
+        <Badge
+          variant='outline'
+          className={`font-mono ${methodBadgeClass(row.original.method)}`}
+        >
+          {row.original.method}
+        </Badge>
       ),
     },
     {
@@ -223,7 +236,8 @@ export function OperationLogsTable({
       ),
       cell: ({ row }) => (
         <Badge
-          variant={row.original.status_code < 400 ? 'default' : 'destructive'}
+          variant='outline'
+          className={`font-mono ${statusBadgeClass(row.original.status_code < 400)}`}
         >
           {row.original.status_code}
         </Badge>
@@ -310,24 +324,10 @@ export function OperationLogsTable({
           {
             columnId: 'module',
             title: t('system.auditLogs.columns.module'),
-            options: [
-              { label: t('system.auditLogs.modules.users'), value: 'users' },
-              { label: t('system.auditLogs.modules.roles'), value: 'roles' },
-              {
-                label: t('system.auditLogs.modules.permissions'),
-                value: 'permissions',
-              },
-              {
-                label: t('system.auditLogs.modules.apiKeys'),
-                value: 'api-keys',
-              },
-              { label: t('system.auditLogs.modules.auth'), value: 'auth' },
-              {
-                label: t('system.auditLogs.modules.configs'),
-                value: 'configs',
-              },
-              { label: t('system.auditLogs.modules.dicts'), value: 'dicts' },
-            ],
+            options: AUDIT_MODULE_KEYS.map((key) => ({
+              label: getModuleLabel(t, key),
+              value: key,
+            })),
           },
           {
             columnId: 'method',

@@ -173,6 +173,7 @@
     "columns": {
       "time": "Time",
       "module": "Module",
+      "action": "Action",
       "method": "Method",
       "path": "Path",
       "status": "Status",
@@ -205,10 +206,27 @@
       "users": "Users",
       "roles": "Roles",
       "permissions": "Permissions",
-      "apiKeys": "API Keys",
+      "api-keys": "API Keys",
       "auth": "Auth",
       "configs": "Parameters",
-      "dicts": "Dictionaries"
+      "dicts": "Dictionaries",
+      "files": "File Storage",
+      "tasks": "Async Tasks",
+      "audit-logs": "Audit Logs",
+      "notifications": "Notifications",
+      "announcements": "Announcements",
+      "dashboard": "Dashboard"
+    },
+    "actions": {
+      "create": "Create",
+      "update": "Update",
+      "delete": "Delete",
+      "revoke": "Revoke"
+    },
+    "roles": {
+      "super_admin": "Super Admin",
+      "admin": "Admin",
+      "user": "User"
     },
     "events": {
       "login": "Login",
