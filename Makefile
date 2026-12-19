@@ -56,8 +56,8 @@ vuln: ## Scan Go dependencies for known CVEs (requires govulncheck; fails if mis
 test-unit: ## Run pure unit tests without external dependencies
 	@go test -race -count=1 ./...
 
-test-int: ## Run real PostgreSQL integration tests (requires running test database)
-	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 -tags=integration ./...
+test-int: ## Run real PostgreSQL integration tests (requires running test database; sequential, packages share one DB)
+	@TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -p 1 -race -count=1 -tags=integration ./...
 
 test-browser-install: ## Install Playwright Chromium required by frontend Vitest browser mode
 	@if [ ! -f web/package.json ]; then echo "web/package.json not found" >&2; exit 1; fi
