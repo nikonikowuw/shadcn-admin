@@ -36,69 +36,63 @@ func NewHandler(service *Service, perms PermissionLister, res *httpx.Responder, 
 }
 
 // List returns all active API keys owned by the authenticated user.
-func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
 	principal, ok := security.PrincipalFromContext(r.Context())
 	if !ok {
-		h.res.WriteError(w, r, apperr.Unauthorized(CodeUnauthorized, "unauthorized"))
-		return
+		return apperr.Unauthorized(CodeUnauthorized, "unauthorized")
 	}
 
 	keys, err := h.service.ListByUser(r.Context(), principal.UserID)
 	if err != nil {
-		h.res.WriteError(w, r, err)
-		return
+		return err
 	}
 	if keys == nil {
 		keys = []Response{}
 	}
 	httpx.OK(w, ListResponse{Items: keys})
+	return nil
 }
 
 // Create issues a new personal API key for the authenticated user.
-func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) error {
 	principal, ok := security.PrincipalFromContext(r.Context())
 	if !ok {
-		h.res.WriteError(w, r, apperr.Unauthorized(CodeUnauthorized, "unauthorized"))
-		return
+		return apperr.Unauthorized(CodeUnauthorized, "unauthorized")
 	}
 
 	req, err := httpx.BindJSON[CreateRequest](w, r)
 	if err != nil {
-		h.res.WriteError(w, r, err)
-		return
+		return err
 	}
 
 	callerPerms, err := h.perms.ListUserPermissionCodes(r.Context(), principal.UserID)
 	if err != nil {
-		h.res.WriteError(w, r, err)
-		return
+		return err
 	}
 
 	resp, err := h.service.Create(r.Context(), principal.UserID, callerPerms, req)
 	if err != nil {
-		h.res.WriteError(w, r, err)
-		return
+		return err
 	}
 	httpx.Created(w, resp)
+	return nil
 }
 
 // Revoke soft-revokes an API key owned by the authenticated user.
-func (h *Handler) Revoke(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) Revoke(w http.ResponseWriter, r *http.Request) error {
 	principal, ok := security.PrincipalFromContext(r.Context())
 	if !ok {
-		h.res.WriteError(w, r, apperr.Unauthorized(CodeUnauthorized, "unauthorized"))
-		return
+		return apperr.Unauthorized(CodeUnauthorized, "unauthorized")
 	}
 
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		h.res.WriteError(w, r, apperr.BadRequest(apperr.CodeValidationFailed, "invalid api key id"))
-		return
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
 
 	if err := h.service.Revoke(r.Context(), id, principal.UserID); err != nil {
-		h.res.WriteError(w, r, err)
-		return
+		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
+	httpx.NoContent(w)
+	return nil
 }
