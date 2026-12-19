@@ -9,7 +9,8 @@
     "system_configs": "System Parameters",
     "system_dicts": "Data Dictionaries",
     "system_tasks": "Async Tasks",
-    "system_files": "File Storage"
+    "system_files": "File Storage",
+    "system_announcements": "Announcements"
   },
   "common": {
     "loading": "Loading...",
@@ -413,6 +414,82 @@
       "deleteSuccess": "File deleted.",
       "deleteFailed": "Failed to delete file.",
       "downloadFailed": "Failed to download file."
+    }
+  },
+  "announcements": {
+    "title": "System Announcements",
+    "description": "Publish maintenance notices, release notes, and urgent alerts to all signed-in users.",
+    "create": "New Announcement",
+    "edit": "Edit Announcement",
+    "empty": "No announcements found.",
+    "pinned": "Pinned",
+    "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
+    "filters": {
+      "allStatuses": "All Statuses",
+      "allSeverities": "All Severities",
+      "searchPlaceholder": "Search title or content..."
+    },
+    "status": {
+      "draft": "Draft",
+      "published": "Published",
+      "archived": "Archived"
+    },
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "columns": {
+      "title": "Title",
+      "severity": "Severity",
+      "status": "Status",
+      "window": "Active Window",
+      "updatedAt": "Updated"
+    },
+    "window": {
+      "always": "Always active",
+      "from": "From {{time}}",
+      "until": "Until {{time}}"
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "publish": "Publish",
+      "archive": "Archive"
+    },
+    "form": {
+      "createTitle": "Create Announcement",
+      "editTitle": "Edit Announcement",
+      "description": "Announcements are shown as plain text to all authenticated users during their active window.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "e.g. Scheduled maintenance tonight at 23:00",
+      "contentLabel": "Content",
+      "contentPlaceholder": "Write the notice details...",
+      "severityLabel": "Severity",
+      "statusLabel": "Status",
+      "pinnedLabel": "Pin to top banner",
+      "pinnedHint": "Unread pinned or critical announcements also appear as a dismissible banner.",
+      "startsAtLabel": "Starts At (optional)",
+      "expiresAtLabel": "Expires At (optional)",
+      "invalidWindow": "Expiration time must be later than start time."
+    },
+    "deleteDialog": {
+      "title": "Delete Announcement",
+      "description": "Are you sure you want to delete \"{{title}}\"? This action cannot be undone."
+    },
+    "bulk": {
+      "publish": "Publish selected",
+      "archive": "Archive selected",
+      "delete": "Delete selected",
+      "deleteTitle": "Delete Selected Announcements",
+      "deleteDescription": "Are you sure you want to delete {{count}} selected announcement(s)? This action cannot be undone.",
+      "updated": "Updated {{count}} announcement(s).",
+      "deleted": "Deleted {{count}} announcement(s)."
+    },
+    "toast": {
+      "created": "Announcement created.",
+      "updated": "Announcement updated.",
+      "deleted": "Announcement deleted.",
+      "actionFailed": "Announcement operation failed."
     }
   }
 }

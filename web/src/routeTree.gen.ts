@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as errors500RouteImport } from './routes/(errors)/500'
 import { Route as errors404RouteImport } from './routes/(errors)/404'
@@ -29,6 +30,7 @@ import { Route as AuthenticatedSystemFilesRouteImport } from './routes/_authenti
 import { Route as AuthenticatedSystemDictsRouteImport } from './routes/_authenticated/system/dicts'
 import { Route as AuthenticatedSystemConfigsRouteImport } from './routes/_authenticated/system/configs'
 import { Route as AuthenticatedSystemAuditLogsRouteImport } from './routes/_authenticated/system/audit-logs'
+import { Route as AuthenticatedSystemAnnouncementsRouteImport } from './routes/_authenticated/system/announcements'
 import { Route as AuthenticatedSettingsSessionsRouteImport } from './routes/_authenticated/settings/sessions'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
 import { Route as AuthenticatedSettingsApiKeysRouteImport } from './routes/_authenticated/settings/api-keys'
@@ -42,6 +44,12 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNotificationsRoute =
+  AuthenticatedNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const errors503Route = errors503RouteImport.update({
   id: '/(errors)/503',
   path: '/503',
@@ -142,6 +150,12 @@ const AuthenticatedSystemAuditLogsRoute =
     path: '/system/audit-logs',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSystemAnnouncementsRoute =
+  AuthenticatedSystemAnnouncementsRouteImport.update({
+    id: '/system/announcements',
+    path: '/system/announcements',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSettingsSessionsRoute =
   AuthenticatedSettingsSessionsRouteImport.update({
     id: '/sessions',
@@ -172,9 +186,11 @@ export interface FileRoutesByFullPath {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/notifications': typeof AuthenticatedNotificationsRoute
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
+  '/system/announcements': typeof AuthenticatedSystemAnnouncementsRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -194,10 +210,12 @@ export interface FileRoutesByTo {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/notifications': typeof AuthenticatedNotificationsRoute
   '/': typeof AuthenticatedIndexRoute
   '/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
+  '/system/announcements': typeof AuthenticatedSystemAnnouncementsRoute
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -220,10 +238,12 @@ export interface FileRoutesById {
   '/(errors)/404': typeof errors404Route
   '/(errors)/500': typeof errors500Route
   '/(errors)/503': typeof errors503Route
+  '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/settings/api-keys': typeof AuthenticatedSettingsApiKeysRoute
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/sessions': typeof AuthenticatedSettingsSessionsRoute
+  '/_authenticated/system/announcements': typeof AuthenticatedSystemAnnouncementsRoute
   '/_authenticated/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/_authenticated/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/_authenticated/system/dicts': typeof AuthenticatedSystemDictsRoute
@@ -247,9 +267,11 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/notifications'
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/sessions'
+    | '/system/announcements'
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
@@ -269,10 +291,12 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/notifications'
     | '/'
     | '/settings/api-keys'
     | '/settings/appearance'
     | '/settings/sessions'
+    | '/system/announcements'
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
@@ -294,10 +318,12 @@ export interface FileRouteTypes {
     | '/(errors)/404'
     | '/(errors)/500'
     | '/(errors)/503'
+    | '/_authenticated/notifications'
     | '/_authenticated/'
     | '/_authenticated/settings/api-keys'
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/sessions'
+    | '/_authenticated/system/announcements'
     | '/_authenticated/system/audit-logs'
     | '/_authenticated/system/configs'
     | '/_authenticated/system/dicts'
@@ -335,6 +361,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/notifications': {
+      id: '/_authenticated/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AuthenticatedNotificationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/(errors)/503': {
@@ -463,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemAuditLogsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/system/announcements': {
+      id: '/_authenticated/system/announcements'
+      path: '/system/announcements'
+      fullPath: '/system/announcements'
+      preLoaderRoute: typeof AuthenticatedSystemAnnouncementsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/settings/sessions': {
       id: '/_authenticated/settings/sessions'
       path: '/sessions'
@@ -509,7 +549,9 @@ const AuthenticatedSettingsRouteRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRouteRoute: typeof AuthenticatedSettingsRouteRouteWithChildren
+  AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+  AuthenticatedSystemAnnouncementsRoute: typeof AuthenticatedSystemAnnouncementsRoute
   AuthenticatedSystemAuditLogsRoute: typeof AuthenticatedSystemAuditLogsRoute
   AuthenticatedSystemConfigsRoute: typeof AuthenticatedSystemConfigsRoute
   AuthenticatedSystemDictsRoute: typeof AuthenticatedSystemDictsRoute
@@ -522,7 +564,9 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRouteRoute: AuthenticatedSettingsRouteRouteWithChildren,
+  AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+  AuthenticatedSystemAnnouncementsRoute: AuthenticatedSystemAnnouncementsRoute,
   AuthenticatedSystemAuditLogsRoute: AuthenticatedSystemAuditLogsRoute,
   AuthenticatedSystemConfigsRoute: AuthenticatedSystemConfigsRoute,
   AuthenticatedSystemDictsRoute: AuthenticatedSystemDictsRoute,

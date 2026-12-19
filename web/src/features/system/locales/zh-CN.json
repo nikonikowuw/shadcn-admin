@@ -9,7 +9,8 @@
     "system_configs": "系统参数",
     "system_dicts": "数据字典",
     "system_tasks": "异步任务",
-    "system_files": "文件存储"
+    "system_files": "文件存储",
+    "system_announcements": "系统公告"
   },
   "common": {
     "loading": "加载中...",
@@ -413,6 +414,82 @@
       "deleteSuccess": "文件已删除。",
       "deleteFailed": "文件删除失败。",
       "downloadFailed": "文件下载失败。"
+    }
+  },
+  "announcements": {
+    "title": "系统公告",
+    "description": "向所有登录用户发布维护通知、版本更新与紧急运维告警。",
+    "create": "新建公告",
+    "edit": "编辑公告",
+    "empty": "暂无系统公告。",
+    "pinned": "置顶",
+    "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
+    "filters": {
+      "allStatuses": "全部状态",
+      "allSeverities": "全部级别",
+      "searchPlaceholder": "搜索标题或正文..."
+    },
+    "status": {
+      "draft": "草稿",
+      "published": "已发布",
+      "archived": "已归档"
+    },
+    "severity": {
+      "info": "提示",
+      "warning": "警告",
+      "critical": "紧急"
+    },
+    "columns": {
+      "title": "标题",
+      "severity": "级别",
+      "status": "状态",
+      "window": "生效窗口",
+      "updatedAt": "更新时间"
+    },
+    "window": {
+      "always": "长期有效",
+      "from": "自 {{time}} 起",
+      "until": "至 {{time}} 止"
+    },
+    "actions": {
+      "refresh": "刷新",
+      "publish": "发布",
+      "archive": "归档"
+    },
+    "form": {
+      "createTitle": "新建公告",
+      "editTitle": "编辑公告",
+      "description": "公告正文按纯文本渲染，并在生效时间窗内向全部登录用户展示。",
+      "titleLabel": "标题",
+      "titlePlaceholder": "例如：今晚 23:00 进行例行维护",
+      "contentLabel": "正文",
+      "contentPlaceholder": "请输入公告内容...",
+      "severityLabel": "级别",
+      "statusLabel": "状态",
+      "pinnedLabel": "置顶显示横幅",
+      "pinnedHint": "未读的置顶或紧急公告将在主内容区顶部展示可关闭横幅。",
+      "startsAtLabel": "开始时间（可选）",
+      "expiresAtLabel": "结束时间（可选）",
+      "invalidWindow": "结束时间必须晚于开始时间。"
+    },
+    "deleteDialog": {
+      "title": "删除公告",
+      "description": "确定要删除「{{title}}」吗？此操作无法撤销。"
+    },
+    "bulk": {
+      "publish": "批量发布",
+      "archive": "批量归档",
+      "delete": "批量删除",
+      "deleteTitle": "批量删除系统公告",
+      "deleteDescription": "确定要删除所选的 {{count}} 条公告吗？此操作无法撤销。",
+      "updated": "已更新 {{count}} 条公告。",
+      "deleted": "已删除 {{count}} 条公告。"
+    },
+    "toast": {
+      "created": "公告已创建。",
+      "updated": "公告已更新。",
+      "deleted": "公告已删除。",
+      "actionFailed": "公告操作失败。"
     }
   }
 }
