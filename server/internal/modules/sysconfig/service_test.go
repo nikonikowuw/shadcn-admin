@@ -2,6 +2,9 @@ package sysconfig
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -443,6 +446,14 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	}
 	if computePublicConfigsETag(nil) != computePublicConfigsETag([]PublicConfigDTO{}) {
 		t.Fatal("expected nil and empty public config slices to produce identical ETags")
+	}
+	// Verify ETag covers the {items} envelope rather than the legacy bare array.
+	var legacyBuf strings.Builder
+	_ = json.NewEncoder(&legacyBuf).Encode([]PublicConfigDTO{})
+	legacySum := sha256.Sum256([]byte(legacyBuf.String()))
+	legacyETag := fmt.Sprintf("%q", hex.EncodeToString(legacySum[:16]))
+	if computePublicConfigsETag(nil) == legacyETag {
+		t.Fatalf("ETag %s must cover the {items} envelope rather than the bare array", legacyETag)
 	}
 }
 

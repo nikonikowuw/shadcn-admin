@@ -325,8 +325,8 @@ func computePublicConfigsETag(items []PublicConfigDTO) string {
 	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	// Encoding a slice of plain string structs cannot fail; write digest over canonical JSON.
-	if err := enc.Encode(items); err != nil {
+	// Hash the actual HTTP response representation so envelope changes invalidate cached 304 responses.
+	if err := enc.Encode(PublicConfigListResponse{Items: items}); err != nil {
 		return ""
 	}
 	return fmt.Sprintf("%q", hex.EncodeToString(h.Sum(nil)[:16]))
