@@ -21,12 +21,6 @@ const (
 	progressMinInterval = 500 * time.Millisecond
 )
 
-// TaskArgs is implemented by River job arguments linked to an async_tasks row.
-type TaskArgs interface {
-	river.JobArgs
-	GetTaskID() uuid.UUID
-}
-
 // TaskOutput is returned by a task handler upon successful completion.
 type TaskOutput struct {
 	Stage    string
@@ -216,14 +210,11 @@ func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, attempt 
 	defer cancel()
 
 	var cancelErr *river.JobCancelError
-	if errors.As(runErr, &cancelErr) || errors.Is(runErr, context.Canceled) {
+	if errors.As(runErr, &cancelErr) {
 		if row, err := s.repo.MarkTaskCancelled(persistCtx, taskID, CodeTaskCancelled); err == nil {
 			s.emitRowEvent(persistCtx, &row)
 		}
-		if errors.As(runErr, &cancelErr) {
-			return runErr
-		}
-		return river.JobCancel(runErr)
+		return runErr
 	}
 
 	// Check if cancellation was requested while the worker errored.

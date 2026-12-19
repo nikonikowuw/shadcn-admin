@@ -14,12 +14,12 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 	otherID := uuid.New()
 	adminID := uuid.New()
 
-	ownerCh, unsubOwner := broker.Subscribe(ownerID, false)
-	defer unsubOwner()
-	otherCh, unsubOther := broker.Subscribe(otherID, false)
-	defer unsubOther()
-	adminCh, unsubAdmin := broker.Subscribe(adminID, true)
-	defer unsubAdmin()
+	ownerSub := broker.Subscribe(ownerID, false)
+	defer ownerSub.Close()
+	otherSub := broker.Subscribe(otherID, false)
+	defer otherSub.Close()
+	adminSub := broker.Subscribe(adminID, true)
+	defer adminSub.Close()
 
 	ev := Event{
 		ID:        uuid.New(),
@@ -32,7 +32,7 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 	broker.Publish(&ev)
 
 	select {
-	case msg := <-ownerCh:
+	case msg := <-ownerSub.Events:
 		if msg.Type != "task" || msg.Event.ID != ev.ID {
 			t.Fatalf("owner got unexpected msg: %+v", msg)
 		}
@@ -41,7 +41,7 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 	}
 
 	select {
-	case msg := <-adminCh:
+	case msg := <-adminSub.Events:
 		if msg.Type != "task" || msg.Event.ID != ev.ID {
 			t.Fatalf("admin got unexpected msg: %+v", msg)
 		}
@@ -50,16 +50,16 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 	}
 
 	select {
-	case msg := <-otherCh:
+	case msg := <-otherSub.Events:
 		t.Fatalf("other user should not receive owner event, got %+v", msg)
 	default:
 	}
 
 	broker.BroadcastResync()
 	for name, ch := range map[string]<-chan SSEMessage{
-		"owner": ownerCh,
-		"other": otherCh,
-		"admin": adminCh,
+		"owner": ownerSub.Events,
+		"other": otherSub.Events,
+		"admin": adminSub.Events,
 	} {
 		select {
 		case msg := <-ch:
@@ -69,5 +69,13 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 		default:
 			t.Fatalf("expected %s to receive resync", name)
 		}
+	}
+
+	// Overflow marks the slow subscriber dirty so SSE emits resync instead of silently drifting.
+	for range 40 {
+		broker.Publish(&ev)
+	}
+	if !ownerSub.TakeResync() {
+		t.Fatal("expected slow owner subscriber to be flagged for resync after overflow")
 	}
 }

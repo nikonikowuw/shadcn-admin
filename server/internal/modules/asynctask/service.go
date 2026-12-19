@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
 	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
@@ -53,9 +54,29 @@ type TerminalNotifier interface {
 	NotifyTaskTerminal(ctx context.Context, userID, taskID uuid.UUID, taskType, title, status string, hasArtifact bool, errorCode string)
 }
 
+type taskStore interface {
+	Pool() *pgxpool.Pool
+	InsertTaskTx(ctx context.Context, tx pgx.Tx, arg *asynctaskdb.InsertTaskParams) (asynctaskdb.AsyncTask, error)
+	SetTaskRiverJobIDTx(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, riverJobID int64) error
+	GetTaskByID(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error)
+	MarkTaskRunning(ctx context.Context, id uuid.UUID, attempt int32) (asynctaskdb.AsyncTask, error)
+	UpdateTaskProgress(ctx context.Context, id uuid.UUID, progress int16, stage string) (asynctaskdb.AsyncTask, error)
+	MarkTaskSucceeded(ctx context.Context, arg *asynctaskdb.MarkTaskSucceededParams) (asynctaskdb.AsyncTask, error)
+	MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
+	MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
+	MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error)
+	RequestCancelTask(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error)
+	ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctaskdb.ResetTaskForRetryParams) (asynctaskdb.AsyncTask, error)
+	ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error)
+	ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key string) error
+	ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error)
+	Notify(ctx context.Context, ev *Event) error
+	NotifyTx(ctx context.Context, tx pgx.Tx, ev *Event) error
+}
+
 // Service coordinates dual-table task lifecycle, artifact access, and notifications.
 type Service struct {
-	repo             *Repo
+	repo             taskStore
 	store            ArtifactStore
 	broker           *Broker
 	terminalNotifier TerminalNotifier
@@ -84,8 +105,7 @@ func NewService(repo *Repo, store ArtifactStore, broker *Broker, catalog *i18n.C
 	if artifactTTL <= 0 {
 		artifactTTL = 24 * time.Hour
 	}
-	return &Service{
-		repo:          repo,
+	svc := &Service{
 		store:         store,
 		broker:        broker,
 		catalog:       catalog,
@@ -93,6 +113,10 @@ func NewService(repo *Repo, store ArtifactStore, broker *Broker, catalog *i18n.C
 		artifactTTL:   artifactTTL,
 		retryBuilders: make(map[string]RetryBuilder),
 	}
+	if repo != nil {
+		svc.repo = repo
+	}
+	return svc
 }
 
 // AttachClient binds the River client used for transactional enqueue and job cancellation.
@@ -201,7 +225,7 @@ func (s *Service) EnqueueTx(ctx context.Context, tx pgx.Tx, req *EnqueueRequest,
 
 	ev := eventFromRow(&row)
 	if err := s.repo.NotifyTx(ctx, tx, &ev); err != nil {
-		s.log.WarnContext(ctx, "emit enqueue notify failed", slog.String("task_id", taskID.String()), slog.Any("error", err))
+		return TaskDTO{}, fmt.Errorf("emit enqueue notify: %w", err)
 	}
 
 	return s.toDTO(&row, locale), nil
@@ -261,30 +285,26 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, canReadAll bool, q
 
 // Get returns a single task after enforcing ownership or async_task:read_all.
 func (s *Service) Get(ctx context.Context, userID uuid.UUID, canReadAll bool, taskID uuid.UUID, locale string) (TaskDTO, error) {
-	row, err := s.repo.GetTaskByID(ctx, taskID)
+	return s.getForUser(ctx, userID, canReadAll, nil, taskID, locale)
+}
+
+func (s *Service) getForUser(ctx context.Context, userID uuid.UUID, canReadAll bool, checkGlobal func() (bool, error), taskID uuid.UUID, locale string) (TaskDTO, error) {
+	row, err := s.authorizeTask(ctx, taskID, userID, canReadAll, checkGlobal)
 	if err != nil {
-		if isNotFound(err) {
-			return TaskDTO{}, apperr.NotFound(CodeTaskNotFound, "task not found")
-		}
 		return TaskDTO{}, err
-	}
-	if row.CreatedBy != userID && !canReadAll {
-		return TaskDTO{}, apperr.Forbidden(CodeTaskForbidden, "forbidden")
 	}
 	return s.toDTO(&row, locale), nil
 }
 
 // Cancel requests cancellation for a pending or running task owned by userID (or managed by admin).
 func (s *Service) Cancel(ctx context.Context, userID uuid.UUID, canManage bool, taskID uuid.UUID, locale string) (TaskDTO, error) {
-	existing, err := s.repo.GetTaskByID(ctx, taskID)
+	return s.cancelForUser(ctx, userID, canManage, nil, taskID, locale)
+}
+
+func (s *Service) cancelForUser(ctx context.Context, userID uuid.UUID, canManage bool, checkGlobal func() (bool, error), taskID uuid.UUID, locale string) (TaskDTO, error) {
+	existing, err := s.authorizeTask(ctx, taskID, userID, canManage, checkGlobal)
 	if err != nil {
-		if isNotFound(err) {
-			return TaskDTO{}, apperr.NotFound(CodeTaskNotFound, "task not found")
-		}
 		return TaskDTO{}, err
-	}
-	if existing.CreatedBy != userID && !canManage {
-		return TaskDTO{}, apperr.Forbidden(CodeTaskForbidden, "forbidden")
 	}
 	if existing.Status != StatusPending && existing.Status != StatusRunning {
 		return TaskDTO{}, newInvalidStateError("cannot cancel task in terminal state")
@@ -316,20 +336,18 @@ func (s *Service) Cancel(ctx context.Context, userID uuid.UUID, canManage bool, 
 
 // Retry creates a new River job for a failed or cancelled task using its registered RetryBuilder.
 func (s *Service) Retry(ctx context.Context, userID uuid.UUID, canManage bool, taskID uuid.UUID, locale string) (TaskDTO, error) {
+	return s.retryForUser(ctx, userID, canManage, nil, taskID, locale)
+}
+
+func (s *Service) retryForUser(ctx context.Context, userID uuid.UUID, canManage bool, checkGlobal func() (bool, error), taskID uuid.UUID, locale string) (TaskDTO, error) {
 	client := s.riverClient()
 	if client == nil {
 		return TaskDTO{}, apperr.Internal(errors.New("river client is not initialized"))
 	}
 
-	existing, err := s.repo.GetTaskByID(ctx, taskID)
+	existing, err := s.authorizeTask(ctx, taskID, userID, canManage, checkGlobal)
 	if err != nil {
-		if isNotFound(err) {
-			return TaskDTO{}, apperr.NotFound(CodeTaskNotFound, "task not found")
-		}
 		return TaskDTO{}, err
-	}
-	if existing.CreatedBy != userID && !canManage {
-		return TaskDTO{}, apperr.Forbidden(CodeTaskForbidden, "forbidden")
 	}
 	if existing.Status != StatusFailed && existing.Status != StatusCancelled {
 		return TaskDTO{}, apperr.New(http.StatusConflict, CodeTaskNotRetryable, "only failed or cancelled tasks can be retried")
@@ -384,7 +402,7 @@ func (s *Service) Retry(ctx context.Context, userID uuid.UUID, canManage bool, t
 
 		ev := eventFromRow(&row)
 		if notifyErr := s.repo.NotifyTx(ctx, tx, &ev); notifyErr != nil {
-			s.log.WarnContext(ctx, "emit retry notify failed", slog.String("task_id", taskID.String()), slog.Any("error", notifyErr))
+			return fmt.Errorf("emit retry notify: %w", notifyErr)
 		}
 		return nil
 	})
@@ -405,15 +423,13 @@ type ArtifactDownload struct {
 
 // OpenArtifact validates download authorization and expiry before opening the stored artifact stream.
 func (s *Service) OpenArtifact(ctx context.Context, userID uuid.UUID, canDownloadAll bool, taskID uuid.UUID) (ArtifactDownload, error) {
-	row, err := s.repo.GetTaskByID(ctx, taskID)
+	return s.openArtifactForUser(ctx, userID, canDownloadAll, nil, taskID)
+}
+
+func (s *Service) openArtifactForUser(ctx context.Context, userID uuid.UUID, canDownloadAll bool, checkGlobal func() (bool, error), taskID uuid.UUID) (ArtifactDownload, error) {
+	row, err := s.authorizeTask(ctx, taskID, userID, canDownloadAll, checkGlobal)
 	if err != nil {
-		if isNotFound(err) {
-			return ArtifactDownload{}, apperr.NotFound(CodeTaskNotFound, "task not found")
-		}
 		return ArtifactDownload{}, err
-	}
-	if row.CreatedBy != userID && !canDownloadAll {
-		return ArtifactDownload{}, apperr.Forbidden(CodeTaskForbidden, "forbidden")
 	}
 	if row.ArtifactName == nil || row.ArtifactKey == nil {
 		if row.ArtifactExpiresAt != nil && row.ArtifactExpiresAt.Before(time.Now().UTC()) {
@@ -449,6 +465,29 @@ func (s *Service) OpenArtifact(ctx context.Context, userID uuid.UUID, canDownloa
 	}, nil
 }
 
+func (s *Service) authorizeTask(ctx context.Context, taskID, userID uuid.UUID, canGlobal bool, checkGlobal func() (bool, error)) (asynctaskdb.AsyncTask, error) {
+	row, err := s.repo.GetTaskByID(ctx, taskID)
+	if err != nil {
+		if isNotFound(err) {
+			return asynctaskdb.AsyncTask{}, apperr.NotFound(CodeTaskNotFound, "task not found")
+		}
+		return asynctaskdb.AsyncTask{}, err
+	}
+	if row.CreatedBy == userID || canGlobal {
+		return row, nil
+	}
+	if checkGlobal != nil {
+		allowed, checkErr := checkGlobal()
+		if checkErr != nil {
+			return asynctaskdb.AsyncTask{}, checkErr
+		}
+		if allowed {
+			return row, nil
+		}
+	}
+	return asynctaskdb.AsyncTask{}, apperr.Forbidden(CodeTaskForbidden, "forbidden")
+}
+
 // CleanupArtifactsWorker periodically removes expired artifact files from storage.
 func (s *Service) CleanupArtifactsWorker(interval time.Duration) func(ctx context.Context) {
 	return func(ctx context.Context) {
@@ -465,23 +504,38 @@ func (s *Service) CleanupArtifactsWorker(interval time.Duration) func(ctx contex
 	}
 }
 
+const expiredArtifactBatchSize = 100
+
 func (s *Service) cleanupExpiredArtifacts(ctx context.Context) {
-	rows, err := s.repo.ListExpiredArtifacts(ctx, time.Now().UTC(), 100)
-	if err != nil {
-		s.log.WarnContext(ctx, "list expired artifacts failed", slog.Any("error", err))
-		return
-	}
-	for _, row := range rows {
-		if row.ArtifactKey == nil || *row.ArtifactKey == "" {
-			continue
+	for ctx.Err() == nil {
+		rows, err := s.repo.ListExpiredArtifacts(ctx, time.Now().UTC(), expiredArtifactBatchSize)
+		if err != nil {
+			s.log.WarnContext(ctx, "list expired artifacts failed", slog.Any("error", err))
+			return
 		}
-		key := *row.ArtifactKey
-		if err := s.store.Delete(ctx, key); err != nil {
-			s.log.WarnContext(ctx, "delete expired artifact failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
-			continue
+		if len(rows) == 0 {
+			return
 		}
-		if err := s.repo.ClearExpiredArtifact(ctx, row.ID, key); err != nil {
-			s.log.WarnContext(ctx, "clear expired artifact metadata failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
+
+		cleared := 0
+		for _, row := range rows {
+			if row.ArtifactKey == nil || *row.ArtifactKey == "" {
+				continue
+			}
+			key := *row.ArtifactKey
+			if err := s.store.Delete(ctx, key); err != nil {
+				s.log.WarnContext(ctx, "delete expired artifact failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
+				continue
+			}
+			if err := s.repo.ClearExpiredArtifact(ctx, row.ID, key); err != nil {
+				s.log.WarnContext(ctx, "clear expired artifact metadata failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
+				continue
+			}
+			cleared++
+		}
+
+		if len(rows) < expiredArtifactBatchSize || cleared == 0 {
+			return
 		}
 	}
 }

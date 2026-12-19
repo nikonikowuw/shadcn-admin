@@ -1,6 +1,7 @@
 package asynctask
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,6 +88,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (h *Handler) permCheck(ctx context.Context, userID uuid.UUID, code string) func() (bool, error) {
+	return func() (bool, error) {
+		return h.perms.HasPermission(ctx, userID, code)
+	}
+}
+
 // Get handles GET /api/v1/tasks/{id}.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) error {
 	principal, ok := security.PrincipalFromContext(r.Context())
@@ -99,13 +106,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) error {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
 
-	canReadAll, err := h.perms.HasPermission(r.Context(), principal.UserID, PermReadAll)
-	if err != nil {
-		return err
-	}
-
 	locale := i18n.LocaleFromContext(r.Context())
-	task, err := h.svc.Get(r.Context(), principal.UserID, canReadAll, id, locale)
+	task, err := h.svc.getForUser(r.Context(), principal.UserID, false, h.permCheck(r.Context(), principal.UserID, PermReadAll), id, locale)
 	if err != nil {
 		return err
 	}
@@ -125,13 +127,8 @@ func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) error {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
 
-	canManage, err := h.perms.HasPermission(r.Context(), principal.UserID, PermManage)
-	if err != nil {
-		return err
-	}
-
 	locale := i18n.LocaleFromContext(r.Context())
-	task, err := h.svc.Cancel(r.Context(), principal.UserID, canManage, id, locale)
+	task, err := h.svc.cancelForUser(r.Context(), principal.UserID, false, h.permCheck(r.Context(), principal.UserID, PermManage), id, locale)
 	if err != nil {
 		return err
 	}
@@ -151,13 +148,8 @@ func (h *Handler) Retry(w http.ResponseWriter, r *http.Request) error {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
 
-	canManage, err := h.perms.HasPermission(r.Context(), principal.UserID, PermManage)
-	if err != nil {
-		return err
-	}
-
 	locale := i18n.LocaleFromContext(r.Context())
-	task, err := h.svc.Retry(r.Context(), principal.UserID, canManage, id, locale)
+	task, err := h.svc.retryForUser(r.Context(), principal.UserID, false, h.permCheck(r.Context(), principal.UserID, PermManage), id, locale)
 	if err != nil {
 		return err
 	}
@@ -177,12 +169,7 @@ func (h *Handler) DownloadArtifact(w http.ResponseWriter, r *http.Request) error
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
 
-	canDownloadAll, err := h.perms.HasPermission(r.Context(), principal.UserID, PermDownloadAll)
-	if err != nil {
-		return err
-	}
-
-	dl, err := h.svc.OpenArtifact(r.Context(), principal.UserID, canDownloadAll, id)
+	dl, err := h.svc.openArtifactForUser(r.Context(), principal.UserID, false, h.permCheck(r.Context(), principal.UserID, PermDownloadAll), id)
 	if err != nil {
 		return err
 	}
@@ -192,6 +179,12 @@ func (h *Handler) DownloadArtifact(w http.ResponseWriter, r *http.Request) error
 			h.log.DebugContext(ctx, "close artifact stream", slog.Any("error", closeErr))
 		}
 	}()
+
+	// Clear the server's short WriteTimeout so large exports do not truncate on slow links.
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		h.log.DebugContext(ctx, "could not clear write deadline for artifact download", slog.Any("error", err))
+	}
 
 	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": dl.Name})
 	if disposition == "" {
@@ -256,33 +249,46 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch, unsubscribe := h.broker.Subscribe(principal.UserID, canReadAll)
-	defer unsubscribe()
+	sub := h.broker.Subscribe(principal.UserID, canReadAll)
+	defer sub.Close()
 
 	locale := i18n.LocaleFromContext(r.Context())
 	ticker := time.NewTicker(h.heartbeat)
 	defer ticker.Stop()
 
+	writeResync := func() bool {
+		if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+
 	for {
+		if sub.TakeResync() && !writeResync() {
+			return
+		}
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			if sub.TakeResync() {
+				if !writeResync() {
+					return
+				}
+				continue
+			}
 			if _, writeErr := fmt.Fprint(w, ": keepalive\n\n"); writeErr != nil {
 				return
 			}
 			if flushErr := rc.Flush(); flushErr != nil {
 				return
 			}
-		case msg, open := <-ch:
+		case msg, open := <-sub.Events:
 			if !open {
 				return
 			}
 			if msg.Type == "resync" {
-				if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
-					return
-				}
-				if flushErr := rc.Flush(); flushErr != nil {
+				if !writeResync() {
 					return
 				}
 				continue

@@ -192,8 +192,8 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 	})
 
 	// Subscribe owner before enqueue to verify PG LISTEN/NOTIFY fan-out.
-	eventsCh, unsub := broker.Subscribe(userA, false)
-	defer unsub()
+	sub := broker.Subscribe(userA, false)
+	defer sub.Close()
 	time.Sleep(150 * time.Millisecond)
 
 	// 1. Enqueue echo task and verify artifact + RBAC isolation.
@@ -259,7 +259,7 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 
 	// Verify at least one real PG NOTIFY event arrived for userA.
 	select {
-	case msg := <-eventsCh:
+	case msg := <-sub.Events:
 		if msg.Type != "task" || msg.Event.ID != created.ID {
 			t.Fatalf("unexpected sse event: %+v", msg)
 		}
