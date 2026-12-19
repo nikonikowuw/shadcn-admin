@@ -19,6 +19,10 @@ server:
     - http://127.0.0.1:8080
   rate_limit_rps: 20
   rate_limit_burst: 40
+  # memory = per-process buckets (single node); postgres = shared buckets (multi-replica)
+  rate_limit_backend: memory
+  metrics_enabled: true
+  metrics_token: ''
   trusted_proxies: []
 
 database:
@@ -45,11 +49,20 @@ task:
   sse_heartbeat: 20s
 
 storage:
+  # local writes to local_dir; s3 shares objects across replicas via storage.s3
   driver: local
   local_dir: ./data/storage
   max_upload_bytes: 20971520
   max_avatar_bytes: 2097152
   default_export_ttl: 168h
+  s3:
+    endpoint: ''
+    region: us-east-1
+    bucket: ''
+    access_key_id: ''
+    secret_access_key: ''
+    path_style: true
+    prefix: ''
 
 log:
   level: info

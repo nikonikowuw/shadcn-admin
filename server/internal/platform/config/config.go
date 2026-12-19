@@ -53,6 +53,12 @@ type ServerConfig struct {
 	CSRFAllowedOrigins []string      `koanf:"csrf_allowed_origins"`
 	RateLimitRPS       float64       `koanf:"rate_limit_rps" validate:"gt=0"`
 	RateLimitBurst     int           `koanf:"rate_limit_burst" validate:"gte=1"`
+	// RateLimitBackend selects per-process memory buckets (single node) or shared PostgreSQL buckets (multi-replica).
+	RateLimitBackend string `koanf:"rate_limit_backend" validate:"required,oneof=memory postgres"`
+	// MetricsEnabled mounts the Prometheus scrape endpoint at GET /metrics.
+	MetricsEnabled bool `koanf:"metrics_enabled"`
+	// MetricsToken, when non-empty, requires Authorization: Bearer <token> on /metrics.
+	MetricsToken string `koanf:"metrics_token"`
 	// TrustedProxies lists reverse-proxy IPs or CIDRs whose X-Forwarded-For headers are honored.
 	TrustedProxies []string `koanf:"trusted_proxies"`
 }
@@ -91,13 +97,26 @@ type TaskConfig struct {
 	SSEHeartbeat       time.Duration `koanf:"sse_heartbeat" validate:"required,gt=0"`
 }
 
-// StorageConfig configures the local object storage backend and upload limits.
+// StorageConfig configures the binary object storage backend and upload limits.
+// Driver=local writes to local_dir; driver=s3 shares objects across replicas via S3Config.
 type StorageConfig struct {
-	Driver           string        `koanf:"driver" validate:"required,eq=local"`
-	LocalDir         string        `koanf:"local_dir" validate:"required"`
+	Driver           string        `koanf:"driver" validate:"required,oneof=local s3"`
+	LocalDir         string        `koanf:"local_dir"`
 	MaxUploadBytes   int64         `koanf:"max_upload_bytes" validate:"gte=1024"`
 	MaxAvatarBytes   int64         `koanf:"max_avatar_bytes" validate:"gte=1024"`
 	DefaultExportTTL time.Duration `koanf:"default_export_ttl" validate:"gt=0"`
+	S3               S3Config      `koanf:"s3"`
+}
+
+// S3Config configures an S3-compatible object store used when storage.driver=s3.
+type S3Config struct {
+	Endpoint        string `koanf:"endpoint"`
+	Region          string `koanf:"region"`
+	Bucket          string `koanf:"bucket"`
+	AccessKeyID     string `koanf:"access_key_id"`
+	SecretAccessKey string `koanf:"secret_access_key"`
+	PathStyle       bool   `koanf:"path_style"`
+	Prefix          string `koanf:"prefix"`
 }
 
 // LogConfig configures structured slog output level and format.
@@ -124,6 +143,8 @@ func Default() Config {
 			CSRFAllowedOrigins: []string{"http://localhost:5173", "http://localhost:8080"},
 			RateLimitRPS:       20,
 			RateLimitBurst:     40,
+			RateLimitBackend:   "memory",
+			MetricsEnabled:     true,
 			TrustedProxies:     []string{},
 		},
 		Database: DatabaseConfig{
@@ -153,6 +174,10 @@ func Default() Config {
 			MaxUploadBytes:   20 << 20,
 			MaxAvatarBytes:   2 << 20,
 			DefaultExportTTL: 7 * 24 * time.Hour,
+			S3: S3Config{
+				Region:    "us-east-1",
+				PathStyle: true,
+			},
 		},
 		Log: LogConfig{
 			Level:  "info",
@@ -227,6 +252,9 @@ func Validate(cfg *Config) error {
 	if cfg.Storage.MaxAvatarBytes > cfg.Storage.MaxUploadBytes {
 		return errors.New("validate config: storage.max_avatar_bytes must not exceed storage.max_upload_bytes")
 	}
+	if err := validateStorageConfig(&cfg.Storage); err != nil {
+		return err
+	}
 	if cfg.App.Env == "production" {
 		if !cfg.Auth.CookieSecure {
 			return errors.New("validate config: auth.cookie_secure must be true in production")
@@ -236,6 +264,27 @@ func Validate(cfg *Config) error {
 		}
 		if strings.TrimSpace(cfg.Auth.JWTSecret) == devDefaultJWTSecret {
 			return errors.New("validate config: auth.jwt_secret must not use the development default in production")
+		}
+	}
+	return nil
+}
+
+// validateStorageConfig enforces driver-specific required fields so misconfiguration fails at startup.
+func validateStorageConfig(cfg *StorageConfig) error {
+	switch cfg.Driver {
+	case "local":
+		if strings.TrimSpace(cfg.LocalDir) == "" {
+			return errors.New("validate config: storage.local_dir is required when storage.driver=local")
+		}
+	case "s3":
+		if strings.TrimSpace(cfg.S3.Endpoint) == "" {
+			return errors.New("validate config: storage.s3.endpoint is required when storage.driver=s3")
+		}
+		if strings.TrimSpace(cfg.S3.Bucket) == "" {
+			return errors.New("validate config: storage.s3.bucket is required when storage.driver=s3")
+		}
+		if strings.TrimSpace(cfg.S3.AccessKeyID) == "" || strings.TrimSpace(cfg.S3.SecretAccessKey) == "" {
+			return errors.New("validate config: storage.s3.access_key_id and secret_access_key are required when storage.driver=s3")
 		}
 	}
 	return nil

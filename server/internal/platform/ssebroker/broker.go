@@ -126,6 +126,13 @@ func (b *Broker[T]) Subscribe(allow func(Message[T]) bool) *Subscription[T] {
 	}
 }
 
+// SubscriberCount reports the number of active SSE subscribers for metrics gauges.
+func (b *Broker[T]) SubscriberCount() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.subs)
+}
+
 // Close closes all active subscriber channels and rejects future subscriptions
 // so http.Server.Shutdown returns promptly during graceful shutdown.
 func (b *Broker[T]) Close() {
