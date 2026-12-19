@@ -31,7 +31,7 @@
 - **弹窗按主题分类**：
   - **居中弹窗（`Dialog` / `AlertDialog`）**：用于轻量交互、详情查看与不可逆操作的二次确认（如删除确认、退出登录确认 `ConfirmDialog`）。
   - **侧边栏抽屉（`Sheet`）**：用于字段较多的创建/编辑表单、复杂筛选或详情侧滑预览，避免遮断主列表上下文。
-- **列表设计规范（以 `web/src/features/items/index.tsx` 为标准模板）**：
+- **列表设计规范（以 `web/src/features/system/announcements/index.tsx` 为标准模板）**：
   - 统一遵循 `shadcn-admin` 原生数据页结构：顶部标题区 + 右侧主操作按钮（`Create`）、无外层 `Card` 包裹的 `DataTableToolbar`（即时过滤输入框 + 分面筛选 + `View` 列显隐切换）、独立 `rounded-md border` `Table`（首列 `first:ps-2.5`，含空状态与加载态占位）以及底部 `DataTablePagination`。
   - **批量操作**：支持批量操作的列表页统一在首列提供全选/单选 `Checkbox`（`w-9`），选中行后通过底部浮动 `DataTableBulkActions` 栏触发批量状态变更或批量删除。
   - **表格行操作列**：统一使用 `...`（`MoreHorizontal`）图标按钮触发 `DropdownMenu` 下拉菜单承载行级操作（编辑、删除等），不在行内平铺多个操作按钮。

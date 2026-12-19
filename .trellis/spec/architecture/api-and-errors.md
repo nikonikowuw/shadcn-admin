@@ -36,7 +36,7 @@
 ## 2. 错误码规范
 
 - 业务错误码采用 `SCREAMING_SNAKE_CASE` 语义化字符串（如 `VALIDATION_FAILED`、`AUTH_TOKEN_EXPIRED`、`AUTH_INVALID_CREDENTIALS`、`RESOURCE_NOT_FOUND`、`RESOURCE_CONFLICT`、`INTERNAL_ERROR`）。
-- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`USER_*`、`ROLE_*`、`PERMISSION_*`、`AUDIT_LOG_*`、`API_KEY_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
+- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`USER_*`、`ROLE_*`、`PERMISSION_*`、`AUDIT_LOG_*`、`API_KEY_*`、`TASK_*`、`FILE_*`、`CONFIG_*`、`DICT_*`、`NOTIFICATION_*`、`ANNOUNCEMENT_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
 - 模块专属错误码词条由模块自身持有并内嵌（`server/internal/modules/<domain>/locales/`），不得写入 `server/internal/platform/i18n/locales/`；模块导出 `LocaleBundles()`，由 `server/internal/app` 装配阶段显式合并进统一 `i18n.Catalog`，同 locale 重复 Key 启动期 fail-fast。
 
 ## 3. 全链路 5 层统一错误处理
