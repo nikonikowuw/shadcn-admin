@@ -62,23 +62,7 @@ func (r *Repo) GetOperationLogByID(ctx context.Context, id uuid.UUID) (Operation
 
 // ListOperationLogs returns paginated operation logs matching optional filters.
 func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]OperationLogDTO, int64, error) {
-	wb := database.NewWhereBuilder()
-	if f.Search != "" {
-		wb.And(`(path ILIKE @search ESCAPE '\' OR request_id ILIKE @search ESCAPE '\' OR client_ip ILIKE @search ESCAPE '\' OR error_message ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
-	}
-	if f.Module != "" {
-		wb.And("module = @module", "module", f.Module)
-	}
-	if f.Method != "" {
-		wb.And("method = @method", "method", f.Method)
-	}
-	switch f.Status {
-	case "success":
-		wb.And("status_code < @err_code", "err_code", 400)
-	case "failed":
-		wb.And("status_code >= @err_code", "err_code", 400)
-	}
-
+	wb := buildOperationLogWhere(f)
 	whereSQL := wb.SQL()
 	args := wb.Args()
 	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM operation_logs %s", whereSQL)
@@ -125,6 +109,86 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 	}
 
 	return items, total, nil
+}
+
+// CountOperationLogs counts operation logs matching optional filters for export progress tracking.
+func (r *Repo) CountOperationLogs(ctx context.Context, f *OperationLogFilter) (int64, error) {
+	wb := buildOperationLogWhere(f)
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM operation_logs %s", wb.SQL())
+	var total int64
+	if err := r.pool.QueryRow(ctx, countSQL, wb.Args()).Scan(&total); err != nil {
+		return 0, database.MapError(err)
+	}
+	return total, nil
+}
+
+// ListOperationLogsBatch fetches one keyset-paginated batch ordered by (created_at DESC, id DESC).
+func (r *Repo) ListOperationLogsBatch(ctx context.Context, f *OperationLogFilter, cursorCreatedAt *time.Time, cursorID *uuid.UUID, limit int) ([]OperationLogDTO, error) {
+	wb := buildOperationLogWhere(f)
+	if cursorCreatedAt != nil && cursorID != nil {
+		wb.And("(created_at, id) < (@cursor_created_at, @cursor_id)", "cursor_created_at", *cursorCreatedAt).
+			SetArg("cursor_id", *cursorID)
+	}
+	wb.SetArg("limit", limit)
+	args := wb.Args()
+
+	listSQL := fmt.Sprintf(`
+		SELECT
+			id, request_id, user_id, user_role, module, action, method, path,
+			query, status_code, latency_ms, client_ip, user_agent, request_body,
+			error_message, created_at
+		FROM operation_logs
+		%s
+		ORDER BY created_at DESC, id DESC
+		LIMIT @limit
+	`, wb.SQL())
+
+	rows, err := r.pool.Query(ctx, listSQL, args)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	defer rows.Close()
+
+	items := make([]OperationLogDTO, 0, limit)
+	for rows.Next() {
+		var item OperationLogDTO
+		if err := rows.Scan(
+			&item.ID, &item.RequestID, &item.UserID, &item.UserRole,
+			&item.Module, &item.Action, &item.Method, &item.Path,
+			&item.Query, &item.StatusCode, &item.LatencyMs, &item.ClientIP,
+			&item.UserAgent, &item.RequestBody, &item.ErrorMessage, &item.CreatedAt,
+		); err != nil {
+			return nil, database.MapError(err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, database.MapError(err)
+	}
+	return items, nil
+}
+
+func buildOperationLogWhere(f *OperationLogFilter) *database.WhereBuilder {
+	wb := database.NewWhereBuilder()
+	if f == nil {
+		return wb
+	}
+	if f.Search != "" {
+		wb.And(`(path ILIKE @search ESCAPE '\' OR request_id ILIKE @search ESCAPE '\' OR client_ip ILIKE @search ESCAPE '\' OR error_message ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
+	}
+	if f.Module != "" {
+		wb.And("module = @module", "module", f.Module)
+	}
+	if f.Method != "" {
+		wb.And("method = @method", "method", f.Method)
+	}
+	switch f.Status {
+	case "success":
+		wb.And("status_code < @err_code", "err_code", 400)
+	case "failed":
+		wb.And("status_code >= @err_code", "err_code", 400)
+	}
+	return wb
 }
 
 // InsertLoginLog persists a single login log entry.

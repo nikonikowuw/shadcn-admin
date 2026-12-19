@@ -319,10 +319,10 @@ export async function refreshAccessToken(): Promise<string | null> {
   return session?.accessToken ?? null
 }
 
-export async function apiRequest<T>(
+export async function apiFetchResponse(
   path: string,
   options: RequestInit & { skipAuthRefresh?: boolean } = {}
-): Promise<T> {
+): Promise<Response> {
   const { skipAuthRefresh = false, headers, ...rest } = options
 
   const buildHeaders = (token: string | null): Headers => {
@@ -355,8 +355,6 @@ export async function apiRequest<T>(
   if (res.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
     let newToken: string | null
     if (accessToken !== tokenUsed) {
-      // The token changed while the request was in flight: replay with the
-      // current token instead of triggering another refresh.
       newToken = accessToken
     } else {
       const session = await refreshSession()
@@ -376,6 +374,15 @@ export async function apiRequest<T>(
   if (!res.ok) {
     throw await parseError(res)
   }
+
+  return res
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+): Promise<T> {
+  const res = await apiFetchResponse(path, options)
 
   if (res.status === 204) {
     return undefined as T

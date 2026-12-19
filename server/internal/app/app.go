@@ -13,8 +13,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 
 	"tianshu/server/internal/modules/apikey"
+	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/dashboard"
@@ -56,16 +58,20 @@ type Dependencies struct {
 	AuditMW     func(http.Handler) http.Handler
 	MCPHandler  http.Handler
 	MCPAuthMW   func(http.Handler) http.Handler
+	TaskRuntime *asynctask.Runtime
+	TaskBroker  *asynctask.Broker
 }
 
 // App represents the assembled HTTP server and managed background workers.
 type App struct {
-	cfg     config.Config
-	log     *slog.Logger
-	db      *pgxpool.Pool
-	router  chi.Router
-	server  *http.Server
-	workers []Worker
+	cfg         config.Config
+	log         *slog.Logger
+	db          *pgxpool.Pool
+	router      chi.Router
+	server      *http.Server
+	workers     []Worker
+	taskRuntime *asynctask.Runtime
+	taskBroker  *asynctask.Broker
 }
 
 // New connects PostgreSQL, optionally runs embedded migrations, wires business modules,
@@ -96,9 +102,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	}
 
 	if cfg.Database.AutoMigrate {
-		if err := database.MigrateUp(ctx, pool, migrations.FS); err != nil {
+		if migErr := database.MigrateUp(ctx, pool, migrations.FS); migErr != nil {
 			pool.Close()
-			return nil, fmt.Errorf("auto migrate database: %w", err)
+			return nil, fmt.Errorf("auto migrate database: %w", migErr)
 		}
 		log.InfoContext(ctx, "database migrations up to date")
 	}
@@ -118,9 +124,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		return auth.RequireAnyPermission(authSvc, res, codes...)
 	}
 
-	if err := seedRBAC(ctx, pool, log); err != nil {
+	if seedErr := seedRBAC(ctx, pool, log); seedErr != nil {
 		pool.Close()
-		return nil, fmt.Errorf("seed rbac: %w", err)
+		return nil, fmt.Errorf("seed rbac: %w", seedErr)
 	}
 
 	permissionRepo := permission.NewRepo(pool)
@@ -139,6 +145,24 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	auditlogSvc := auditlog.NewService(auditlogRepo)
 	auditlogRecorder := auditlog.NewRecorder(auditlogRepo, log, 1024)
 	auditlogHandler := auditlog.NewHandler(auditlogSvc, res, authMW, permMW)
+
+	artifactStore, err := asynctask.NewLocalDiskStore(cfg.Task.ArtifactDir)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init task artifact store: %w", err)
+	}
+	taskBroker := asynctask.NewBroker(cfg.Database.DSN, log)
+	taskRepo := asynctask.NewRepo(pool)
+	taskSvc := asynctask.NewService(taskRepo, artifactStore, taskBroker, catalog, cfg.Task.ArtifactTTL, log)
+	taskWorkers := river.NewWorkers()
+	auditlog.RegisterExportWorker(taskSvc, taskWorkers, auditlogRepo, log)
+	taskRuntime, err := asynctask.NewRuntime(pool, cfg.Task, taskWorkers, taskSvc, log)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init river runtime: %w", err)
+	}
+	auditlogHandler.WithTaskSubmitter(taskSvc)
+	taskHandler := asynctask.NewHandler(taskSvc, taskBroker, authSvc, res, authMW, cfg.Task.SSEHeartbeat, log)
 
 	apikeyRepo := apikey.NewRepository(pool)
 	apikeySvc := apikey.NewService(apikeyRepo)
@@ -184,6 +208,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			roleHandler,
 			userHandler,
 			auditlogHandler,
+			taskHandler,
 			apikeyHandler,
 			dashboardHandler,
 			sysconfigHandler,
@@ -192,6 +217,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			authSvc.CleanupWorker(time.Hour),
 			auditlogRecorder.Worker(),
 			auditlog.NewCleanupWorker(auditlogRepo, log, 24*time.Hour, 90*24*time.Hour),
+			taskBroker.Worker(),
+			taskSvc.CleanupArtifactsWorker(time.Hour),
 		},
 		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,
@@ -200,8 +227,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			ipResolver,
 			auditlog.WithConfigRedaction(sysconfigSvc.LookupConfigKeyByID, sysconfig.IsSensitiveKey),
 		),
-		MCPHandler: mcpHandler,
-		MCPAuthMW:  mcpAuthMW,
+		MCPHandler:  mcpHandler,
+		MCPAuthMW:   mcpAuthMW,
+		TaskRuntime: taskRuntime,
+		TaskBroker:  taskBroker,
 	}), nil
 }
 
@@ -218,6 +247,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		load func() ([]i18n.Bundle, error)
 	}{
 		{name: "apikey", load: apikey.LocaleBundles},
+		{name: "asynctask", load: asynctask.LocaleBundles},
 		{name: "auditlog", load: auditlog.LocaleBundles},
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},
@@ -296,12 +326,14 @@ func NewWithDependencies(deps *Dependencies) *App {
 	}
 
 	return &App{
-		cfg:     deps.Config,
-		log:     log,
-		db:      deps.DB,
-		router:  r,
-		server:  srv,
-		workers: deps.Workers,
+		cfg:         deps.Config,
+		log:         log,
+		db:          deps.DB,
+		router:      r,
+		server:      srv,
+		workers:     deps.Workers,
+		taskRuntime: deps.TaskRuntime,
+		taskBroker:  deps.TaskBroker,
 	}
 }
 
@@ -317,7 +349,8 @@ func (a *App) Close() {
 	}
 }
 
-// Run starts background workers and the HTTP server, then shuts down gracefully when ctx is cancelled.
+// Run starts background workers, the River task runtime, and the HTTP server,
+// then shuts down gracefully in dependency order when ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -327,6 +360,15 @@ func (a *App) Run(ctx context.Context) error {
 			defer wg.Done()
 			fn(workerCtx)
 		}(w)
+	}
+
+	if a.taskRuntime != nil {
+		if err := a.taskRuntime.Start(workerCtx); err != nil {
+			cancelWorkers()
+			wg.Wait()
+			a.Close()
+			return err
+		}
 	}
 
 	errCh := make(chan error, 1)
@@ -349,11 +391,29 @@ func (a *App) Run(ctx context.Context) error {
 		runErr = err
 	}
 
+	// Close active SSE streams before draining HTTP so Shutdown does not wait until timeout.
+	if a.taskBroker != nil {
+		a.taskBroker.Close()
+	}
+
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.Server.ShutdownTimeout)
 	defer cancelShutdown()
 
 	if err := a.server.Shutdown(shutdownCtx); err != nil && runErr == nil {
 		runErr = fmt.Errorf("graceful http shutdown: %w", err)
+	}
+
+	// Give River its own shutdown budget so HTTP draining cannot starve SoftStopTimeout.
+	if a.taskRuntime != nil {
+		taskStopTimeout := a.cfg.Server.ShutdownTimeout
+		if taskStopTimeout < 15*time.Second {
+			taskStopTimeout = 15 * time.Second
+		}
+		taskStopCtx, cancelTaskStop := context.WithTimeout(context.WithoutCancel(ctx), taskStopTimeout)
+		defer cancelTaskStop()
+		if err := a.taskRuntime.Stop(taskStopCtx); err != nil && runErr == nil {
+			runErr = fmt.Errorf("graceful task runtime shutdown: %w", err)
+		}
 	}
 
 	cancelWorkers()

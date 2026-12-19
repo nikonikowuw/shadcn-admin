@@ -7,7 +7,8 @@
     "system_permissions": "权限树管理",
     "system_audit-logs": "审计日志",
     "system_configs": "系统参数",
-    "system_dicts": "数据字典"
+    "system_dicts": "数据字典",
+    "system_tasks": "异步任务"
   },
   "common": {
     "loading": "加载中...",
@@ -149,6 +150,10 @@
   "auditLogs": {
     "title": "审计日志",
     "description": "查看后台写操作记录与用户认证登录事件。",
+    "exportCsv": "导出 CSV",
+    "exportQueued": "导出任务已提交，可在异步任务中心实时查看进度。",
+    "exportFailed": "提交导出任务失败。",
+    "viewTasks": "查看任务",
     "tabs": {
       "operations": "操作日志",
       "logins": "登录日志"
@@ -311,6 +316,49 @@
       "labelRequired": "请输入显示文本。",
       "valueRequired": "请输入字典值。",
       "sortOrderInvalid": "排序值须为有效的 32 位整数。"
+    }
+  },
+  "tasks": {
+    "title": "异步任务中心",
+    "description": "实时跟踪后台导出与长耗时任务执行进度。",
+    "empty": "暂无异步任务。",
+    "cancelling": "取消中...",
+    "artifactExpired": "已过期",
+    "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
+    "scope": {
+      "mine": "我的任务",
+      "all": "全部任务"
+    },
+    "filters": {
+      "allStatus": "全部状态"
+    },
+    "status": {
+      "pending": "排队中",
+      "running": "执行中",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
+    "columns": {
+      "title": "任务",
+      "status": "状态",
+      "progress": "进度",
+      "queue": "队列 / 重试",
+      "artifact": "产物文件"
+    },
+    "actions": {
+      "refresh": "刷新",
+      "download": "下载产物",
+      "cancel": "取消任务",
+      "retry": "重试任务",
+      "prev": "上一页",
+      "next": "下一页"
+    },
+    "toast": {
+      "cancelRequested": "已请求取消任务。",
+      "retryQueued": "已重新提交重试。",
+      "actionFailed": "任务操作失败。",
+      "downloadFailed": "下载产物失败。"
     }
   }
 }

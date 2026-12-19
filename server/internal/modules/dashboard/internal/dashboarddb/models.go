@@ -5,10 +5,61 @@
 package dashboarddb
 
 import (
+	"database/sql/driver"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type RiverJobState string
+
+const (
+	RiverJobStateAvailable RiverJobState = "available"
+	RiverJobStateCancelled RiverJobState = "cancelled"
+	RiverJobStateCompleted RiverJobState = "completed"
+	RiverJobStateDiscarded RiverJobState = "discarded"
+	RiverJobStatePending   RiverJobState = "pending"
+	RiverJobStateRetryable RiverJobState = "retryable"
+	RiverJobStateRunning   RiverJobState = "running"
+	RiverJobStateScheduled RiverJobState = "scheduled"
+)
+
+func (e *RiverJobState) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RiverJobState(s)
+	case string:
+		*e = RiverJobState(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RiverJobState: %T", src)
+	}
+	return nil
+}
+
+type NullRiverJobState struct {
+	RiverJobState RiverJobState `json:"river_job_state"`
+	Valid         bool          `json:"valid"` // Valid is true if RiverJobState is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRiverJobState) Scan(value interface{}) error {
+	if value == nil {
+		ns.RiverJobState, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RiverJobState.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRiverJobState) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RiverJobState), nil
+}
 
 type ApiKey struct {
 	ID         uuid.UUID  `json:"id"`
@@ -23,6 +74,34 @@ type ApiKey struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	KeySuffix  string     `json:"key_suffix"`
+}
+
+type AsyncTask struct {
+	ID                uuid.UUID  `json:"id"`
+	TaskType          string     `json:"task_type"`
+	QueueName         string     `json:"queue_name"`
+	Title             string     `json:"title"`
+	Status            string     `json:"status"`
+	Progress          int16      `json:"progress"`
+	Stage             string     `json:"stage"`
+	Params            []byte     `json:"params"`
+	Result            []byte     `json:"result"`
+	ErrorCode         *string    `json:"error_code"`
+	ErrorDetails      []byte     `json:"error_details"`
+	Attempt           int32      `json:"attempt"`
+	MaxAttempts       int32      `json:"max_attempts"`
+	RiverJobID        *int64     `json:"river_job_id"`
+	ArtifactName      *string    `json:"artifact_name"`
+	ArtifactKey       *string    `json:"artifact_key"`
+	ArtifactMime      *string    `json:"artifact_mime"`
+	ArtifactSize      *int64     `json:"artifact_size"`
+	ArtifactExpiresAt *time.Time `json:"artifact_expires_at"`
+	CreatedBy         uuid.UUID  `json:"created_by"`
+	CancelRequestedAt *time.Time `json:"cancel_requested_at"`
+	StartedAt         *time.Time `json:"started_at"`
+	FinishedAt        *time.Time `json:"finished_at"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 type DictItem struct {
@@ -108,6 +187,55 @@ type RefreshToken struct {
 	UserAgent  string     `json:"user_agent"`
 	IpAddress  string     `json:"ip_address"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type RiverJob struct {
+	ID           int64         `json:"id"`
+	State        RiverJobState `json:"state"`
+	Attempt      int16         `json:"attempt"`
+	MaxAttempts  int16         `json:"max_attempts"`
+	AttemptedAt  *time.Time    `json:"attempted_at"`
+	CreatedAt    time.Time     `json:"created_at"`
+	FinalizedAt  *time.Time    `json:"finalized_at"`
+	ScheduledAt  time.Time     `json:"scheduled_at"`
+	Priority     int16         `json:"priority"`
+	Args         []byte        `json:"args"`
+	AttemptedBy  []string      `json:"attempted_by"`
+	Errors       [][]byte      `json:"errors"`
+	Kind         string        `json:"kind"`
+	Metadata     []byte        `json:"metadata"`
+	Queue        string        `json:"queue"`
+	Tags         []string      `json:"tags"`
+	UniqueKey    []byte        `json:"unique_key"`
+	UniqueStates pgtype.Bits   `json:"unique_states"`
+}
+
+type RiverLeader struct {
+	ElectedAt time.Time `json:"elected_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	LeaderID  string    `json:"leader_id"`
+	Name      string    `json:"name"`
+}
+
+type RiverMigration struct {
+	Line      string    `json:"line"`
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RiverNotification struct {
+	ID        int64     `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	Payload   string    `json:"payload"`
+	Topic     string    `json:"topic"`
+}
+
+type RiverQueue struct {
+	Name      string     `json:"name"`
+	CreatedAt time.Time  `json:"created_at"`
+	Metadata  []byte     `json:"metadata"`
+	PausedAt  *time.Time `json:"paused_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type Role struct {

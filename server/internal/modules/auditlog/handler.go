@@ -6,16 +6,18 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 )
 
 // Handler serves audit log query HTTP endpoints.
 type Handler struct {
-	svc    *Service
-	res    *httpx.Responder
-	authMW func(http.Handler) http.Handler
-	permMW func(string) func(http.Handler) http.Handler
+	svc     *Service
+	taskSvc *asynctask.Service
+	res     *httpx.Responder
+	authMW  func(http.Handler) http.Handler
+	permMW  func(string) func(http.Handler) http.Handler
 }
 
 // NewHandler constructs an auditlog HTTP handler.

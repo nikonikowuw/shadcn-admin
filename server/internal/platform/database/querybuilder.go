@@ -35,6 +35,14 @@ func (b *WhereBuilder) And(clause, name string, val any) *WhereBuilder {
 	return b
 }
 
+// SetArg binds an additional named parameter without adding a predicate clause.
+func (b *WhereBuilder) SetArg(name string, val any) *WhereBuilder {
+	if name != "" {
+		b.args[name] = val
+	}
+	return b
+}
+
 // SQL returns "WHERE <c1> AND <c2> ..." or an empty string when no clauses were added.
 func (b *WhereBuilder) SQL() string {
 	if len(b.clauses) == 0 {

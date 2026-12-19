@@ -36,6 +36,14 @@ auth:
   refresh_token_ttl: 168h
   cookie_secure: false
 
+task:
+  worker_enabled: true
+  default_concurrency: 10
+  export_concurrency: 2
+  artifact_dir: ./data/task-artifacts
+  artifact_ttl: 24h
+  sse_heartbeat: 20s
+
 log:
   level: info
   format: text

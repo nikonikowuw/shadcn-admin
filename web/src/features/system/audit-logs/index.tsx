@@ -1,5 +1,11 @@
 import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { isApiError } from '@/lib/api-client'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LanguageSwitch } from '@/components/language-switch'
 import { Header } from '@/components/layout/header'
@@ -9,15 +15,40 @@ import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { ForbiddenError } from '@/features/errors/forbidden'
+import { createAuditLogExport } from '../tasks/api'
 import { LoginLogsTable } from './components/login-logs-table'
-import { OperationLogsTable } from './components/operation-logs-table'
+import {
+  OperationLogsTable,
+  type OperationLogExportFilters,
+} from './components/operation-logs-table'
 
 type AuditTab = 'operations' | 'logins'
 
 export function SystemAuditLogsPage() {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const canReadAuditLogs = usePermission('audit_log:read')
   const [activeTab, setActiveTab] = useState<AuditTab>('operations')
+  const [exportFilters, setExportFilters] = useState<OperationLogExportFilters>(
+    {}
+  )
+
+  const exportMutation = useMutation({
+    mutationFn: () => createAuditLogExport(exportFilters),
+    onSuccess: () => {
+      toast.success(t('system.auditLogs.exportQueued'), {
+        action: {
+          label: t('system.auditLogs.viewTasks'),
+          onClick: () => void navigate({ to: '/system/tasks' }),
+        },
+      })
+    },
+    onError: (err) => {
+      toast.error(
+        isApiError(err) ? err.message : t('system.auditLogs.exportFailed')
+      )
+    },
+  })
 
   if (!canReadAuditLogs) {
     return <ForbiddenError />
@@ -44,6 +75,17 @@ export function SystemAuditLogsPage() {
               {t('system.auditLogs.description')}
             </p>
           </div>
+          {activeTab === 'operations' ? (
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => exportMutation.mutate()}
+              disabled={exportMutation.isPending}
+            >
+              <Download className='me-2 h-4 w-4' />
+              {t('system.auditLogs.exportCsv')}
+            </Button>
+          ) : null}
         </div>
 
         <Tabs
@@ -67,7 +109,10 @@ export function SystemAuditLogsPage() {
             hidden={activeTab !== 'operations'}
             className='mt-4 flex flex-1 flex-col data-[state=inactive]:hidden'
           >
-            <OperationLogsTable enabled={activeTab === 'operations'} />
+            <OperationLogsTable
+              enabled={activeTab === 'operations'}
+              onFiltersChange={setExportFilters}
+            />
           </TabsContent>
 
           <TabsContent

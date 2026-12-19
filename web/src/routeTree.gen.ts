@@ -22,6 +22,7 @@ import { Route as authSetupRouteImport } from './routes/(auth)/setup'
 import { Route as AuthenticatedSettingsRouteRouteImport } from './routes/_authenticated/settings/route'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedSystemUsersRouteImport } from './routes/_authenticated/system/users'
+import { Route as AuthenticatedSystemTasksRouteImport } from './routes/_authenticated/system/tasks'
 import { Route as AuthenticatedSystemRolesRouteImport } from './routes/_authenticated/system/roles'
 import { Route as AuthenticatedSystemPermissionsRouteImport } from './routes/_authenticated/system/permissions'
 import { Route as AuthenticatedSystemDictsRouteImport } from './routes/_authenticated/system/dicts'
@@ -98,6 +99,12 @@ const AuthenticatedSystemUsersRoute =
     path: '/system/users',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSystemTasksRoute =
+  AuthenticatedSystemTasksRouteImport.update({
+    id: '/system/tasks',
+    path: '/system/tasks',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSystemRolesRoute =
   AuthenticatedSystemRolesRouteImport.update({
     id: '/system/roles',
@@ -166,6 +173,7 @@ export interface FileRoutesByFullPath {
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
+  '/system/tasks': typeof AuthenticatedSystemTasksRoute
   '/system/users': typeof AuthenticatedSystemUsersRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
 }
@@ -187,6 +195,7 @@ export interface FileRoutesByTo {
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
+  '/system/tasks': typeof AuthenticatedSystemTasksRoute
   '/system/users': typeof AuthenticatedSystemUsersRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
 }
@@ -211,6 +220,7 @@ export interface FileRoutesById {
   '/_authenticated/system/dicts': typeof AuthenticatedSystemDictsRoute
   '/_authenticated/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/_authenticated/system/roles': typeof AuthenticatedSystemRolesRoute
+  '/_authenticated/system/tasks': typeof AuthenticatedSystemTasksRoute
   '/_authenticated/system/users': typeof AuthenticatedSystemUsersRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
 }
@@ -235,6 +245,7 @@ export interface FileRouteTypes {
     | '/system/dicts'
     | '/system/permissions'
     | '/system/roles'
+    | '/system/tasks'
     | '/system/users'
     | '/settings/'
   fileRoutesByTo: FileRoutesByTo
@@ -256,6 +267,7 @@ export interface FileRouteTypes {
     | '/system/dicts'
     | '/system/permissions'
     | '/system/roles'
+    | '/system/tasks'
     | '/system/users'
     | '/settings'
   id:
@@ -279,6 +291,7 @@ export interface FileRouteTypes {
     | '/_authenticated/system/dicts'
     | '/_authenticated/system/permissions'
     | '/_authenticated/system/roles'
+    | '/_authenticated/system/tasks'
     | '/_authenticated/system/users'
     | '/_authenticated/settings/'
   fileRoutesById: FileRoutesById
@@ -388,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemUsersRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/system/tasks': {
+      id: '/_authenticated/system/tasks'
+      path: '/system/tasks'
+      fullPath: '/system/tasks'
+      preLoaderRoute: typeof AuthenticatedSystemTasksRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/system/roles': {
       id: '/_authenticated/system/roles'
       path: '/system/roles'
@@ -475,6 +495,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemDictsRoute: typeof AuthenticatedSystemDictsRoute
   AuthenticatedSystemPermissionsRoute: typeof AuthenticatedSystemPermissionsRoute
   AuthenticatedSystemRolesRoute: typeof AuthenticatedSystemRolesRoute
+  AuthenticatedSystemTasksRoute: typeof AuthenticatedSystemTasksRoute
   AuthenticatedSystemUsersRoute: typeof AuthenticatedSystemUsersRoute
 }
 
@@ -486,6 +507,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemDictsRoute: AuthenticatedSystemDictsRoute,
   AuthenticatedSystemPermissionsRoute: AuthenticatedSystemPermissionsRoute,
   AuthenticatedSystemRolesRoute: AuthenticatedSystemRolesRoute,
+  AuthenticatedSystemTasksRoute: AuthenticatedSystemTasksRoute,
   AuthenticatedSystemUsersRoute: AuthenticatedSystemUsersRoute,
 }
 

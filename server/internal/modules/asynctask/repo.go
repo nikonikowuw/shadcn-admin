@@ -1,0 +1,260 @@
+package asynctask
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
+	"tianshu/server/internal/platform/database"
+)
+
+// Repo manages PostgreSQL persistence and NOTIFY emission for async_tasks.
+type Repo struct {
+	pool    *pgxpool.Pool
+	queries *asynctaskdb.Queries
+}
+
+// NewRepo constructs an asynctask repository backed by pool.
+func NewRepo(pool *pgxpool.Pool) *Repo {
+	return &Repo{
+		pool:    pool,
+		queries: asynctaskdb.New(pool),
+	}
+}
+
+// Pool returns the underlying connection pool for transactional enqueue coordination.
+func (r *Repo) Pool() *pgxpool.Pool {
+	return r.pool
+}
+
+// InsertTaskTx inserts a pending task row inside tx.
+func (r *Repo) InsertTaskTx(ctx context.Context, tx pgx.Tx, arg *asynctaskdb.InsertTaskParams) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.WithTx(tx).InsertTask(ctx, *arg)
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// SetTaskRiverJobIDTx links an async_tasks row to its River job inside tx.
+func (r *Repo) SetTaskRiverJobIDTx(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, riverJobID int64) error {
+	if err := r.queries.WithTx(tx).SetTaskRiverJobID(ctx, asynctaskdb.SetTaskRiverJobIDParams{
+		ID:         taskID,
+		RiverJobID: &riverJobID,
+	}); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// GetTaskByID fetches a single task record.
+func (r *Repo) GetTaskByID(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.GetTaskByID(ctx, id)
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// MarkTaskRunning transitions a pending/running task into running state for attempt.
+func (r *Repo) MarkTaskRunning(ctx context.Context, id uuid.UUID, attempt int32) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.MarkTaskRunning(ctx, asynctaskdb.MarkTaskRunningParams{
+		ID:      id,
+		Attempt: attempt,
+	})
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// UpdateTaskProgress updates progress percentage and stage text for a running task.
+func (r *Repo) UpdateTaskProgress(ctx context.Context, id uuid.UUID, progress int16, stage string) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.UpdateTaskProgress(ctx, asynctaskdb.UpdateTaskProgressParams{
+		ID:       id,
+		Progress: progress,
+		Stage:    stage,
+	})
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// MarkTaskSucceeded marks a task as succeeded with optional result JSON and artifact metadata.
+func (r *Repo) MarkTaskSucceeded(ctx context.Context, arg *asynctaskdb.MarkTaskSucceededParams) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.MarkTaskSucceeded(ctx, *arg)
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// MarkTaskRetryPending moves a failed non-final attempt back to pending with its latest error code.
+func (r *Repo) MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.MarkTaskRetryPending(ctx, asynctaskdb.MarkTaskRetryPendingParams{
+		ID:        id,
+		ErrorCode: &errorCode,
+		Attempt:   attempt,
+	})
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// MarkTaskFailed marks a task permanently failed.
+func (r *Repo) MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.MarkTaskFailed(ctx, asynctaskdb.MarkTaskFailedParams{
+		ID:        id,
+		ErrorCode: &errorCode,
+		Attempt:   attempt,
+	})
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// MarkTaskCancelled marks a task cancelled.
+func (r *Repo) MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.MarkTaskCancelled(ctx, asynctaskdb.MarkTaskCancelledParams{
+		ID:        id,
+		ErrorCode: &errorCode,
+	})
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// RequestCancelTask atomically cancels a pending task or flags a running task for cancellation.
+func (r *Repo) RequestCancelTask(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.RequestCancelTask(ctx, id)
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// ResetTaskForRetryTx resets a failed/cancelled task to pending inside tx.
+func (r *Repo) ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctaskdb.ResetTaskForRetryParams) (asynctaskdb.AsyncTask, error) {
+	row, err := r.queries.WithTx(tx).ResetTaskForRetry(ctx, arg)
+	if err != nil {
+		return asynctaskdb.AsyncTask{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// ListExpiredArtifacts returns up to limit expired artifacts awaiting deletion.
+func (r *Repo) ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error) {
+	rows, err := r.queries.ListExpiredArtifacts(ctx, asynctaskdb.ListExpiredArtifactsParams{
+		ArtifactExpiresAt: &now,
+		Limit:             limit,
+	})
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
+}
+
+// ClearExpiredArtifact nulls artifact_key after the underlying file has been removed.
+func (r *Repo) ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key string) error {
+	if err := r.queries.ClearExpiredArtifact(ctx, asynctaskdb.ClearExpiredArtifactParams{
+		ID:          id,
+		ArtifactKey: &key,
+	}); err != nil {
+		return database.MapError(err)
+	}
+	return nil
+}
+
+// ListTasks returns paginated tasks matching optional filters.
+func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
+	wb := database.NewWhereBuilder()
+	if f.CreatedBy != nil {
+		wb.And("created_by = @created_by", "created_by", *f.CreatedBy)
+	}
+	if f.Status != "" {
+		wb.And("status = @status", "status", f.Status)
+	}
+	if f.TaskType != "" {
+		wb.And("task_type = @task_type", "task_type", f.TaskType)
+	}
+
+	whereSQL := wb.SQL()
+	args := wb.Args()
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM async_tasks %s", whereSQL)
+
+	var total int64
+	if err := r.pool.QueryRow(ctx, countSQL, args).Scan(&total); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	args["limit"] = f.Limit
+	args["offset"] = (f.Page - 1) * f.Limit
+	listSQL := fmt.Sprintf(`
+		SELECT
+			id, task_type, queue_name, title, status, progress, stage, params, result,
+			error_code, error_details, attempt, max_attempts, river_job_id,
+			artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
+			created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
+		FROM async_tasks
+		%s
+		ORDER BY created_at DESC, id DESC
+		LIMIT @limit OFFSET @offset
+	`, whereSQL)
+
+	rows, err := r.pool.Query(ctx, listSQL, args)
+	if err != nil {
+		return nil, 0, database.MapError(err)
+	}
+	defer rows.Close()
+
+	items := make([]asynctaskdb.AsyncTask, 0)
+	for rows.Next() {
+		var row asynctaskdb.AsyncTask
+		if err := rows.Scan(
+			&row.ID, &row.TaskType, &row.QueueName, &row.Title,
+			&row.Status, &row.Progress, &row.Stage, &row.Params, &row.Result,
+			&row.ErrorCode, &row.ErrorDetails, &row.Attempt, &row.MaxAttempts, &row.RiverJobID,
+			&row.ArtifactName, &row.ArtifactKey, &row.ArtifactMime, &row.ArtifactSize, &row.ArtifactExpiresAt,
+			&row.CreatedBy, &row.CancelRequestedAt, &row.StartedAt, &row.FinishedAt, &row.CreatedAt, &row.UpdatedAt,
+		); err != nil {
+			return nil, 0, database.MapError(err)
+		}
+		items = append(items, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, database.MapError(err)
+	}
+
+	return items, total, nil
+}
+
+// Notify publishes a compact task event via PostgreSQL NOTIFY.
+func (r *Repo) Notify(ctx context.Context, ev *Event) error {
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		return fmt.Errorf("marshal task event: %w", err)
+	}
+	_, err = r.pool.Exec(ctx, "SELECT pg_notify($1, $2)", NotifyChannel, string(payload))
+	return err
+}
+
+// NotifyTx publishes a compact task event inside an active transaction so listeners
+// only observe events after commit.
+func (r *Repo) NotifyTx(ctx context.Context, tx pgx.Tx, ev *Event) error {
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		return fmt.Errorf("marshal task event: %w", err)
+	}
+	_, err = tx.Exec(ctx, "SELECT pg_notify($1, $2)", NotifyChannel, string(payload))
+	return err
+}

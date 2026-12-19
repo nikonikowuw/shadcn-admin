@@ -1,0 +1,11 @@
+{
+  "TASK_NOT_FOUND": "Async task not found.",
+  "TASK_FORBIDDEN": "You do not have permission to access this task.",
+  "TASK_INVALID_STATE": "Operation is not allowed for the current task state.",
+  "TASK_NOT_RETRYABLE": "Only failed or cancelled tasks can be retried.",
+  "TASK_RETRY_NOT_REGISTERED": "Retry handler is not registered for this task type.",
+  "TASK_ARTIFACT_NOT_FOUND": "Task artifact was not found.",
+  "TASK_ARTIFACT_EXPIRED": "Task artifact has expired.",
+  "TASK_EXECUTION_FAILED": "Task execution failed. Please try again later.",
+  "TASK_CANCELLED": "Task was cancelled."
+}

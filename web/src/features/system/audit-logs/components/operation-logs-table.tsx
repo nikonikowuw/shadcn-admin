@@ -81,7 +81,20 @@ function extractBinaryStatusFilter(
   return values.length === 1 ? values[0] : undefined
 }
 
-export function OperationLogsTable({ enabled = true }: { enabled?: boolean }) {
+export interface OperationLogExportFilters {
+  search?: string
+  module?: string
+  method?: string
+  status?: string
+}
+
+export function OperationLogsTable({
+  enabled = true,
+  onFiltersChange,
+}: {
+  enabled?: boolean
+  onFiltersChange?: (filters: OperationLogExportFilters) => void
+}) {
   const { t } = useTranslation()
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -108,6 +121,15 @@ export function OperationLogsTable({ enabled = true }: { enabled?: boolean }) {
   const mod = extractSingleFilterValue(columnFilters, 'module')
   const method = extractSingleFilterValue(columnFilters, 'method')
   const status = extractBinaryStatusFilter(columnFilters, 'status_code')
+
+  useEffect(() => {
+    onFiltersChange?.({
+      search: debouncedSearch || undefined,
+      module: mod,
+      method,
+      status,
+    })
+  }, [debouncedSearch, mod, method, status, onFiltersChange])
 
   const query = useQuery({
     queryKey: [

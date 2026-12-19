@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/i18n"
@@ -21,6 +22,7 @@ func TestLoadCatalogIncludesModuleBundles(t *testing.T) {
 	}{
 		{i18n.LocaleZhCN, auth.CodeTokenExpired, "访问令牌已过期"},
 		{i18n.LocaleZhCN, auditlog.CodeOperationLogNotFound, "操作日志不存在。"},
+		{i18n.LocaleZhCN, asynctask.CodeTaskNotFound, "异步任务不存在。"},
 		{i18n.LocaleEnUS, auth.CodeRefreshReused, "Suspicious session activity detected, please sign in again"},
 	}
 	for _, tc := range cases {

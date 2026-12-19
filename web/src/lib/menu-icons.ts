@@ -2,6 +2,7 @@ import type { ElementType } from 'react'
 import {
   BookText,
   KeyRound,
+  ListChecks,
   ScrollText,
   Settings,
   Shield,
@@ -14,6 +15,7 @@ export const MENU_ICON_MAP: Record<string, ElementType> = {
   Users,
   Shield,
   KeyRound,
+  ListChecks,
   ScrollText,
   SlidersHorizontal,
   BookText,

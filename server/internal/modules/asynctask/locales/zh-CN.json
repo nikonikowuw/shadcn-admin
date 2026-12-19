@@ -1,0 +1,11 @@
+{
+  "TASK_NOT_FOUND": "异步任务不存在。",
+  "TASK_FORBIDDEN": "无权操作该异步任务。",
+  "TASK_INVALID_STATE": "当前任务状态不允许执行此操作。",
+  "TASK_NOT_RETRYABLE": "仅失败或已取消的任务允许重试。",
+  "TASK_RETRY_NOT_REGISTERED": "该任务类型未注册重试处理器。",
+  "TASK_ARTIFACT_NOT_FOUND": "任务产物文件不存在。",
+  "TASK_ARTIFACT_EXPIRED": "任务产物文件已过期。",
+  "TASK_EXECUTION_FAILED": "任务执行失败，请稍后重试。",
+  "TASK_CANCELLED": "任务已取消。"
+}

@@ -30,6 +30,7 @@ type Config struct {
 	Server   ServerConfig   `koanf:"server" validate:"required"`
 	Database DatabaseConfig `koanf:"database" validate:"required"`
 	Auth     AuthConfig     `koanf:"auth" validate:"required"`
+	Task     TaskConfig     `koanf:"task" validate:"required"`
 	Log      LogConfig      `koanf:"log" validate:"required"`
 }
 
@@ -79,6 +80,16 @@ type AuthConfig struct {
 	CookieSecure    bool          `koanf:"cookie_secure"`
 }
 
+// TaskConfig configures the River-backed async task center, artifact storage, and SSE heartbeat.
+type TaskConfig struct {
+	WorkerEnabled      bool          `koanf:"worker_enabled"`
+	DefaultConcurrency int           `koanf:"default_concurrency" validate:"gte=1"`
+	ExportConcurrency  int           `koanf:"export_concurrency" validate:"gte=1"`
+	ArtifactDir        string        `koanf:"artifact_dir" validate:"required"`
+	ArtifactTTL        time.Duration `koanf:"artifact_ttl" validate:"required,gt=0"`
+	SSEHeartbeat       time.Duration `koanf:"sse_heartbeat" validate:"required,gt=0"`
+}
+
 // LogConfig configures structured slog output level and format.
 type LogConfig struct {
 	Level  string `koanf:"level" validate:"required,oneof=debug info warn error"`
@@ -117,6 +128,14 @@ func Default() Config {
 			AccessTokenTTL:  15 * time.Minute,
 			RefreshTokenTTL: 7 * 24 * time.Hour,
 			CookieSecure:    true,
+		},
+		Task: TaskConfig{
+			WorkerEnabled:      true,
+			DefaultConcurrency: 10,
+			ExportConcurrency:  2,
+			ArtifactDir:        "./data/task-artifacts",
+			ArtifactTTL:        24 * time.Hour,
+			SSEHeartbeat:       20 * time.Second,
 		},
 		Log: LogConfig{
 			Level:  "info",

@@ -105,6 +105,10 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "dict:create", parent: "system:dicts", name: "Create Dictionary", permType: "button", sortOrder: 2},
 		{code: "dict:update", parent: "system:dicts", name: "Update Dictionary", permType: "button", sortOrder: 3},
 		{code: "dict:delete", parent: "system:dicts", name: "Delete Dictionary", permType: "button", sortOrder: 4},
+		{code: "system:tasks", parent: "system", name: "Async Tasks", permType: "menu", path: "/system/tasks", icon: "ListChecks", sortOrder: 70},
+		{code: "async_task:read_all", parent: "system:tasks", name: "View All Tasks", permType: "button", sortOrder: 1},
+		{code: "async_task:manage", parent: "system:tasks", name: "Manage All Tasks", permType: "button", sortOrder: 2},
+		{code: "async_task:download_all", parent: "system:tasks", name: "Download Any Artifact", permType: "button", sortOrder: 3},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))

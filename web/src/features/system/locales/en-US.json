@@ -7,7 +7,8 @@
     "system_permissions": "Permission Management",
     "system_audit-logs": "Audit Logs",
     "system_configs": "System Parameters",
-    "system_dicts": "Data Dictionaries"
+    "system_dicts": "Data Dictionaries",
+    "system_tasks": "Async Tasks"
   },
   "common": {
     "loading": "Loading...",
@@ -149,6 +150,10 @@
   "auditLogs": {
     "title": "Audit Logs",
     "description": "Inspect administrative write operations and authentication events.",
+    "exportCsv": "Export CSV",
+    "exportQueued": "Export task queued. Progress updates in real time under Async Tasks.",
+    "exportFailed": "Failed to queue export task.",
+    "viewTasks": "View Tasks",
     "tabs": {
       "operations": "Operation Logs",
       "logins": "Login Logs"
@@ -311,6 +316,49 @@
       "labelRequired": "Please enter a label.",
       "valueRequired": "Please enter a value.",
       "sortOrderInvalid": "Sort order must be a valid 32-bit integer."
+    }
+  },
+  "tasks": {
+    "title": "Async Tasks",
+    "description": "Track background exports and long-running jobs in real time.",
+    "empty": "No async tasks found.",
+    "cancelling": "Cancelling...",
+    "artifactExpired": "Expired",
+    "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
+    "scope": {
+      "mine": "My Tasks",
+      "all": "All Tasks"
+    },
+    "filters": {
+      "allStatus": "All Status"
+    },
+    "status": {
+      "pending": "Pending",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "columns": {
+      "title": "Task",
+      "status": "Status",
+      "progress": "Progress",
+      "queue": "Queue / Attempts",
+      "artifact": "Artifact"
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "download": "Download artifact",
+      "cancel": "Cancel task",
+      "retry": "Retry task",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "toast": {
+      "cancelRequested": "Cancellation requested.",
+      "retryQueued": "Retry queued.",
+      "actionFailed": "Task action failed.",
+      "downloadFailed": "Failed to download artifact."
     }
   }
 }
