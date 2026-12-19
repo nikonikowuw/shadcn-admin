@@ -27,7 +27,8 @@ Tianshu 采用 **「垂直业务切片 + 独立 sqlc + 嵌入 goose 迁移 + 单
 - 🛡️ **开箱即用的 RBAC 与系统管理**：内置用户管理、角色管理、菜单/按钮/API 三级权限树、动态路由导航装配与组件/接口双重权限守卫。
 - 🔐 **双 Token 安全认证闭环**：内存态短生命周期 Access JWT + `HttpOnly; SameSite=Lax` Refresh Token（`FOR UPDATE` 轮换、重放家族吊销、并发宽限期 `AUTH_REFRESH_STALE`）+ 前端 Single-Flight 跨标签页刷新锁与 Origin CSRF 防护。
 - 🤖 **个人 API Key 与 MCP 协议端点**：支持签发带作用域（`scopes`）与过期时间的 `sk_` 密钥（SHA-256 哈希存储）；内置无状态 Streamable HTTP `/mcp` 端点，按 `API Key Scope ∩ RBAC 权限` 暴露只读系统 Tool。
-- 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），内置 90 天过期日志清理 Worker。
+- 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），队列饱和时自动切换有界同步兜底写入（不静默丢审计），内置 90 天过期日志清理 Worker。
+- 📈 **可观测性与多副本扩展**：内置 Prometheus `GET /metrics`（HTTP 延迟/状态/路由、429、审计兜底与失败、SSE 订阅数、River 队列深度，可选 Bearer Token 保护）；`server.rate_limit_backend=postgres` 共享限流桶 + `storage.driver=s3`（S3 兼容对象存储，手写 SigV4 无 SDK）支撑多副本部署。
 - 🌐 **全链路双语与浏览器时区**：前后端 `en-US` / `zh-CN` 字典 100% 键对称（CI 强校验）；后端统一存储 UTC `TIMESTAMPTZ`，前端通过 `Intl` 自动按浏览器时区与当前语言格式化。
 - 🚦 **全套工程门禁与单二进制交付**：`sqlc diff`、`golangci-lint`（含 `depguard` 依赖边界守卫）、`govulncheck`、真实 PG 17 集成测试、Vitest 浏览器模式（Playwright Chromium）与多阶段 Docker 镜像一站齐备。
 
@@ -48,8 +49,9 @@ flowchart TB
         MW["RequestID → Locale → AccessLog → Recover → CORS"]
     end
 
-    subgraph Probes["探针与静态资源 (不限流)"]
+    subgraph Probes["探针 · 指标与静态资源 (不限流)"]
         Health["GET /healthz · GET /readyz"]
+        Metrics["GET /metrics (Prometheus 文本)"]
         WebEmbed["embed_prod: web/dist SPA"]
     end
 
@@ -66,7 +68,7 @@ flowchart TB
     end
 
     subgraph Platform["平台基础设施 (internal/platform — 禁引 modules)"]
-        Plat["apperr · config · database · httpx · i18n · logger · middleware · security"]
+        Plat["apperr · config · database · httpx · i18n · logger · metrics · middleware · security · ssebroker · storage"]
     end
 
     subgraph Data["持久化与后台 Workers"]
@@ -77,6 +79,7 @@ flowchart TB
     SPA -->|"REST + Cookie"| MW
     Agent -->|"Streamable HTTP"| MW
     MW --> Health
+    MW --> Metrics
     MW --> WebEmbed
     MW --> APIRate
     MW --> MCPRate
@@ -137,6 +140,7 @@ sequenceDiagram
 | 🗝️ `apikey` | `/api/v1/api-keys/*` | `/settings/api-keys` | 个人 `sk_` API Key 签发、作用域限制、过期设置与吊销 |
 | 🤖 `mcp` | `POST /mcp` | — | 无状态 Streamable HTTP MCP 服务（内置 `list_users`、`list_roles`、`list_audit_logs` 只读 Tool） |
 | 💓 探针 | `/healthz` · `/readyz` | — | 进程存活探针与 PostgreSQL 连通性就绪检查（不计入 API 限流） |
+| 📈 指标 | `/metrics` | — | Prometheus 文本指标（`metrics_token` 非空时需 Bearer Token；不计入 API 限流与审计） |
 
 > 💡 **MCP 鉴权说明**：客户端调用 `POST /mcp` 时通过 `Authorization: Bearer <token>` 传入个人 API Key（`sk_...`）或 Access JWT；工具执行时同时校验 `API Key Scope` 与用户当前有效 RBAC 权限，并在错误返回前经 `sanitizeToolError` 脱敏。
 
@@ -277,6 +281,10 @@ make init NAME=acme-console MODULE=github.com/acme/console TITLE="Acme Console"
 | `TIANSHU_AUTH__COOKIE_SECURE` | `true` | Refresh Cookie 是否仅走 HTTPS；**生产必须为 `true`** |
 | `TIANSHU_AUTH__JWT_ISSUER` | `tianshu` | JWT `iss` 签发者标识 |
 | `TIANSHU_SERVER__RATE_LIMIT_RPS` / `BURST` | `20` / `40` | `/api/v1` 与 `/mcp` 限流速率与突发容量 |
+| `TIANSHU_SERVER__RATE_LIMIT_BACKEND` | `memory` | 限流后端：`memory`（单节点进程内）/ `postgres`（多副本共享桶，fail-open） |
+| `TIANSHU_SERVER__METRICS_ENABLED` / `METRICS_TOKEN` | `true` / 空 | 是否挂载 `/metrics`；token 非空时要求 `Authorization: Bearer <token>` |
+| `TIANSHU_STORAGE__DRIVER` | `local` | 对象存储驱动：`local`（`local_dir`）/ `s3`（多副本共享，需配置 `storage.s3.*`） |
+| `TIANSHU_STORAGE__S3__ENDPOINT` / `BUCKET` / `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` | 空 | S3 兼容存储连接与凭据（`driver=s3` 时启动期必填） |
 | `TIANSHU_LOG__LEVEL` / `FORMAT` | `info` / `json` | 日志级别（`debug`/`info`/`warn`/`error`）与格式（`text`/`json`） |
 
 ---
@@ -326,6 +334,21 @@ server:
     - https://console.example.com
   rate_limit_rps: 20
   rate_limit_burst: 40
+  # 多副本部署：所有副本共享 PostgreSQL 限流桶（默认 memory 仅适合单节点）
+  rate_limit_backend: postgres
+  metrics_enabled: true
+  metrics_token: <可选：/metrics 的 Bearer Token>
+storage:
+  # 多副本部署：文件与任务产物共享 S3 兼容对象存储（默认 local 仅适合单节点或共享卷）
+  driver: s3
+  s3:
+    endpoint: https://minio.internal:9000
+    region: us-east-1
+    bucket: tianshu
+    access_key_id: <access key>
+    secret_access_key: <secret key>
+    path_style: true
+    prefix: tianshu
 ```
 
 ```bash
@@ -336,7 +359,7 @@ docker run -d --name tianshu \
   tianshu:latest -config /app/config.prod.yaml
 ```
 
-> 🔒 生产环境通常在反向代理层终止 TLS，请确保始终保持 `auth.cookie_secure=true` 并仅通过 HTTPS 对外暴露。
+> 🔒 生产环境通常在反向代理层终止 TLS，请确保始终保持 `auth.cookie_secure=true` 并仅通过 HTTPS 对外暴露。多副本部署时 SSE 扇出已由 PostgreSQL `LISTEN/NOTIFY` 天然跨实例，只需额外启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；`/metrics` 建议配置 `metrics_token` 或仅在内网暴露。
 
 ---
 
@@ -354,6 +377,7 @@ docker run -d --name tianshu \
 - **HTTP 与错误模型**：直接返回标准 HTTP 状态码（`200`/`201`/`204`/`4xx`/`5xx`），无 `{ data, meta, request_id }` 包装；所有响应携带 `X-Request-ID`；错误响应统一为 `{ "code": "...", "message": "...", "details"?: [...] }`。
 - **5 层错误处理**：`apperr` 领域错误 → `service` → `handler` → 中间件（统一 JSON、405/413、Recover/AccessLog、限流）→ 前端 `api-client` 错误码字典与本地化提示。
 - **架构边界**：`server/internal/platform/` 禁止反向依赖 `server/internal/modules/*`（由 `.golangci.yml` 的 `depguard` 强制拦截）。
+- **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；权限快照缓存 30s 并由角色/权限/用户 mutation hook 立即失效。
 
 ---
 

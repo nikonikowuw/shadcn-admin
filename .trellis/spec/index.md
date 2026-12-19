@@ -1,6 +1,6 @@
 # Tianshu 项目规范总索引
 
-> 状态：已落地（工程地基与门禁、`auth`/`user`/`role`/`permission`/`auditlog`/`apikey`/`dashboard`/`sysconfig`/`storage`/`mcp` 模块与独立 `sqlc`、React 管理控制台与单二进制嵌入、`init.sh`/`make dev`/多阶段 `Dockerfile` 与 `AGENTS.md`）。
+> 状态：已落地（工程地基与门禁、`auth`/`user`/`role`/`permission`/`auditlog`/`apikey`/`dashboard`/`sysconfig`/`storage`/`asynctask`/`notification`/`mcp` 模块与独立 `sqlc`、React 管理控制台与单二进制嵌入、`init.sh`/`make dev`/多阶段 `Dockerfile` 与 `AGENTS.md`、Prometheus `/metrics`、PG 共享限流、S3 兼容存储驱动与权限快照缓存）。
 
 | 规范域       | 索引路径                                         | 覆盖内容                                                                        |
 | :----------- | :----------------------------------------------- | :------------------------------------------------------------------------------ |

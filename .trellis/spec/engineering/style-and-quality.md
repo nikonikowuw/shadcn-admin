@@ -21,7 +21,7 @@
 ## 3. 测试分层策略
 
 - **后端单测（`make test-unit`）**：纯内存逻辑测试，零外部依赖秒跑。
-- **后端集成测试（`make test-int`）**：直连 `docker-compose.yml` 中的独立测试 PostgreSQL（`TEST_DATABASE_URL`），覆盖真实迁移、`auth`、`apikey`、`auditlog` 等全链路 HTTP → Service → `sqlc`/`pgx` → PG（含唯一约束冲突与事务行为），每用例独立隔离清理。
+- **后端集成测试（`make test-int`）**：直连 `docker-compose.yml` 中的独立测试 PostgreSQL（`TEST_DATABASE_URL`），覆盖真实迁移、`auth`、`apikey`、`auditlog`、PG 共享限流等全链路 HTTP → Service → `sqlc`/`pgx` → PG（含唯一约束冲突与事务行为），每用例独立隔离清理。各包共用同一个测试库且会 `TRUNCATE ... CASCADE`，因此 `Makefile` 固定以 `go test -p 1` 串行执行包，避免跨包并发互踩。
 - **前端测试**：使用 `Vitest` 浏览器模式（首次需执行 `make test-browser-install`），必须覆盖 `apiClient` 401 Single-Flight 并发刷新锁等核心模块。
 
 ## 4. `Makefile` 统一快速启动与门禁

@@ -233,3 +233,40 @@ Topics: [.trellis/spec/backend/conventions.md](../../spec/backend/conventions.md
 ### Testing
 
 - 未运行测试。
+
+
+## Session 13: 修复架构评审全部问题：多副本就绪、可观测性与权限缓存
+<!-- trellis-session: v=3 fp=331dea8a57818420 -->
+
+**Date**: 2026-12-19
+**Task**: 修复架构评审全部问题：多副本就绪、可观测性与权限缓存
+**Branch**: `main`
+
+### Summary
+
+按架构分析逐项修复：PG 共享限流桶、S3 兼容存储驱动与产物复用、auth 权限快照缓存 + mutation hook 失效、审计队列饱和同步兜底 + 指标、Prometheus /metrics、go mod tidy、app.go 拆分、River Schema 版本守卫；同时修复过时 storage 测试与 test-int 跨包并发互踩。
+Topics: [.trellis/research/multi-replica-observability.md](../../research/multi-replica-observability.md)
+
+### Main Changes
+
+- 新增 rate_limit_buckets 迁移与 sqlc 查询，实现 PostgreSQL 共享 token bucket 限流后端（fail-open），通过 server.rate_limit_backend 开关切换
+- 新增 platform/storage S3Store（手写 SigV4），storage.driver 支持 local|s3；任务产物通过 asynctask.StoreAdapter 复用同一 S3 后端
+- auth 权限集合 30s TTL 缓存 + InvalidateAllPermissions/InvalidateUserPermissions，接入 role/permission/user mutation hooks
+- auditlog Recorder 队列满改为 2s 有界同步兜底，新增 sync fallback/write failure 指标与测试
+- 新增 platform/metrics（prometheus client）与 /metrics 端点：HTTP 计数/延迟/并发、429、审计、SSE 订阅数与 River 队列深度
+- 拆分 app.go 为 app.go / wire.go / wire_identity.go / adapters.go / catalog.go；go mod tidy 修正 river 依赖分类
+- 新增 River Schema 版本守卫测试、S3/限流/权限缓存/指标测试；修正过时 storage 测试与 make test-int -p 1
+
+### Git Commits
+
+(No associated commits)
+
+### Testing
+
+- make check（sqlc vet/diff、golangci-lint、Go 单测、前端 tsc/ESLint/Prettier/i18n/Vitest）通过
+- make test-int（TEST_DATABASE_URL 本地 PG，-p 1）全部通过
+
+### Next Steps
+
+- 如后续有真实 MinIO/S3 环境，补一轮 S3 驱动端到端联调（含 virtual-hosted 风格）
+- 考虑为 /metrics 增加采集鉴权默认策略或在生产配置校验中提示 metrics_token

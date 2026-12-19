@@ -55,7 +55,12 @@
    - TanStack Query 全局 `QueryCache` / `MutationCache` `onError` 默认弹出带 `requestId`（源自 `X-Request-ID` 头）的统一 Toast；表单自行处理 `VALIDATION_FAILED` 字段回显时不重复弹全局 Toast。
    - 顶层 React `ErrorBoundary` 兜底渲染异常，禁止白屏崩溃。
 
-## 4. `/mcp` Streamable HTTP 契约
+## 4. 运维端点契约
+
+- `/healthz`、`/readyz`、`/metrics` 均挂载在 `/api/v1` 之外，不经过 `RateLimiter`、`AuditMW`、`CORS` 之外的 API 中间件链，也不写入审计日志；`AccessLog` 对它们降级为 Debug 级。
+- `GET /metrics` 输出 Prometheus 文本格式（无 JSON 信封），`server.metrics_enabled=false` 时不注册该路由（回退为 SPA/404）。配置 `server.metrics_token` 后必须携带 `Authorization: Bearer <token>`，否则返回 401（纯文本 `unauthorized`，带 `WWW-Authenticate: Bearer`）。抓取请求自身不计入 `tianshu_http_requests_total`。
+
+## 5. `/mcp` Streamable HTTP 契约
 
 - `/mcp` 端点独立于 `/api/v1` REST 路由，运行在无状态 JSON-RPC 模式（`Stateless: true, JSONResponse: true`），经 `RateLimiter` 与 `AuthenticateMCP` 中间件守卫。
 - HTTP 认证与限流阶段失败通过 `httpx.Responder` 输出标准 `AppError` JSON 与 `X-Request-ID`；MCP 工具执行失败必须在返回 `CallToolResult` 前经 `sanitizeToolError` 脱敏，仅暴露 `4xx` 安全错误码与文案，对 `5xx` 或非 `AppError` 仅服务端记录日志并固定返回 `INTERNAL_ERROR: internal server error`，严禁泄露 `AppError.Cause`（如底层 SQL 错误）。

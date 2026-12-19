@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 12
+- **Total Sessions**: 13
 - **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~235 | Active |
+| `journal-1.md` | ~272 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -30,6 +30,7 @@
 
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 13 | 2026-12-19 | 修复架构评审全部问题：多副本就绪、可观测性与权限缓存 | - | `main` |
 | 12 | 2026-12-19 | 文件存储权限与校验修复 | - | `main` |
 | 11 | 2026-12-19 | 列表页对齐前端 Spec：系统参数、数据字典、异步任务中心、文件存储 | - | `main` |
 | 10 | 2026-12-17 | i18n 词条归属模块化：平台保留机制，模块内嵌 locales 并由 app 汇总 | - | `main` |
