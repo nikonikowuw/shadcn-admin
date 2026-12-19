@@ -4,7 +4,6 @@ import { Loader2, Trash2, Upload } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
-import { isApiError } from '@/lib/api-client'
 import { getDisplayNameInitials } from '@/lib/utils'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -28,11 +27,6 @@ export function AvatarUpload() {
       setUser(updated)
       toast.success(t('settings.profile.avatarUploadSuccess'))
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('settings.profile.avatarUploadFailed')
-      )
-    },
     onSettled: () => {
       if (inputRef.current) {
         inputRef.current.value = ''
@@ -45,11 +39,6 @@ export function AvatarUpload() {
     onSuccess: (updated) => {
       setUser(updated)
       toast.success(t('settings.profile.avatarRemoveSuccess'))
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('settings.profile.avatarRemoveFailed')
-      )
     },
   })
 

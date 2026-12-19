@@ -28,7 +28,6 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -247,13 +246,6 @@ export function SystemAnnouncementsPage() {
           : t('system.announcements.toast.created')
       )
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err)
-          ? err.message
-          : t('system.announcements.toast.actionFailed')
-      )
-    },
   })
 
   const quickStatusMutation = useMutation({
@@ -277,13 +269,6 @@ export function SystemAnnouncementsPage() {
       invalidate()
       toast.success(t('system.announcements.toast.updated'))
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err)
-          ? err.message
-          : t('system.announcements.toast.actionFailed')
-      )
-    },
   })
 
   const deleteMutation = useMutation({
@@ -304,13 +289,6 @@ export function SystemAnnouncementsPage() {
       }
       invalidate()
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err)
-          ? err.message
-          : t('system.announcements.toast.actionFailed')
-      )
-    },
   })
 
   const batchStatusMutation = useMutation({
@@ -326,13 +304,6 @@ export function SystemAnnouncementsPage() {
       invalidate()
       toast.success(
         t('system.announcements.bulk.updated', { count: res.affected })
-      )
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err)
-          ? err.message
-          : t('system.announcements.toast.actionFailed')
       )
     },
   })
@@ -354,13 +325,6 @@ export function SystemAnnouncementsPage() {
       invalidate()
       toast.success(
         t('system.announcements.bulk.deleted', { count: res.affected })
-      )
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err)
-          ? err.message
-          : t('system.announcements.toast.actionFailed')
       )
     },
   })

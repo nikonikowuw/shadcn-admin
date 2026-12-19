@@ -187,11 +187,6 @@ export function SystemTasksPage() {
       toast.success(t('system.tasks.toast.cancelRequested'))
       void queryClient.invalidateQueries({ queryKey: ['system', 'tasks'] })
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('system.tasks.toast.actionFailed')
-      )
-    },
   })
 
   const retryMutation = useMutation({
@@ -199,11 +194,6 @@ export function SystemTasksPage() {
     onSuccess: () => {
       toast.success(t('system.tasks.toast.retryQueued'))
       void queryClient.invalidateQueries({ queryKey: ['system', 'tasks'] })
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('system.tasks.toast.actionFailed')
-      )
     },
   })
 

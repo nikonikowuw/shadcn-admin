@@ -10,8 +10,6 @@ import {
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
-import { isApiError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { notificationKeys, notificationsApi } from '../api'
@@ -39,10 +37,6 @@ export function AnnouncementBanner() {
       })
       void queryClient.invalidateQueries({ queryKey: notificationKeys.unread })
     },
-    onError: (err) =>
-      toast.error(
-        isApiError(err) ? err.message : t('notifications.toast.actionFailed')
-      ),
   })
 
   const banners = (announcements ?? []).filter(

@@ -260,11 +260,6 @@ export function SystemFilesPage() {
       resetUploadDialog()
       void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
     },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('system.files.toast.uploadFailed')
-      )
-    },
   })
 
   const deleteMutation = useMutation({
@@ -283,11 +278,6 @@ export function SystemFilesPage() {
         }))
       }
       void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('system.files.toast.deleteFailed')
-      )
     },
   })
 

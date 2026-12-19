@@ -4,7 +4,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { isApiError } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
@@ -40,11 +39,6 @@ export function SystemAuditLogsPage() {
           onClick: () => void navigate({ to: '/system/tasks' }),
         },
       })
-    },
-    onError: (err) => {
-      toast.error(
-        isApiError(err) ? err.message : t('system.auditLogs.exportFailed')
-      )
     },
   })
 

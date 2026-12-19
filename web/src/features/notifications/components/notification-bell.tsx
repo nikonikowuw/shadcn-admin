@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { isApiError } from '@/lib/api-client'
 import { formatRelativeTime } from '@/lib/datetime'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -86,19 +85,11 @@ export function NotificationBell() {
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
     onSuccess: invalidateAll,
-    onError: (err) =>
-      toast.error(
-        isApiError(err) ? err.message : t('notifications.toast.actionFailed')
-      ),
   })
 
   const markAnnouncementReadMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.markAnnouncementRead(id),
     onSuccess: invalidateAll,
-    onError: (err) =>
-      toast.error(
-        isApiError(err) ? err.message : t('notifications.toast.actionFailed')
-      ),
   })
 
   const markAllReadMutation = useMutation({
@@ -107,10 +98,6 @@ export function NotificationBell() {
       invalidateAll()
       toast.success(t('notifications.toast.markAllSuccess'))
     },
-    onError: (err) =>
-      toast.error(
-        isApiError(err) ? err.message : t('notifications.toast.actionFailed')
-      ),
   })
 
   const totalUnread = unread?.total ?? 0
