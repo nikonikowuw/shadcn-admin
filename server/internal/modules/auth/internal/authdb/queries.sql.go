@@ -87,7 +87,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, email, password_hash, display_name, role)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 `
 
 type CreateUserParams struct {
@@ -116,6 +116,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
+		&i.AvatarFileID,
 	)
 	return i, err
 }
@@ -207,8 +208,22 @@ func (q *Queries) GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (u
 	return id, err
 }
 
+const getUserAvatarForUpdate = `-- name: GetUserAvatarForUpdate :one
+SELECT avatar_file_id
+FROM users
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetUserAvatarForUpdate(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getUserAvatarForUpdate, id)
+	var avatar_file_id *uuid.UUID
+	err := row.Scan(&avatar_file_id)
+	return avatar_file_id, err
+}
+
 const getUserByEmailLower = `-- name: GetUserByEmailLower :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status
+SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE lower(email) = lower($1)
 `
@@ -225,12 +240,13 @@ func (q *Queries) GetUserByEmailLower(ctx context.Context, lower string) (User, 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
+		&i.AvatarFileID,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status
+SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE id = $1
 `
@@ -247,6 +263,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
+		&i.AvatarFileID,
 	)
 	return i, err
 }
@@ -520,12 +537,42 @@ func (q *Queries) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUI
 	return err
 }
 
+const updateUserAvatar = `-- name: UpdateUserAvatar :one
+UPDATE users
+SET avatar_file_id = $2,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+`
+
+type UpdateUserAvatarParams struct {
+	ID           uuid.UUID  `json:"id"`
+	AvatarFileID *uuid.UUID `json:"avatar_file_id"`
+}
+
+func (q *Queries) UpdateUserAvatar(ctx context.Context, arg UpdateUserAvatarParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserAvatar, arg.ID, arg.AvatarFileID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.DisplayName,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Status,
+		&i.AvatarFileID,
+	)
+	return i, err
+}
+
 const updateUserDisplayName = `-- name: UpdateUserDisplayName :one
 UPDATE users
 SET display_name = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 `
 
 type UpdateUserDisplayNameParams struct {
@@ -545,6 +592,7 @@ func (q *Queries) UpdateUserDisplayName(ctx context.Context, arg UpdateUserDispl
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
+		&i.AvatarFileID,
 	)
 	return i, err
 }

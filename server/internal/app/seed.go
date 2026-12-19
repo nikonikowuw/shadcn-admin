@@ -109,6 +109,10 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "async_task:read_all", parent: "system:tasks", name: "View All Tasks", permType: "button", sortOrder: 1},
 		{code: "async_task:manage", parent: "system:tasks", name: "Manage All Tasks", permType: "button", sortOrder: 2},
 		{code: "async_task:download_all", parent: "system:tasks", name: "Download Any Artifact", permType: "button", sortOrder: 3},
+		{code: "system:files", parent: "system", name: "File Storage", permType: "menu", path: "/system/files", icon: "FolderOpen", sortOrder: 75},
+		{code: "file:read_all", parent: "system:files", name: "View All Files", permType: "button", sortOrder: 1},
+		{code: "file:download_all", parent: "system:files", name: "Download Any File", permType: "button", sortOrder: 2},
+		{code: "file:manage", parent: "system:files", name: "Manage All Files", permType: "button", sortOrder: 3},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))

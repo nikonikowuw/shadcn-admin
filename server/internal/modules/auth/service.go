@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ type Store interface {
 	GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error)
 	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
+	UpdateUserAvatar(ctx context.Context, id uuid.UUID, avatarFileID *uuid.UUID) (authdb.User, *uuid.UUID, error)
 	UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UUID, passwordHash string) error
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
@@ -59,6 +61,13 @@ type PolicyReader interface {
 	SessionTTLDisplay(ctx context.Context) string
 }
 
+// AvatarManager abstracts avatar file persistence without coupling auth to storage internals.
+type AvatarManager interface {
+	UploadAvatar(ctx context.Context, userID uuid.UUID, filename string, r io.Reader) (uuid.UUID, error)
+	MaxAvatarBytes() int64
+	SoftDeleteAvatar(ctx context.Context, fileID uuid.UUID)
+}
+
 // Service orchestrates authentication workflows, token rotation, and user profile updates.
 type Service struct {
 	repo   Store
@@ -66,6 +75,21 @@ type Service struct {
 	cfg    config.AuthConfig
 	log    *slog.Logger
 	policy PolicyReader
+	avatar AvatarManager
+}
+
+// WithAvatarManager attaches an optional avatar storage adapter to auth.Service.
+func (s *Service) WithAvatarManager(mgr AvatarManager) *Service {
+	s.avatar = mgr
+	return s
+}
+
+// MaxAvatarBytes returns the maximum allowed avatar file size, or 0 if avatar uploads are disabled.
+func (s *Service) MaxAvatarBytes() int64 {
+	if s.avatar == nil {
+		return 0
+	}
+	return s.avatar.MaxAvatarBytes()
 }
 
 // NewService constructs an auth Service.
@@ -609,7 +633,46 @@ func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRe
 	if err != nil {
 		return UserResponse{}, err
 	}
-	return toUserResponse(&user), nil
+	return s.buildUserResponse(ctx, &user)
+}
+
+// UpdateAvatar uploads a validated avatar image, atomically replaces the user's
+// avatar_file_id, and soft-deletes the genuinely superseded avatar file.
+func (s *Service) UpdateAvatar(ctx context.Context, userID uuid.UUID, filename string, r io.Reader) (UserResponse, error) {
+	if s.avatar == nil {
+		return UserResponse{}, apperr.New(503, apperr.CodeServiceUnavailable, "avatar storage is not configured")
+	}
+
+	if _, err := s.repo.GetUserByID(ctx, userID); err != nil {
+		return UserResponse{}, err
+	}
+
+	fileID, err := s.avatar.UploadAvatar(ctx, userID, filename, r)
+	if err != nil {
+		return UserResponse{}, err
+	}
+
+	updated, prevAvatarID, err := s.repo.UpdateUserAvatar(ctx, userID, &fileID)
+	if err != nil {
+		s.avatar.SoftDeleteAvatar(context.WithoutCancel(ctx), fileID)
+		return UserResponse{}, err
+	}
+	if prevAvatarID != nil && *prevAvatarID != uuid.Nil && *prevAvatarID != fileID {
+		s.avatar.SoftDeleteAvatar(context.WithoutCancel(ctx), *prevAvatarID)
+	}
+	return s.buildUserResponse(ctx, &updated)
+}
+
+// DeleteAvatar atomically clears the authenticated user's avatar and soft-deletes the old file.
+func (s *Service) DeleteAvatar(ctx context.Context, userID uuid.UUID) (UserResponse, error) {
+	updated, prevAvatarID, err := s.repo.UpdateUserAvatar(ctx, userID, nil)
+	if err != nil {
+		return UserResponse{}, err
+	}
+	if s.avatar != nil && prevAvatarID != nil && *prevAvatarID != uuid.Nil {
+		s.avatar.SoftDeleteAvatar(context.WithoutCancel(ctx), *prevAvatarID)
+	}
+	return s.buildUserResponse(ctx, &updated)
 }
 
 // ChangePassword verifies current credentials, updates the user's password hash,

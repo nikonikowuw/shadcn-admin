@@ -255,6 +255,26 @@ type RolePermission struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+type StoredFile struct {
+	ID            uuid.UUID  `json:"id"`
+	StorageDriver string     `json:"storage_driver"`
+	StorageKey    string     `json:"storage_key"`
+	Category      string     `json:"category"`
+	OriginalName  string     `json:"original_name"`
+	Ext           string     `json:"ext"`
+	MimeType      string     `json:"mime_type"`
+	SizeBytes     int64      `json:"size_bytes"`
+	Sha256        string     `json:"sha256"`
+	Visibility    string     `json:"visibility"`
+	BizType       string     `json:"biz_type"`
+	BizID         string     `json:"biz_id"`
+	UploadedBy    *uuid.UUID `json:"uploaded_by"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	DeletedAt     *time.Time `json:"deleted_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
 type SysConfig struct {
 	ID          uuid.UUID `json:"id"`
 	ConfigKey   string    `json:"config_key"`
@@ -269,14 +289,15 @@ type SysConfig struct {
 }
 
 type User struct {
-	ID           uuid.UUID `json:"id"`
-	Email        string    `json:"email"`
-	PasswordHash string    `json:"password_hash"`
-	DisplayName  string    `json:"display_name"`
-	Role         string    `json:"role"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	Status       string    `json:"status"`
+	ID           uuid.UUID  `json:"id"`
+	Email        string     `json:"email"`
+	PasswordHash string     `json:"password_hash"`
+	DisplayName  string     `json:"display_name"`
+	Role         string     `json:"role"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	Status       string     `json:"status"`
+	AvatarFileID *uuid.UUID `json:"avatar_file_id"`
 }
 
 type UserRole struct {

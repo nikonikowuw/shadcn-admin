@@ -24,6 +24,8 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 			r.Use(h.authMW)
 			r.Get("/me", h.res.Wrap(h.Me))
 			r.Patch("/me", h.res.Wrap(h.UpdateMe))
+			r.Post("/me/avatar", h.res.Wrap(h.UploadAvatar))
+			r.Delete("/me/avatar", h.res.Wrap(h.DeleteAvatar))
 			r.Put("/me/password", h.res.Wrap(h.ChangePassword))
 			r.Get("/sessions", h.res.Wrap(h.ListSessions))
 			r.Delete("/sessions", h.res.Wrap(h.RevokeSessions))

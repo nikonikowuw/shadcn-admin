@@ -130,3 +130,24 @@ func TestValidateTrustedProxies(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateStorageConfig(t *testing.T) {
+	cfg := validProductionConfig()
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected default local storage config to validate, got %v", err)
+	}
+
+	oversizeAvatar := cfg
+	oversizeAvatar.Storage.MaxAvatarBytes = oversizeAvatar.Storage.MaxUploadBytes + 1
+	if err := config.Validate(&oversizeAvatar); err == nil {
+		t.Fatal("expected max_avatar_bytes > max_upload_bytes to fail")
+	}
+
+	unregisteredS3 := cfg
+	unregisteredS3.Storage.Driver = "s3"
+	unregisteredS3.Storage.S3.Bucket = "tianshu-prod"
+	unregisteredS3.Storage.S3.Region = "us-west-2"
+	if err := config.Validate(&unregisteredS3); err == nil {
+		t.Fatal("expected s3 driver to fail validation until an S3 adapter is registered")
+	}
+}

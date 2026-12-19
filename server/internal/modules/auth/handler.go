@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -237,6 +239,77 @@ func (h *Handler) RevokeSessions(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	httpx.NoContent(w)
+	return nil
+}
+
+// UploadAvatar handles POST /api/v1/auth/me/avatar using streaming multipart parsing.
+func (h *Handler) UploadAvatar(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+
+	maxBytes := h.svc.MaxAvatarBytes()
+	if maxBytes <= 0 {
+		maxBytes = 2 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
+
+	mr, err := r.MultipartReader()
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errAvatarTooLarge()
+		}
+		return errAvatarInvalidMultipart(err)
+	}
+
+	for {
+		part, nextErr := mr.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(nextErr, &maxErr) {
+				return errAvatarTooLarge()
+			}
+			return errAvatarInvalidMultipart(nextErr)
+		}
+		if part.FormName() != "file" {
+			if closeErr := part.Close(); closeErr != nil {
+				return errAvatarInvalidMultipart(closeErr)
+			}
+			continue
+		}
+		user, uploadErr := h.svc.UpdateAvatar(r.Context(), p.UserID, part.FileName(), part)
+		if closeErr := part.Close(); closeErr != nil && uploadErr == nil {
+			return errAvatarInvalidMultipart(closeErr)
+		}
+		if uploadErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(uploadErr, &maxErr) {
+				return errAvatarTooLarge()
+			}
+			return uploadErr
+		}
+		httpx.OK(w, user)
+		return nil
+	}
+	return errAvatarMissing()
+}
+
+// DeleteAvatar handles DELETE /api/v1/auth/me/avatar.
+func (h *Handler) DeleteAvatar(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return errTokenInvalid()
+	}
+	user, err := h.svc.DeleteAvatar(r.Context(), p.UserID)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, user)
 	return nil
 }
 

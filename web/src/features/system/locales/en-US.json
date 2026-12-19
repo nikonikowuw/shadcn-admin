@@ -8,7 +8,8 @@
     "system_audit-logs": "Audit Logs",
     "system_configs": "System Parameters",
     "system_dicts": "Data Dictionaries",
-    "system_tasks": "Async Tasks"
+    "system_tasks": "Async Tasks",
+    "system_files": "File Storage"
   },
   "common": {
     "loading": "Loading...",
@@ -359,6 +360,65 @@
       "retryQueued": "Retry queued.",
       "actionFailed": "Task action failed.",
       "downloadFailed": "Failed to download artifact."
+    }
+  },
+  "files": {
+    "title": "File Storage",
+    "description": "Manage avatars, imports, exports, and business attachments with MIME validation and authenticated downloads.",
+    "empty": "No files found.",
+    "expired": "Expired",
+    "previewFailed": "Failed to load image preview.",
+    "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
+    "scope": {
+      "mine": "My Files",
+      "all": "All Files"
+    },
+    "filters": {
+      "allCategories": "All Categories",
+      "searchPlaceholder": "Search by filename..."
+    },
+    "category": {
+      "avatar": "Avatar",
+      "import": "Import",
+      "export": "Export",
+      "attachment": "Attachment"
+    },
+    "visibility": {
+      "private": "Private",
+      "authenticated": "Authenticated"
+    },
+    "columns": {
+      "name": "File",
+      "category": "Category",
+      "typeSize": "Type / Size",
+      "visibility": "Visibility",
+      "createdAt": "Uploaded",
+      "actions": "Actions"
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "upload": "Upload File",
+      "preview": "Preview",
+      "download": "Download",
+      "delete": "Delete",
+      "prev": "Previous",
+      "next": "Next"
+    },
+    "uploadDialog": {
+      "title": "Upload File",
+      "description": "Files are validated by magic bytes and stored using server-generated keys.",
+      "fileLabel": "Select File"
+    },
+    "deleteDialog": {
+      "title": "Delete File",
+      "description": "Are you sure you want to delete \"{{name}}\"? Physical storage will be reclaimed by background GC."
+    },
+    "toast": {
+      "uploadSuccess": "File uploaded.",
+      "uploadFailed": "Failed to upload file.",
+      "deleteSuccess": "File deleted.",
+      "deleteFailed": "Failed to delete file.",
+      "downloadFailed": "Failed to download file."
     }
   }
 }

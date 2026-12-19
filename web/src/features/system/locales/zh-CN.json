@@ -8,7 +8,8 @@
     "system_audit-logs": "审计日志",
     "system_configs": "系统参数",
     "system_dicts": "数据字典",
-    "system_tasks": "异步任务"
+    "system_tasks": "异步任务",
+    "system_files": "文件存储"
   },
   "common": {
     "loading": "加载中...",
@@ -359,6 +360,65 @@
       "retryQueued": "已重新提交重试。",
       "actionFailed": "任务操作失败。",
       "downloadFailed": "下载产物失败。"
+    }
+  },
+  "files": {
+    "title": "文件存储",
+    "description": "管理用户头像、导入导出文件与业务附件，支持魔数校验与鉴权下载。",
+    "empty": "暂无文件。",
+    "expired": "已过期",
+    "previewFailed": "图片预览加载失败。",
+    "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
+    "scope": {
+      "mine": "我的文件",
+      "all": "全部文件"
+    },
+    "filters": {
+      "allCategories": "全部分类",
+      "searchPlaceholder": "按文件名搜索..."
+    },
+    "category": {
+      "avatar": "头像",
+      "import": "导入",
+      "export": "导出",
+      "attachment": "附件"
+    },
+    "visibility": {
+      "private": "私有",
+      "authenticated": "登录可见"
+    },
+    "columns": {
+      "name": "文件",
+      "category": "分类",
+      "typeSize": "类型 / 大小",
+      "visibility": "可见性",
+      "createdAt": "上传时间",
+      "actions": "操作"
+    },
+    "actions": {
+      "refresh": "刷新",
+      "upload": "上传文件",
+      "preview": "预览",
+      "download": "下载",
+      "delete": "删除",
+      "prev": "上一页",
+      "next": "下一页"
+    },
+    "uploadDialog": {
+      "title": "上传文件",
+      "description": "服务端将基于文件魔数校验真实类型，并使用安全键名落盘存储。",
+      "fileLabel": "选择文件"
+    },
+    "deleteDialog": {
+      "title": "删除文件",
+      "description": "确定要删除「{{name}}」吗？物理文件将在后台 GC 周期中回收。"
+    },
+    "toast": {
+      "uploadSuccess": "文件已上传。",
+      "uploadFailed": "文件上传失败。",
+      "deleteSuccess": "文件已删除。",
+      "deleteFailed": "文件删除失败。",
+      "downloadFailed": "文件下载失败。"
     }
   }
 }

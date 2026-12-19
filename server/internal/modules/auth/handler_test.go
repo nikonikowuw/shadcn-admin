@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/platform/apperr"
@@ -345,5 +347,115 @@ func TestHandlerSessions(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422 for invalid scope, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandlerAvatarUploadAndDelete(t *testing.T) {
+	uid := uuid.New()
+	avatarID := uuid.New()
+	store := &stubAuthStore{
+		userByID: authdb.User{
+			ID:          uid,
+			Email:       "me@example.com",
+			DisplayName: "Me",
+			Role:        RoleUser,
+			Status:      "active",
+		},
+	}
+	platformBundles, err := i18n.DefaultBundles()
+	if err != nil {
+		t.Fatalf("DefaultBundles: %v", err)
+	}
+	moduleBundles, err := LocaleBundles()
+	if err != nil {
+		t.Fatalf("LocaleBundles: %v", err)
+	}
+	cat, err := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
+	if err != nil {
+		t.Fatalf("NewCatalog: %v", err)
+	}
+
+	svc, _ := newUnitAuthService(t, store)
+	mgr := &stubAvatarManager{maxBytes: 64, uploadedID: avatarID}
+	svc.WithAvatarManager(mgr)
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), cat)
+	authMW := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := security.WithPrincipal(r.Context(), security.Principal{UserID: uid, Role: RoleUser})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+	h := NewHandler(svc, res, config.AuthConfig{}, authMW, nil)
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	// Upload missing file returns 400 AUTH_AVATAR_MISSING.
+	var emptyBody bytes.Buffer
+	emptyMW := multipart.NewWriter(&emptyBody)
+	_ = emptyMW.WriteField("other", "x")
+	_ = emptyMW.Close()
+	req := httptest.NewRequest(http.MethodPost, "/auth/me/avatar", &emptyBody)
+	req.Header.Set("Content-Type", emptyMW.FormDataContentType())
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for missing avatar file, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var errBody apperr.AppError
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody.Code != CodeAvatarMissing {
+		t.Fatalf("expected code %s, got %s", CodeAvatarMissing, rec.Body.String())
+	}
+
+	// Oversized avatar returns 413 AUTH_AVATAR_TOO_LARGE.
+	var bigBody bytes.Buffer
+	bigMW := multipart.NewWriter(&bigBody)
+	fw, _ := bigMW.CreateFormFile("file", "big.png")
+	_, _ = fw.Write(bytes.Repeat([]byte("a"), 128))
+	_ = bigMW.Close()
+	req = httptest.NewRequest(http.MethodPost, "/auth/me/avatar", &bigBody)
+	req.Header.Set("Content-Type", bigMW.FormDataContentType())
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized avatar, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody.Code != CodeAvatarTooLarge {
+		t.Fatalf("expected code %s, got %s", CodeAvatarTooLarge, rec.Body.String())
+	}
+
+	// Valid upload returns 200 with avatar_url.
+	var okBody bytes.Buffer
+	okMW := multipart.NewWriter(&okBody)
+	fw, _ = okMW.CreateFormFile("file", "ok.png")
+	_, _ = fw.Write([]byte("png-data"))
+	_ = okMW.Close()
+	req = httptest.NewRequest(http.MethodPost, "/auth/me/avatar", &okBody)
+	req.Header.Set("Content-Type", okMW.FormDataContentType())
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for avatar upload, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var userResp UserResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &userResp); err != nil {
+		t.Fatalf("decode upload response: %v", err)
+	}
+	if userResp.AvatarFileID == nil || *userResp.AvatarFileID != avatarID {
+		t.Fatalf("unexpected avatar_file_id: %+v", userResp)
+	}
+
+	// Delete returns 200 and clears avatar_url.
+	req = httptest.NewRequest(http.MethodDelete, "/auth/me/avatar", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for delete avatar, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var deletedResp UserResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &deletedResp); err != nil {
+		t.Fatalf("decode delete response: %v", err)
+	}
+	if deletedResp.AvatarFileID != nil || deletedResp.AvatarURL != "" {
+		t.Fatalf("expected cleared avatar after delete, got %+v", deletedResp)
 	}
 }

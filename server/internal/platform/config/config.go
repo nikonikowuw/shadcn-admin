@@ -31,6 +31,7 @@ type Config struct {
 	Database DatabaseConfig `koanf:"database" validate:"required"`
 	Auth     AuthConfig     `koanf:"auth" validate:"required"`
 	Task     TaskConfig     `koanf:"task" validate:"required"`
+	Storage  StorageConfig  `koanf:"storage" validate:"required"`
 	Log      LogConfig      `koanf:"log" validate:"required"`
 }
 
@@ -90,6 +91,26 @@ type TaskConfig struct {
 	SSEHeartbeat       time.Duration `koanf:"sse_heartbeat" validate:"required,gt=0"`
 }
 
+// StorageConfig configures the unified object storage backend and upload limits.
+type StorageConfig struct {
+	Driver           string        `koanf:"driver" validate:"required,oneof=local s3"`
+	LocalDir         string        `koanf:"local_dir" validate:"required"`
+	MaxUploadBytes   int64         `koanf:"max_upload_bytes" validate:"gte=1024"`
+	MaxAvatarBytes   int64         `koanf:"max_avatar_bytes" validate:"gte=1024"`
+	DefaultExportTTL time.Duration `koanf:"default_export_ttl" validate:"gt=0"`
+	S3               S3Config      `koanf:"s3"`
+}
+
+// S3Config holds optional S3-compatible object storage credentials used when driver=s3.
+type S3Config struct {
+	Endpoint        string `koanf:"endpoint"`
+	Region          string `koanf:"region"`
+	Bucket          string `koanf:"bucket"`
+	AccessKeyID     string `koanf:"access_key_id"`
+	SecretAccessKey string `koanf:"secret_access_key"`
+	ForcePathStyle  bool   `koanf:"force_path_style"`
+}
+
 // LogConfig configures structured slog output level and format.
 type LogConfig struct {
 	Level  string `koanf:"level" validate:"required,oneof=debug info warn error"`
@@ -136,6 +157,13 @@ func Default() Config {
 			ArtifactDir:        "./data/task-artifacts",
 			ArtifactTTL:        24 * time.Hour,
 			SSEHeartbeat:       20 * time.Second,
+		},
+		Storage: StorageConfig{
+			Driver:           "local",
+			LocalDir:         "./data/storage",
+			MaxUploadBytes:   20 << 20,
+			MaxAvatarBytes:   2 << 20,
+			DefaultExportTTL: 7 * 24 * time.Hour,
 		},
 		Log: LogConfig{
 			Level:  "info",
@@ -206,6 +234,12 @@ func Validate(cfg *Config) error {
 	}
 	if err := validateTrustedProxies(cfg.Server.TrustedProxies); err != nil {
 		return err
+	}
+	if cfg.Storage.MaxAvatarBytes > cfg.Storage.MaxUploadBytes {
+		return errors.New("validate config: storage.max_avatar_bytes must not exceed storage.max_upload_bytes")
+	}
+	if cfg.Storage.Driver == "s3" {
+		return errors.New("validate config: storage.driver=s3 is not supported until an S3-compatible store adapter is registered")
 	}
 	if cfg.App.Env == "production" {
 		if !cfg.Auth.CookieSecure {

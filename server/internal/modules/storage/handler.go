@@ -1,0 +1,300 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/security"
+)
+
+const multipartOverheadBytes = 1 << 20
+
+// Handler exposes HTTP endpoints for file uploads, listing, authenticated downloads, and deletion.
+type Handler struct {
+	svc    *Service
+	res    *httpx.Responder
+	authMW func(http.Handler) http.Handler
+	log    *slog.Logger
+}
+
+// NewHandler creates a storage HTTP handler.
+func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) http.Handler, log *slog.Logger) *Handler {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Handler{
+		svc:    svc,
+		res:    res,
+		authMW: authMW,
+		log:    log,
+	}
+}
+
+// Upload handles POST /api/v1/files using streaming multipart parsing to avoid full-file RAM buffering.
+func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+
+	category := normalizeCategory(r.URL.Query().Get("category"))
+	visibility := normalizeVisibility(r.URL.Query().Get("visibility"))
+	bizType := strings.TrimSpace(r.URL.Query().Get("biz_type"))
+	bizID := strings.TrimSpace(r.URL.Query().Get("biz_id"))
+
+	maxBody := h.svc.MaxUploadBytes() + multipartOverheadBytes
+	if category != "" {
+		if pol, exists := h.svc.PolicyFor(category); exists {
+			maxBody = pol.MaxBytes + multipartOverheadBytes
+		}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+
+	mr, err := r.MultipartReader()
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errFileTooLarge()
+		}
+		return errFileInvalidMultipart(err)
+	}
+
+	var uploaded *FileDTO
+	for {
+		part, nextErr := mr.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(nextErr, &maxErr) {
+				return errFileTooLarge()
+			}
+			return errFileInvalidMultipart(nextErr)
+		}
+
+		field := part.FormName()
+		if uploaded != nil {
+			switch field {
+			case "file", "category", "visibility", "biz_type", "biz_id":
+				if closeErr := part.Close(); closeErr != nil {
+					h.log.DebugContext(r.Context(), "close trailing multipart field failed", slog.Any("error", closeErr))
+				}
+				h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(r.Context()), uploaded.ID)
+				return errFileInvalidMultipart(errors.New("metadata form fields must precede file field or use query parameters"))
+			default:
+				if closeErr := part.Close(); closeErr != nil {
+					h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(r.Context()), uploaded.ID)
+					return errFileInvalidMultipart(closeErr)
+				}
+				continue
+			}
+		}
+
+		if field == "file" {
+			ownerID := principal.UserID
+			dto, uploadErr := h.svc.Upload(r.Context(), &UploadParams{
+				Category:     category,
+				OriginalName: part.FileName(),
+				Visibility:   visibility,
+				BizType:      bizType,
+				BizID:        bizID,
+				UploadedBy:   &ownerID,
+			}, part)
+			if closeErr := part.Close(); closeErr != nil && uploadErr == nil {
+				return errFileInvalidMultipart(closeErr)
+			}
+			if uploadErr != nil {
+				var maxErr *http.MaxBytesError
+				if errors.As(uploadErr, &maxErr) {
+					return errFileTooLarge()
+				}
+				return uploadErr
+			}
+			uploaded = &dto
+			continue
+		}
+
+		value, readErr := readSmallFormField(part)
+		if closeErr := part.Close(); closeErr != nil && readErr == nil {
+			readErr = closeErr
+		}
+		if readErr != nil {
+			return errFileInvalidMultipart(readErr)
+		}
+		switch field {
+		case "category":
+			if category == "" {
+				category = normalizeCategory(value)
+			}
+		case "visibility":
+			if visibility == "" {
+				visibility = normalizeVisibility(value)
+			}
+		case "biz_type":
+			if bizType == "" {
+				bizType = strings.TrimSpace(value)
+			}
+		case "biz_id":
+			if bizID == "" {
+				bizID = strings.TrimSpace(value)
+			}
+		}
+	}
+
+	if uploaded == nil {
+		return errFileMissing()
+	}
+
+	httpx.Created(w, uploaded)
+	return nil
+}
+
+// List handles GET /api/v1/files.
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+	query, err := httpx.BindQuery[ListQuery](r)
+	if err != nil {
+		return err
+	}
+	resp, err := h.svc.List(r.Context(), principal.UserID, &query)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, resp)
+	return nil
+}
+
+// Get handles GET /api/v1/files/{id}.
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+	id, err := parseFileID(r)
+	if err != nil {
+		return err
+	}
+	dto, err := h.svc.Get(r.Context(), principal.UserID, id)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, dto)
+	return nil
+}
+
+// Download handles GET /api/v1/files/{id}/download with strict security headers.
+func (h *Handler) Download(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+	id, err := parseFileID(r)
+	if err != nil {
+		return err
+	}
+	wantInline := r.URL.Query().Get("inline") == "1" || strings.EqualFold(r.URL.Query().Get("inline"), "true")
+
+	ctx := r.Context()
+	dl, err := h.svc.OpenForDownload(ctx, principal.UserID, id, wantInline)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := dl.Reader.Close(); closeErr != nil {
+			h.log.DebugContext(ctx, "close download stream failed",
+				slog.String("file_id", id.String()),
+				slog.Any("error", closeErr),
+			)
+		}
+	}()
+
+	etag := `"` + dl.File.SHA256 + `"`
+	if dl.Inline && strings.TrimSpace(r.Header.Get("If-None-Match")) == etag {
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+
+	dispType := "attachment"
+	if dl.Inline {
+		dispType = "inline"
+	}
+	disposition := mime.FormatMediaType(dispType, map[string]string{
+		"filename": dl.File.OriginalName,
+	})
+	if disposition == "" {
+		disposition = dispType
+	}
+
+	w.Header().Set("Content-Type", dl.File.MIMEType)
+	w.Header().Set("Content-Disposition", disposition)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("ETag", etag)
+	if dl.Inline {
+		// Files are immutable UUID-addressed objects; private caching avoids cross-user leakage on shared proxies.
+		w.Header().Set("Cache-Control", "private, max-age=300")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	if dl.File.SizeBytes > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(dl.File.SizeBytes, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	if _, copyErr := io.Copy(w, dl.Reader); copyErr != nil {
+		h.log.DebugContext(r.Context(), "stream file interrupted",
+			slog.String("file_id", id.String()),
+			slog.Any("error", copyErr),
+		)
+	}
+	return nil
+}
+
+// Delete handles DELETE /api/v1/files/{id}.
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+	id, err := parseFileID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(r.Context(), principal.UserID, id); err != nil {
+		return err
+	}
+	httpx.NoContent(w)
+	return nil
+}
+
+func parseFileID(r *http.Request) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return uuid.Nil, apperr.BadRequest(apperr.CodeValidationFailed, "invalid file id")
+	}
+	return id, nil
+}
+
+func readSmallFormField(part *multipart.Part) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(part, 512))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}

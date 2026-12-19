@@ -20,6 +20,7 @@ type Querier interface {
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID, error)
 	GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (uuid.UUID, error)
+	GetUserAvatarForUpdate(ctx context.Context, id uuid.UUID) (*uuid.UUID, error)
 	GetUserByEmailLower(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListActiveRefreshTokensByUserRow, error)
@@ -32,6 +33,7 @@ type Querier interface {
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeRefreshTokenFamilyByUser(ctx context.Context, arg RevokeRefreshTokenFamilyByUserParams) (int64, error)
 	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error
+	UpdateUserAvatar(ctx context.Context, arg UpdateUserAvatarParams) (User, error)
 	UpdateUserDisplayName(ctx context.Context, arg UpdateUserDisplayNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
 }

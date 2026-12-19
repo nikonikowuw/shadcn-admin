@@ -84,6 +84,35 @@ func (r *Repo) UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayN
 	return u, nil
 }
 
+// UpdateUserAvatar atomically locks the user row, reads the previous avatar_file_id,
+// and updates it to avatarFileID so concurrent uploads never orphan a newer avatar.
+func (r *Repo) UpdateUserAvatar(ctx context.Context, id uuid.UUID, avatarFileID *uuid.UUID) (authdb.User, *uuid.UUID, error) {
+	var updated authdb.User
+	var prevAvatarID *uuid.UUID
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		prev, txErr := q.GetUserAvatarForUpdate(ctx, id)
+		if txErr != nil {
+			return database.MapError(txErr)
+		}
+		prevAvatarID = prev
+
+		u, txErr := q.UpdateUserAvatar(ctx, authdb.UpdateUserAvatarParams{
+			ID:           id,
+			AvatarFileID: avatarFileID,
+		})
+		if txErr != nil {
+			return database.MapError(txErr)
+		}
+		updated = u
+		return nil
+	})
+	if err != nil {
+		return authdb.User{}, nil, err
+	}
+	return updated, prevAvatarID, nil
+}
+
 // UpdateUserPasswordAndRevokeTokens atomically updates password_hash and revokes all active refresh tokens for user id.
 func (r *Repo) UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UUID, passwordHash string) error {
 	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {

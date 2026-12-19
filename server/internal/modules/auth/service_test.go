@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -35,6 +36,8 @@ type stubAuthStore struct {
 	currentFamilyID uuid.UUID
 	updatedName     string
 	updatedPass     string
+	prevAvatarID    *uuid.UUID
+	updateAvatarErr error
 }
 
 func (s *stubAuthStore) CreateUserWithRefreshToken(
@@ -71,6 +74,23 @@ func (s *stubAuthStore) UpdateUserDisplayName(_ context.Context, id uuid.UUID, d
 	u.DisplayName = displayName
 	u.UpdatedAt = time.Now().UTC()
 	return u, nil
+}
+
+func (s *stubAuthStore) UpdateUserAvatar(_ context.Context, id uuid.UUID, avatarFileID *uuid.UUID) (authdb.User, *uuid.UUID, error) {
+	if s.updateAvatarErr != nil {
+		return authdb.User{}, nil, s.updateAvatarErr
+	}
+	prev := s.prevAvatarID
+	if prev == nil {
+		prev = s.userByID.AvatarFileID
+	}
+	u := s.userByID
+	u.ID = id
+	u.AvatarFileID = avatarFileID
+	u.UpdatedAt = time.Now().UTC()
+	s.userByID = u
+	s.prevAvatarID = avatarFileID
+	return u, prev, nil
 }
 
 func (s *stubAuthStore) UpdateUserPasswordAndRevokeTokens(_ context.Context, id uuid.UUID, passwordHash string) error {
@@ -614,5 +634,94 @@ func TestServicePolicyEnforcement(t *testing.T) {
 	}
 	if me.SessionTTLDisplay != "14d" {
 		t.Fatalf("expected session_ttl_display='14d', got %q", me.SessionTTLDisplay)
+	}
+}
+
+type stubAvatarManager struct {
+	maxBytes    int64
+	uploadedID  uuid.UUID
+	uploadErr   error
+	softDeleted []uuid.UUID
+}
+
+func (m *stubAvatarManager) UploadAvatar(_ context.Context, _ uuid.UUID, _ string, r io.Reader) (uuid.UUID, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if m.maxBytes > 0 && int64(len(data)) > m.maxBytes {
+		return uuid.Nil, apperr.New(http.StatusRequestEntityTooLarge, CodeAvatarTooLarge, "too large")
+	}
+	if m.uploadErr != nil {
+		return uuid.Nil, m.uploadErr
+	}
+	return m.uploadedID, nil
+}
+
+func (m *stubAvatarManager) MaxAvatarBytes() int64 {
+	return m.maxBytes
+}
+
+func (m *stubAvatarManager) SoftDeleteAvatar(_ context.Context, fileID uuid.UUID) {
+	m.softDeleted = append(m.softDeleted, fileID)
+}
+
+func TestServiceAvatarLifecycleAndRollback(t *testing.T) {
+	uid := uuid.New()
+	oldAvatar := uuid.New()
+	concurrentAvatar := uuid.New()
+	newAvatar := uuid.New()
+
+	store := &stubAuthStore{
+		userByID: authdb.User{
+			ID:           uid,
+			Email:        "avatar@example.com",
+			DisplayName:  "Avatar User",
+			Role:         RoleUser,
+			Status:       "active",
+			AvatarFileID: &oldAvatar,
+		},
+		// Simulate another request updating avatar_file_id to concurrentAvatar after GetUserByID.
+		prevAvatarID: &concurrentAvatar,
+	}
+	mgr := &stubAvatarManager{maxBytes: 1024, uploadedID: newAvatar}
+	svc, _ := newUnitAuthService(t, store)
+	svc.WithAvatarManager(mgr)
+
+	resp, err := svc.UpdateAvatar(context.Background(), uid, "me.png", bytes.NewReader([]byte("png")))
+	if err != nil {
+		t.Fatalf("UpdateAvatar: %v", err)
+	}
+	if resp.AvatarFileID == nil || *resp.AvatarFileID != newAvatar {
+		t.Fatalf("expected AvatarFileID=%s, got %v", newAvatar, resp.AvatarFileID)
+	}
+	if len(mgr.softDeleted) != 1 || mgr.softDeleted[0] != concurrentAvatar {
+		t.Fatalf("expected genuinely replaced avatar %s to be soft-deleted, got %+v", concurrentAvatar, mgr.softDeleted)
+	}
+
+	// DB update failure soft-deletes the newly uploaded file instead of leaving an orphan.
+	orphanID := uuid.New()
+	mgr.uploadedID = orphanID
+	mgr.softDeleted = nil
+	store.updateAvatarErr = apperr.Internal(errors.New("db write failed"))
+	if _, updErr := svc.UpdateAvatar(context.Background(), uid, "orphan.png", bytes.NewReader([]byte("png"))); updErr == nil {
+		t.Fatal("expected error when UpdateUserAvatar fails")
+	}
+	if len(mgr.softDeleted) != 1 || mgr.softDeleted[0] != orphanID {
+		t.Fatalf("expected newly uploaded %s to be rolled back, got %+v", orphanID, mgr.softDeleted)
+	}
+
+	// DeleteAvatar clears avatar_file_id and soft-deletes the active avatar.
+	store.updateAvatarErr = nil
+	mgr.softDeleted = nil
+	delResp, err := svc.DeleteAvatar(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("DeleteAvatar: %v", err)
+	}
+	if delResp.AvatarFileID != nil || delResp.AvatarURL != "" {
+		t.Fatalf("expected cleared avatar, got %+v", delResp)
+	}
+	if len(mgr.softDeleted) != 1 || mgr.softDeleted[0] != newAvatar {
+		t.Fatalf("expected active avatar %s to be soft-deleted, got %+v", newAvatar, mgr.softDeleted)
 	}
 }

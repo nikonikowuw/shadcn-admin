@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
 import { Separator } from '@/components/ui/separator'
 import { ContentSection } from '../components/content-section'
+import { AvatarUpload } from './avatar-upload'
 import { ChangePasswordForm } from './change-password-form'
 import { ProfileForm } from './profile-form'
 
@@ -15,6 +16,8 @@ export function SettingsProfile() {
       desc={t('settings.profile.description')}
     >
       <div className='space-y-8'>
+        <AvatarUpload />
+        <Separator />
         <ProfileForm />
         <Separator />
         <div className='space-y-4'>

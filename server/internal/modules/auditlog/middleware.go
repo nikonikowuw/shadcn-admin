@@ -296,6 +296,10 @@ func readAndRestoreBody(r *http.Request) ([]byte, bool) {
 	if r.Body == nil {
 		return nil, false
 	}
+	// Avoid buffering binary multipart uploads inside the audit middleware.
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
+		return nil, true
+	}
 	origBody := r.Body
 	data, err := io.ReadAll(io.LimitReader(origBody, maxCapturedRequestBytes+1))
 	if err != nil {

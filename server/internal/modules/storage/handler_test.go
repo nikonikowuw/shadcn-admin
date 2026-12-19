@@ -1,0 +1,151 @@
+package storage
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/security"
+)
+
+func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
+	userID := uuid.New()
+	otherID := uuid.New()
+	svc, repo, _, _ := newTestService(t, stubPerms{allow: map[string]bool{}})
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	authMW := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			actor := userID
+			if r.Header.Get("X-Test-User") == "other" {
+				actor = otherID
+			}
+			ctx := security.WithPrincipal(r.Context(), security.Principal{
+				UserID: actor,
+				Role:   "user",
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+
+	h := NewHandler(svc, res, authMW, nil)
+	router := chi.NewRouter()
+	h.RegisterRoutes(router)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("category", "attachment")
+	fw, err := mw.CreateFormFile("file", "pixel.png")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+	_, _ = fw.Write(pngBytes)
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/files", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /files status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var created FileDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created: %v", err)
+	}
+	if created.MIMEType != "image/png" {
+		t.Fatalf("MIMEType = %q, want image/png", created.MIMEType)
+	}
+
+	// Inline download returns nosniff + ETag + exact bytes.
+	dlReq := httptest.NewRequest(http.MethodGet, "/files/"+created.ID.String()+"/download?inline=1", nil)
+	dlRec := httptest.NewRecorder()
+	router.ServeHTTP(dlRec, dlReq)
+	if dlRec.Code != http.StatusOK {
+		t.Fatalf("GET download status = %d, body = %s", dlRec.Code, dlRec.Body.String())
+	}
+	if dlRec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("missing X-Content-Type-Options: nosniff")
+	}
+	if !bytes.Equal(dlRec.Body.Bytes(), pngBytes) {
+		t.Fatal("downloaded payload mismatch")
+	}
+
+	// If-None-Match returns 304 for inline image with private Cache-Control.
+	nmReq := httptest.NewRequest(http.MethodGet, "/files/"+created.ID.String()+"/download?inline=1", nil)
+	nmReq.Header.Set("If-None-Match", dlRec.Header().Get("ETag"))
+	nmRec := httptest.NewRecorder()
+	router.ServeHTTP(nmRec, nmReq)
+	if nmRec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified, got %d", nmRec.Code)
+	}
+	if nmRec.Header().Get("Cache-Control") != "private, max-age=300" {
+		t.Fatalf("expected private Cache-Control on 304, got %q", nmRec.Header().Get("Cache-Control"))
+	}
+
+	// Non-owner cannot download or delete private file (403).
+	forbidReq := httptest.NewRequest(http.MethodGet, "/files/"+created.ID.String()+"/download", nil)
+	forbidReq.Header.Set("X-Test-User", "other")
+	forbidRec := httptest.NewRecorder()
+	router.ServeHTTP(forbidRec, forbidReq)
+	if forbidRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-owner download, got %d", forbidRec.Code)
+	}
+
+	// Owner DELETE returns 204 No Content.
+	delReq := httptest.NewRequest(http.MethodDelete, "/files/"+created.ID.String(), nil)
+	delRec := httptest.NewRecorder()
+	router.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for DELETE, got %d: %s", delRec.Code, delRec.Body.String())
+	}
+
+	// Metadata field arriving after file must return 400 and soft-delete the uploaded row.
+	var badOrderBody bytes.Buffer
+	badMW := multipart.NewWriter(&badOrderBody)
+	fw2, _ := badMW.CreateFormFile("file", "late.png")
+	_, _ = fw2.Write(pngBytes)
+	_ = badMW.WriteField("category", "avatar")
+	_ = badMW.Close()
+
+	badOrderReq := httptest.NewRequest(http.MethodPost, "/files", &badOrderBody)
+	badOrderReq.Header.Set("Content-Type", badMW.FormDataContentType())
+	badOrderRec := httptest.NewRecorder()
+	router.ServeHTTP(badOrderRec, badOrderReq)
+	if badOrderRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when metadata follows file, got %d: %s", badOrderRec.Code, badOrderRec.Body.String())
+	}
+	repo.mu.Lock()
+	for id, row := range repo.rows {
+		if row.OriginalName == "late.png" && row.DeletedAt == nil {
+			repo.mu.Unlock()
+			t.Fatalf("expected late.png (%s) to be soft-deleted on 400", id)
+		}
+	}
+	repo.mu.Unlock()
+
+	// Oversize avatar upload returns 413 Request Entity Too Large.
+	var bigBody bytes.Buffer
+	bigMW := multipart.NewWriter(&bigBody)
+	fw3, _ := bigMW.CreateFormFile("file", "big.png")
+	_, _ = fw3.Write(append(append([]byte{}, pngBytes...), make([]byte, 1500)...))
+	_ = bigMW.Close()
+
+	bigReq := httptest.NewRequest(http.MethodPost, "/files?category=avatar", &bigBody)
+	bigReq.Header.Set("Content-Type", bigMW.FormDataContentType())
+	bigRec := httptest.NewRecorder()
+	router.ServeHTTP(bigRec, bigReq)
+	if bigRec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized avatar, got %d: %s", bigRec.Code, bigRec.Body.String())
+	}
+}

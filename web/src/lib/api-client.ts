@@ -29,6 +29,8 @@ export interface ApiUser {
   email: string
   display_name: string
   role: string
+  avatar_file_id?: string | null
+  avatar_url?: string
   roles?: string[]
   permissions?: string[]
   menus?: MenuNode[]

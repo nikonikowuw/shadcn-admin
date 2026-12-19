@@ -1,0 +1,12 @@
+{
+  "FILE_NOT_FOUND": "文件不存在。",
+  "FILE_FORBIDDEN": "无权访问该文件。",
+  "FILE_EXPIRED": "文件已过期。",
+  "FILE_TOO_LARGE": "文件大小超过允许上限。",
+  "FILE_INVALID_CATEGORY": "无效的文件分类。",
+  "FILE_INVALID_TYPE": "该分类不支持此文件类型。",
+  "FILE_EMPTY": "上传的文件为空。",
+  "FILE_MISSING": "请选择要上传的文件。",
+  "FILE_INVALID_MULTIPART": "无效的表单上传请求。",
+  "FILE_INVALID_VISIBILITY": "无效的文件可见性设置。"
+}

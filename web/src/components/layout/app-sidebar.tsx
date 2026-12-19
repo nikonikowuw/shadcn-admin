@@ -57,7 +57,7 @@ export function AppSidebar() {
   const currentUser = {
     name: user?.display_name || user?.email || sidebarData.user.name,
     email: user?.email || sidebarData.user.email,
-    avatar: '',
+    avatar: user?.avatar_url || '',
   }
 
   const localizedTeams = sidebarData.teams.map((team, idx) =>

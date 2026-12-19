@@ -25,6 +25,7 @@ import { Route as AuthenticatedSystemUsersRouteImport } from './routes/_authenti
 import { Route as AuthenticatedSystemTasksRouteImport } from './routes/_authenticated/system/tasks'
 import { Route as AuthenticatedSystemRolesRouteImport } from './routes/_authenticated/system/roles'
 import { Route as AuthenticatedSystemPermissionsRouteImport } from './routes/_authenticated/system/permissions'
+import { Route as AuthenticatedSystemFilesRouteImport } from './routes/_authenticated/system/files'
 import { Route as AuthenticatedSystemDictsRouteImport } from './routes/_authenticated/system/dicts'
 import { Route as AuthenticatedSystemConfigsRouteImport } from './routes/_authenticated/system/configs'
 import { Route as AuthenticatedSystemAuditLogsRouteImport } from './routes/_authenticated/system/audit-logs'
@@ -117,6 +118,12 @@ const AuthenticatedSystemPermissionsRoute =
     path: '/system/permissions',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSystemFilesRoute =
+  AuthenticatedSystemFilesRouteImport.update({
+    id: '/system/files',
+    path: '/system/files',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSystemDictsRoute =
   AuthenticatedSystemDictsRouteImport.update({
     id: '/system/dicts',
@@ -171,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
+  '/system/files': typeof AuthenticatedSystemFilesRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
   '/system/tasks': typeof AuthenticatedSystemTasksRoute
@@ -193,6 +201,7 @@ export interface FileRoutesByTo {
   '/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/system/dicts': typeof AuthenticatedSystemDictsRoute
+  '/system/files': typeof AuthenticatedSystemFilesRoute
   '/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/system/roles': typeof AuthenticatedSystemRolesRoute
   '/system/tasks': typeof AuthenticatedSystemTasksRoute
@@ -218,6 +227,7 @@ export interface FileRoutesById {
   '/_authenticated/system/audit-logs': typeof AuthenticatedSystemAuditLogsRoute
   '/_authenticated/system/configs': typeof AuthenticatedSystemConfigsRoute
   '/_authenticated/system/dicts': typeof AuthenticatedSystemDictsRoute
+  '/_authenticated/system/files': typeof AuthenticatedSystemFilesRoute
   '/_authenticated/system/permissions': typeof AuthenticatedSystemPermissionsRoute
   '/_authenticated/system/roles': typeof AuthenticatedSystemRolesRoute
   '/_authenticated/system/tasks': typeof AuthenticatedSystemTasksRoute
@@ -243,6 +253,7 @@ export interface FileRouteTypes {
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
+    | '/system/files'
     | '/system/permissions'
     | '/system/roles'
     | '/system/tasks'
@@ -265,6 +276,7 @@ export interface FileRouteTypes {
     | '/system/audit-logs'
     | '/system/configs'
     | '/system/dicts'
+    | '/system/files'
     | '/system/permissions'
     | '/system/roles'
     | '/system/tasks'
@@ -289,6 +301,7 @@ export interface FileRouteTypes {
     | '/_authenticated/system/audit-logs'
     | '/_authenticated/system/configs'
     | '/_authenticated/system/dicts'
+    | '/_authenticated/system/files'
     | '/_authenticated/system/permissions'
     | '/_authenticated/system/roles'
     | '/_authenticated/system/tasks'
@@ -422,6 +435,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemPermissionsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/system/files': {
+      id: '/_authenticated/system/files'
+      path: '/system/files'
+      fullPath: '/system/files'
+      preLoaderRoute: typeof AuthenticatedSystemFilesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/system/dicts': {
       id: '/_authenticated/system/dicts'
       path: '/system/dicts'
@@ -493,6 +513,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemAuditLogsRoute: typeof AuthenticatedSystemAuditLogsRoute
   AuthenticatedSystemConfigsRoute: typeof AuthenticatedSystemConfigsRoute
   AuthenticatedSystemDictsRoute: typeof AuthenticatedSystemDictsRoute
+  AuthenticatedSystemFilesRoute: typeof AuthenticatedSystemFilesRoute
   AuthenticatedSystemPermissionsRoute: typeof AuthenticatedSystemPermissionsRoute
   AuthenticatedSystemRolesRoute: typeof AuthenticatedSystemRolesRoute
   AuthenticatedSystemTasksRoute: typeof AuthenticatedSystemTasksRoute
@@ -505,6 +526,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemAuditLogsRoute: AuthenticatedSystemAuditLogsRoute,
   AuthenticatedSystemConfigsRoute: AuthenticatedSystemConfigsRoute,
   AuthenticatedSystemDictsRoute: AuthenticatedSystemDictsRoute,
+  AuthenticatedSystemFilesRoute: AuthenticatedSystemFilesRoute,
   AuthenticatedSystemPermissionsRoute: AuthenticatedSystemPermissionsRoute,
   AuthenticatedSystemRolesRoute: AuthenticatedSystemRolesRoute,
   AuthenticatedSystemTasksRoute: AuthenticatedSystemTasksRoute,

@@ -1,0 +1,12 @@
+{
+  "FILE_NOT_FOUND": "File not found.",
+  "FILE_FORBIDDEN": "You do not have permission to access this file.",
+  "FILE_EXPIRED": "This file has expired.",
+  "FILE_TOO_LARGE": "File exceeds the maximum allowed size.",
+  "FILE_INVALID_CATEGORY": "Invalid file category.",
+  "FILE_INVALID_TYPE": "File type is not allowed for this category.",
+  "FILE_EMPTY": "Uploaded file is empty.",
+  "FILE_MISSING": "Please select a file to upload.",
+  "FILE_INVALID_MULTIPART": "Invalid multipart upload payload.",
+  "FILE_INVALID_VISIBILITY": "Invalid file visibility."
+}

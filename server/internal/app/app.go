@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
@@ -23,6 +25,7 @@ import (
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
+	"tianshu/server/internal/modules/storage"
 	"tianshu/server/internal/modules/sysconfig"
 	"tianshu/server/internal/modules/user"
 	"tianshu/server/internal/platform/config"
@@ -31,6 +34,7 @@ import (
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
+	platformstorage "tianshu/server/internal/platform/storage"
 	"tianshu/server/migrations"
 	"tianshu/web"
 )
@@ -151,6 +155,15 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 		pool.Close()
 		return nil, fmt.Errorf("init task artifact store: %w", err)
 	}
+	fileBackend, err := initStorageBackend(&cfg.Storage)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init file storage backend: %w", err)
+	}
+	storageRepo := storage.NewRepo(pool)
+	storageSvc := storage.NewService(storageRepo, fileBackend, authSvc, &cfg.Storage, log)
+	storageHandler := storage.NewHandler(storageSvc, res, authMW, log)
+	authSvc.WithAvatarManager(avatarStorageAdapter{svc: storageSvc})
 	taskBroker := asynctask.NewBroker(cfg.Database.DSN, log)
 	taskRepo := asynctask.NewRepo(pool)
 	taskSvc := asynctask.NewService(taskRepo, artifactStore, taskBroker, catalog, cfg.Task.ArtifactTTL, log)
@@ -209,6 +222,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			userHandler,
 			auditlogHandler,
 			taskHandler,
+			storageHandler,
 			apikeyHandler,
 			dashboardHandler,
 			sysconfigHandler,
@@ -219,6 +233,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			auditlog.NewCleanupWorker(auditlogRepo, log, 24*time.Hour, 90*24*time.Hour),
 			taskBroker.Worker(),
 			taskSvc.CleanupArtifactsWorker(time.Hour),
+			storageSvc.CleanupWorker(time.Hour),
 		},
 		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,
@@ -252,6 +267,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		{name: "auth", load: auth.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},
 		{name: "role", load: role.LocaleBundles},
+		{name: "storage", load: storage.LocaleBundles},
 		{name: "sysconfig", load: sysconfig.LocaleBundles},
 		{name: "user", load: user.LocaleBundles},
 	}
@@ -264,6 +280,48 @@ func loadCatalog() (*i18n.Catalog, error) {
 	}
 
 	return i18n.NewCatalog(bundles...)
+}
+
+func initStorageBackend(cfg *config.StorageConfig) (platformstorage.Store, error) {
+	switch cfg.Driver {
+	case "", "local":
+		return platformstorage.NewLocalDiskStore(cfg.LocalDir)
+	case "s3":
+		return nil, errors.New("storage.driver=s3 requires registering an S3-compatible platformstorage.Store adapter")
+	default:
+		return nil, fmt.Errorf("unsupported storage driver: %s", cfg.Driver)
+	}
+}
+
+type avatarStorageAdapter struct {
+	svc *storage.Service
+}
+
+func (a avatarStorageAdapter) UploadAvatar(ctx context.Context, userID uuid.UUID, filename string, r io.Reader) (uuid.UUID, error) {
+	ownerID := userID
+	dto, err := a.svc.Upload(ctx, &storage.UploadParams{
+		Category:     storage.CategoryAvatar,
+		OriginalName: filename,
+		Visibility:   storage.VisibilityAuthenticated,
+		BizType:      "user_avatar",
+		BizID:        userID.String(),
+		UploadedBy:   &ownerID,
+	}, r)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return dto.ID, nil
+}
+
+func (a avatarStorageAdapter) MaxAvatarBytes() int64 {
+	if pol, ok := a.svc.PolicyFor(storage.CategoryAvatar); ok {
+		return pol.MaxBytes
+	}
+	return 2 << 20
+}
+
+func (a avatarStorageAdapter) SoftDeleteAvatar(ctx context.Context, fileID uuid.UUID) {
+	a.svc.SoftDeleteByIDBestEffort(ctx, fileID)
 }
 
 type sysconfigPolicy struct {

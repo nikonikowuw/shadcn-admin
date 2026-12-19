@@ -9,7 +9,15 @@
     "displayNameLabel": "Display Name",
     "displayNamePlaceholder": "Enter your display name",
     "displayNameDesc": "This name is shown in the header and workspace.",
-    "saveSuccess": "Profile updated."
+    "saveSuccess": "Profile updated.",
+    "avatarLabel": "Avatar",
+    "avatarDesc": "PNG, JPG, GIF, or WebP up to 2 MB.",
+    "avatarUpload": "Upload Avatar",
+    "avatarRemove": "Remove",
+    "avatarUploadSuccess": "Avatar updated.",
+    "avatarUploadFailed": "Failed to upload avatar.",
+    "avatarRemoveSuccess": "Avatar removed.",
+    "avatarRemoveFailed": "Failed to remove avatar."
   },
   "security": {
     "title": "Change Password",

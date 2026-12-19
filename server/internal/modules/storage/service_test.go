@@ -1,0 +1,344 @@
+package storage
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"tianshu/server/internal/modules/storage/internal/storagedb"
+	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/config"
+	platformstorage "tianshu/server/internal/platform/storage"
+)
+
+type stubStore struct {
+	mu      sync.Mutex
+	rows    map[uuid.UUID]storagedb.StoredFile
+	failPut error
+}
+
+func newStubStore() *stubStore {
+	return &stubStore{rows: make(map[uuid.UUID]storagedb.StoredFile)}
+}
+
+func (s *stubStore) Create(_ context.Context, arg *storagedb.CreateStoredFileParams) (storagedb.StoredFile, error) {
+	if s.failPut != nil {
+		return storagedb.StoredFile{}, s.failPut
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	row := storagedb.StoredFile{
+		ID:            arg.ID,
+		StorageDriver: arg.StorageDriver,
+		StorageKey:    arg.StorageKey,
+		Category:      arg.Category,
+		OriginalName:  arg.OriginalName,
+		Ext:           arg.Ext,
+		MimeType:      arg.MimeType,
+		SizeBytes:     arg.SizeBytes,
+		Sha256:        arg.Sha256,
+		Visibility:    arg.Visibility,
+		BizType:       arg.BizType,
+		BizID:         arg.BizID,
+		UploadedBy:    arg.UploadedBy,
+		ExpiresAt:     arg.ExpiresAt,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	s.rows[row.ID] = row
+	return row, nil
+}
+
+func (s *stubStore) GetByID(_ context.Context, id uuid.UUID) (storagedb.StoredFile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok || row.DeletedAt != nil {
+		return storagedb.StoredFile{}, apperr.NotFound(apperr.CodeNotFound, "not found")
+	}
+	return row, nil
+}
+
+func (s *stubStore) List(_ context.Context, filter *ListFilter) ([]storagedb.StoredFile, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []storagedb.StoredFile
+	for _, r := range s.rows {
+		if r.DeletedAt != nil {
+			continue
+		}
+		if filter.OwnerID != nil && (r.UploadedBy == nil || *r.UploadedBy != *filter.OwnerID) {
+			continue
+		}
+		if filter.Category != "" && r.Category != filter.Category {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, int64(len(out)), nil
+}
+
+func (s *stubStore) SoftDelete(_ context.Context, id uuid.UUID) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[id]
+	if !ok || row.DeletedAt != nil {
+		return 0, nil
+	}
+	now := time.Now().UTC()
+	row.DeletedAt = &now
+	s.rows[id] = row
+	return 1, nil
+}
+
+func (s *stubStore) ListForGC(_ context.Context, driver string, deletedBefore, expiredBefore time.Time, limit int32) ([]storagedb.ListStoredFilesForGCRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []storagedb.ListStoredFilesForGCRow
+	for _, r := range s.rows {
+		if r.StorageDriver != driver {
+			continue
+		}
+		if (r.DeletedAt != nil && !r.DeletedAt.After(deletedBefore)) ||
+			(r.ExpiresAt != nil && !r.ExpiresAt.After(expiredBefore)) {
+			out = append(out, storagedb.ListStoredFilesForGCRow{
+				ID:            r.ID,
+				StorageDriver: r.StorageDriver,
+				StorageKey:    r.StorageKey,
+			})
+			if limit > 0 && int32(len(out)) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *stubStore) HardDelete(_ context.Context, id uuid.UUID) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.rows[id]; !ok {
+		return 0, nil
+	}
+	delete(s.rows, id)
+	return 1, nil
+}
+
+type stubPerms struct {
+	allow map[string]bool
+}
+
+func (p stubPerms) HasPermission(_ context.Context, _ uuid.UUID, code string) (bool, error) {
+	return p.allow[code], nil
+}
+
+func newTestService(t *testing.T, perms PermissionChecker) (*Service, *stubStore, *platformstorage.LocalDiskStore, string) {
+	t.Helper()
+	rootDir := t.TempDir()
+	backend, err := platformstorage.NewLocalDiskStore(rootDir)
+	if err != nil {
+		t.Fatalf("NewLocalDiskStore: %v", err)
+	}
+	repo := newStubStore()
+	cfg := config.StorageConfig{
+		Driver:           "local",
+		LocalDir:         rootDir,
+		MaxUploadBytes:   4096,
+		MaxAvatarBytes:   1024,
+		DefaultExportTTL: time.Hour,
+	}
+	return NewService(repo, backend, perms, &cfg, nil), repo, backend, rootDir
+}
+
+func countFilesOnDisk(t *testing.T, root string) int {
+	t.Helper()
+	count := 0
+	if err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			count++
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+	return count
+}
+
+func TestServiceUploadAuthAndDownloadPolicies(t *testing.T) {
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+	owner := uuid.New()
+	other := uuid.New()
+
+	svc, repo, backend, rootDir := newTestService(t, stubPerms{allow: map[string]bool{}})
+
+	// 1. Private attachment upload + ownership enforcement.
+	att, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAttachment,
+		OriginalName: "secret.png",
+		UploadedBy:   &owner,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("Upload attachment: %v", err)
+	}
+	if att.Visibility != VisibilityPrivate {
+		t.Fatalf("expected private visibility, got %q", att.Visibility)
+	}
+
+	if _, getErr := svc.Get(context.Background(), other, att.ID); getErr == nil {
+		t.Fatal("expected forbidden for non-owner reading private attachment")
+	}
+	if _, dlErr := svc.OpenForDownload(context.Background(), other, att.ID, true); dlErr == nil {
+		t.Fatal("expected forbidden for non-owner downloading private attachment")
+	}
+
+	dl, err := svc.OpenForDownload(context.Background(), owner, att.ID, true)
+	if err != nil {
+		t.Fatalf("owner OpenForDownload: %v", err)
+	}
+	_ = dl.Reader.Close()
+	if !dl.Inline {
+		t.Fatal("expected safe raster image inline=true")
+	}
+
+	// 2. CSV must never render inline even when requested.
+	csvDTO, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryImport,
+		OriginalName: "users.csv",
+		UploadedBy:   &owner,
+	}, bytes.NewReader([]byte("email,name\na@b.com,Alice\n")))
+	if err != nil {
+		t.Fatalf("Upload csv: %v", err)
+	}
+	csvDL, err := svc.OpenForDownload(context.Background(), owner, csvDTO.ID, true)
+	if err != nil {
+		t.Fatalf("OpenForDownload csv: %v", err)
+	}
+	_ = csvDL.Reader.Close()
+	if csvDL.Inline {
+		t.Fatal("CSV must force attachment disposition, never inline")
+	}
+
+	// 3. Authenticated avatar is readable by other logged-in users.
+	avatar, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAvatar,
+		OriginalName: "me.png",
+		UploadedBy:   &owner,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("Upload avatar: %v", err)
+	}
+	if avatar.Visibility != VisibilityAuthenticated {
+		t.Fatalf("expected authenticated visibility for avatar, got %q", avatar.Visibility)
+	}
+	avatarDL, err := svc.OpenForDownload(context.Background(), other, avatar.ID, true)
+	if err != nil {
+		t.Fatalf("other user OpenForDownload avatar: %v", err)
+	}
+	data, _ := io.ReadAll(avatarDL.Reader)
+	_ = avatarDL.Reader.Close()
+	if !bytes.Equal(data, pngBytes) {
+		t.Fatal("downloaded avatar bytes mismatch")
+	}
+
+	// 4. Reject SVG avatar upload (XSS mitigation).
+	_, err = svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAvatar,
+		OriginalName: "xss.svg",
+		UploadedBy:   &owner,
+	}, bytes.NewReader([]byte(`<svg onload="alert(1)"></svg>`)))
+	var appErr *apperr.AppError
+	if !errors.As(err, &appErr) || appErr.Code != CodeFileInvalidType {
+		t.Fatalf("expected FILE_INVALID_TYPE for svg, got %v", err)
+	}
+
+	// 5. Reject oversized avatar (> 1024 bytes).
+	bigPNG := append(append([]byte{}, pngBytes...), make([]byte, 1200)...)
+	_, err = svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAvatar,
+		OriginalName: "big.png",
+		UploadedBy:   &owner,
+	}, bytes.NewReader(bigPNG))
+	if !errors.As(err, &appErr) || appErr.Code != CodeFileTooLarge {
+		t.Fatalf("expected FILE_TOO_LARGE, got %v", err)
+	}
+
+	// 6. DB failure rolls back physical object so no orphan remains.
+	filesBefore := countFilesOnDisk(t, rootDir)
+	repo.failPut = apperr.Internal(errors.New("db down"))
+	_, err = svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAttachment,
+		OriginalName: "orphan.png",
+		UploadedBy:   &owner,
+	}, bytes.NewReader(pngBytes))
+	if err == nil {
+		t.Fatal("expected db error")
+	}
+	repo.failPut = nil
+	if filesAfter := countFilesOnDisk(t, rootDir); filesAfter != filesBefore {
+		t.Fatalf("expected physical object rollback on DB error: before=%d after=%d", filesBefore, filesAfter)
+	}
+
+	// 7. Non-owner cannot delete; owner can soft-delete; GC hard-deletes expired rows.
+	if delErr := svc.Delete(context.Background(), other, att.ID); delErr == nil {
+		t.Fatal("expected forbidden deleting another user's file")
+	}
+	if err = svc.Delete(context.Background(), owner, att.ID); err != nil {
+		t.Fatalf("owner Delete: %v", err)
+	}
+	if _, getErr := svc.Get(context.Background(), owner, att.ID); getErr == nil {
+		t.Fatal("expected not found after soft delete")
+	}
+
+	expiredTime := time.Now().UTC().Add(-time.Minute)
+	expDTO, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryExport,
+		OriginalName: "old.csv",
+		UploadedBy:   &owner,
+		ExpiresAt:    &expiredTime,
+	}, bytes.NewReader([]byte("a,b\n1,2\n")))
+	if err != nil {
+		t.Fatalf("Upload expired export: %v", err)
+	}
+	if _, dlErr := svc.OpenForDownload(context.Background(), owner, expDTO.ID, false); !errors.As(dlErr, &appErr) || appErr.Code != CodeFileExpired {
+		t.Fatalf("expected FILE_EXPIRED, got %v", dlErr)
+	}
+	expKey := repo.rows[expDTO.ID].StorageKey
+	// Seed > defaultGCBatchSize rows from another driver to ensure driver filtering prevents starvation.
+	oldTime := time.Now().UTC().Add(-24 * time.Hour)
+	for range defaultGCBatchSize + 10 {
+		id := uuid.New()
+		repo.rows[id] = storagedb.StoredFile{
+			ID:            id,
+			StorageDriver: "s3",
+			StorageKey:    "attachment/" + id.String(),
+			Category:      CategoryAttachment,
+			DeletedAt:     &oldTime,
+		}
+	}
+	svc.runGC(context.Background())
+	if _, ok := repo.rows[expDTO.ID]; ok {
+		t.Fatal("expected expired row to be hard-deleted by GC even with >100 other-driver rows")
+	}
+	if _, err := backend.Stat(context.Background(), expKey); !errors.Is(err, platformstorage.ErrNotFound) {
+		t.Fatalf("expected expired object deleted from disk, got err=%v", err)
+	}
+}
+
+func TestTruncateFieldPreservesUTF8(t *testing.T) {
+	got := truncateField("文件分类测试", 7)
+	if got != "文件" {
+		t.Fatalf("truncateField = %q, want %q", got, "文件")
+	}
+}

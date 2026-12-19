@@ -4,6 +4,8 @@
 package auth
 
 import (
+	"net/http"
+
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/security"
 )
@@ -30,6 +32,9 @@ const (
 	CodePasswordUnchanged      = "AUTH_PASSWORD_UNCHANGED"
 	CodeSessionNotFound        = "AUTH_SESSION_NOT_FOUND"
 	CodeRegistrationDisabled   = "AUTH_REGISTRATION_DISABLED"
+	CodeAvatarTooLarge         = "AUTH_AVATAR_TOO_LARGE"
+	CodeAvatarInvalidMultipart = "AUTH_AVATAR_INVALID_MULTIPART"
+	CodeAvatarMissing          = "AUTH_AVATAR_MISSING"
 )
 
 func errEmailAlreadyExists() *apperr.AppError {
@@ -86,4 +91,16 @@ func errSessionNotFound() *apperr.AppError {
 
 func errRegistrationDisabled() *apperr.AppError {
 	return apperr.Forbidden(CodeRegistrationDisabled, "self-service registration is currently disabled")
+}
+
+func errAvatarTooLarge() *apperr.AppError {
+	return apperr.New(http.StatusRequestEntityTooLarge, CodeAvatarTooLarge, "avatar exceeds maximum allowed size")
+}
+
+func errAvatarInvalidMultipart(err error) *apperr.AppError {
+	return apperr.BadRequest(CodeAvatarInvalidMultipart, "invalid multipart upload payload").WithCause(err)
+}
+
+func errAvatarMissing() *apperr.AppError {
+	return apperr.BadRequest(CodeAvatarMissing, "multipart file field is required")
 }

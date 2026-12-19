@@ -1,15 +1,15 @@
 -- name: CreateUser :one
 INSERT INTO users (id, email, password_hash, display_name, role)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status;
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id;
 
 -- name: GetUserByID :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status
+SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE id = $1;
 
 -- name: GetUserByEmailLower :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status
+SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE lower(email) = lower($1);
 
@@ -18,7 +18,20 @@ UPDATE users
 SET display_name = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status;
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id;
+
+-- name: GetUserAvatarForUpdate :one
+SELECT avatar_file_id
+FROM users
+WHERE id = $1
+FOR UPDATE;
+
+-- name: UpdateUserAvatar :one
+UPDATE users
+SET avatar_file_id = $2,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id;
 
 -- name: UpdateUserPassword :exec
 UPDATE users

@@ -38,6 +38,8 @@ type UserResponse struct {
 	Email             string      `json:"email"`
 	DisplayName       string      `json:"display_name"`
 	Role              string      `json:"role"`
+	AvatarFileID      *uuid.UUID  `json:"avatar_file_id,omitempty"`
+	AvatarURL         string      `json:"avatar_url,omitempty"`
 	CreatedAt         time.Time   `json:"created_at"`
 	UpdatedAt         time.Time   `json:"updated_at"`
 	Roles             []string    `json:"roles"`
@@ -101,12 +103,18 @@ type ActiveSessionResponse struct {
 }
 
 func toUserResponse(u *authdb.User) UserResponse {
+	var avatarURL string
+	if u.AvatarFileID != nil && *u.AvatarFileID != uuid.Nil {
+		avatarURL = "/api/v1/files/" + u.AvatarFileID.String() + "/download?inline=1"
+	}
 	return UserResponse{
-		ID:          u.ID,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
-		Role:        u.Role,
-		CreatedAt:   u.CreatedAt.UTC(),
-		UpdatedAt:   u.UpdatedAt.UTC(),
+		ID:           u.ID,
+		Email:        u.Email,
+		DisplayName:  u.DisplayName,
+		Role:         u.Role,
+		AvatarFileID: u.AvatarFileID,
+		AvatarURL:    avatarURL,
+		CreatedAt:    u.CreatedAt.UTC(),
+		UpdatedAt:    u.UpdatedAt.UTC(),
 	}
 }
