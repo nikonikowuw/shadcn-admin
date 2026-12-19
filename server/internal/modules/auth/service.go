@@ -68,14 +68,26 @@ type AvatarManager interface {
 	SoftDeleteAvatar(ctx context.Context, fileID uuid.UUID)
 }
 
+// RefreshReuseNotifier receives best-effort callbacks when refresh token reuse triggers family revocation.
+type RefreshReuseNotifier interface {
+	NotifyRefreshTokenReuse(ctx context.Context, userID uuid.UUID, clientIP, userAgent string)
+}
+
 // Service orchestrates authentication workflows, token rotation, and user profile updates.
 type Service struct {
-	repo   Store
-	jwt    *security.JWTManager
-	cfg    config.AuthConfig
-	log    *slog.Logger
-	policy PolicyReader
-	avatar AvatarManager
+	repo          Store
+	jwt           *security.JWTManager
+	cfg           config.AuthConfig
+	log           *slog.Logger
+	policy        PolicyReader
+	avatar        AvatarManager
+	reuseNotifier RefreshReuseNotifier
+}
+
+// WithRefreshReuseNotifier attaches an optional security alert hook for refresh token reuse events.
+func (s *Service) WithRefreshReuseNotifier(notifier RefreshReuseNotifier) *Service {
+	s.reuseNotifier = notifier
+	return s
 }
 
 // WithAvatarManager attaches an optional avatar storage adapter to auth.Service.
@@ -329,6 +341,9 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 	}
 	if outcome.ReuseDetected {
 		s.log.WarnContext(ctx, "refresh token reuse detected; token family revoked")
+		if s.reuseNotifier != nil && outcome.UserID != uuid.Nil {
+			s.reuseNotifier.NotifyRefreshTokenReuse(ctx, outcome.UserID, meta.IPAddress, meta.UserAgent)
+		}
 		return SessionResult{}, errRefreshReused()
 	}
 	if outcome.Expired {

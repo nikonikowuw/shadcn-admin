@@ -327,9 +327,25 @@ func TestServiceDisplayNameWhitespaceValidation(t *testing.T) {
 	}
 }
 
+type stubReuseNotifier struct {
+	userID uuid.UUID
+	ip     string
+	ua     string
+	calls  int
+}
+
+func (n *stubReuseNotifier) NotifyRefreshTokenReuse(_ context.Context, userID uuid.UUID, ip, ua string) {
+	n.userID = userID
+	n.ip = ip
+	n.ua = ua
+	n.calls++
+}
+
 func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 	store := &stubAuthStore{}
 	svc, _ := newUnitAuthService(t, store)
+	notifier := &stubReuseNotifier{}
+	svc.WithRefreshReuseNotifier(notifier)
 
 	// Empty refresh token -> AUTH_REFRESH_INVALID.
 	if _, err := svc.Refresh(context.Background(), "   ", SessionMetadata{}); err == nil {
@@ -344,12 +360,16 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 		t.Fatalf("expected 401 AUTH_REFRESH_STALE, got %v", err)
 	}
 
-	// Reuse detected -> AUTH_REFRESH_REUSED.
-	store.rotateOutcome = RotateOutcome{ReuseDetected: true}
-	_, err = svc.Refresh(context.Background(), "raw-token", SessionMetadata{})
+	// Reuse detected -> AUTH_REFRESH_REUSED and invokes security notifier.
+	reusedUserID := uuid.New()
+	store.rotateOutcome = RotateOutcome{UserID: reusedUserID, ReuseDetected: true}
+	_, err = svc.Refresh(context.Background(), "raw-token", SessionMetadata{IPAddress: "203.0.113.5", UserAgent: "TestAgent/1.0"})
 	appErr, ok = apperr.As(err)
 	if !ok || appErr.Code != CodeRefreshReused {
 		t.Fatalf("expected AUTH_REFRESH_REUSED, got %v", err)
+	}
+	if notifier.calls != 1 || notifier.userID != reusedUserID || notifier.ip != "203.0.113.5" || notifier.ua != "TestAgent/1.0" {
+		t.Fatalf("expected reuse notifier called with user %s, got %+v", reusedUserID, notifier)
 	}
 
 	// Expired token -> AUTH_REFRESH_INVALID.

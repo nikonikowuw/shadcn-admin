@@ -23,6 +23,7 @@ import (
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/dashboard"
 	"tianshu/server/internal/modules/mcp"
+	"tianshu/server/internal/modules/notification"
 	"tianshu/server/internal/modules/permission"
 	"tianshu/server/internal/modules/role"
 	"tianshu/server/internal/modules/storage"
@@ -49,33 +50,35 @@ type Worker func(ctx context.Context)
 
 // Dependencies holds explicitly wired collaborators for App construction and testing.
 type Dependencies struct {
-	Config      config.Config
-	Logger      *slog.Logger
-	DB          *pgxpool.Pool
-	Pinger      ReadinessPinger
-	Catalog     *i18n.Catalog
-	WebHandler  http.Handler
-	Modules     []RouteRegistrar
-	Workers     []Worker
-	IPResolver  *middleware.IPResolver
-	RateLimiter *middleware.RateLimiter
-	AuditMW     func(http.Handler) http.Handler
-	MCPHandler  http.Handler
-	MCPAuthMW   func(http.Handler) http.Handler
-	TaskRuntime *asynctask.Runtime
-	TaskBroker  *asynctask.Broker
+	Config             config.Config
+	Logger             *slog.Logger
+	DB                 *pgxpool.Pool
+	Pinger             ReadinessPinger
+	Catalog            *i18n.Catalog
+	WebHandler         http.Handler
+	Modules            []RouteRegistrar
+	Workers            []Worker
+	IPResolver         *middleware.IPResolver
+	RateLimiter        *middleware.RateLimiter
+	AuditMW            func(http.Handler) http.Handler
+	MCPHandler         http.Handler
+	MCPAuthMW          func(http.Handler) http.Handler
+	TaskRuntime        *asynctask.Runtime
+	TaskBroker         *asynctask.Broker
+	NotificationBroker *notification.Broker
 }
 
 // App represents the assembled HTTP server and managed background workers.
 type App struct {
-	cfg         config.Config
-	log         *slog.Logger
-	db          *pgxpool.Pool
-	router      chi.Router
-	server      *http.Server
-	workers     []Worker
-	taskRuntime *asynctask.Runtime
-	taskBroker  *asynctask.Broker
+	cfg                config.Config
+	log                *slog.Logger
+	db                 *pgxpool.Pool
+	router             chi.Router
+	server             *http.Server
+	workers            []Worker
+	taskRuntime        *asynctask.Runtime
+	taskBroker         *asynctask.Broker
+	notificationBroker *notification.Broker
 }
 
 // New connects PostgreSQL, optionally runs embedded migrations, wires business modules,
@@ -164,9 +167,16 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 	storageSvc := storage.NewService(storageRepo, fileBackend, authSvc, &cfg.Storage, log)
 	storageHandler := storage.NewHandler(storageSvc, res, authMW, log)
 	authSvc.WithAvatarManager(avatarStorageAdapter{svc: storageSvc})
+	notificationBroker := notification.NewBroker(cfg.Database.DSN, log)
+	notificationRepo := notification.NewRepo(pool)
+	notificationSvc := notification.NewService(notificationRepo, notificationBroker, log)
+	notificationHandler := notification.NewHandler(notificationSvc, notificationBroker, res, authMW, permMW, cfg.Task.SSEHeartbeat, log)
+
 	taskBroker := asynctask.NewBroker(cfg.Database.DSN, log)
 	taskRepo := asynctask.NewRepo(pool)
 	taskSvc := asynctask.NewService(taskRepo, artifactStore, taskBroker, catalog, cfg.Task.ArtifactTTL, log)
+	taskSvc.WithTerminalNotifier(notificationSvc)
+	authSvc.WithRefreshReuseNotifier(notificationSvc)
 	taskWorkers := river.NewWorkers()
 	auditlog.RegisterExportWorker(taskSvc, taskWorkers, auditlogRepo, log)
 	taskRuntime, err := asynctask.NewRuntime(pool, cfg.Task, taskWorkers, taskSvc, log)
@@ -226,6 +236,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			apikeyHandler,
 			dashboardHandler,
 			sysconfigHandler,
+			notificationHandler,
 		},
 		Workers: []Worker{
 			authSvc.CleanupWorker(time.Hour),
@@ -234,6 +245,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			taskBroker.Worker(),
 			taskSvc.CleanupArtifactsWorker(time.Hour),
 			storageSvc.CleanupWorker(time.Hour),
+			notificationBroker.Worker(),
+			notificationSvc.CleanupWorker(24*time.Hour, notification.DefaultRetentionDays*24*time.Hour),
 		},
 		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,
@@ -242,10 +255,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, error
 			ipResolver,
 			auditlog.WithConfigRedaction(sysconfigSvc.LookupConfigKeyByID, sysconfig.IsSensitiveKey),
 		),
-		MCPHandler:  mcpHandler,
-		MCPAuthMW:   mcpAuthMW,
-		TaskRuntime: taskRuntime,
-		TaskBroker:  taskBroker,
+		MCPHandler:         mcpHandler,
+		MCPAuthMW:          mcpAuthMW,
+		TaskRuntime:        taskRuntime,
+		TaskBroker:         taskBroker,
+		NotificationBroker: notificationBroker,
 	}), nil
 }
 
@@ -265,6 +279,7 @@ func loadCatalog() (*i18n.Catalog, error) {
 		{name: "asynctask", load: asynctask.LocaleBundles},
 		{name: "auditlog", load: auditlog.LocaleBundles},
 		{name: "auth", load: auth.LocaleBundles},
+		{name: "notification", load: notification.LocaleBundles},
 		{name: "permission", load: permission.LocaleBundles},
 		{name: "role", load: role.LocaleBundles},
 		{name: "storage", load: storage.LocaleBundles},
@@ -384,14 +399,15 @@ func NewWithDependencies(deps *Dependencies) *App {
 	}
 
 	return &App{
-		cfg:         deps.Config,
-		log:         log,
-		db:          deps.DB,
-		router:      r,
-		server:      srv,
-		workers:     deps.Workers,
-		taskRuntime: deps.TaskRuntime,
-		taskBroker:  deps.TaskBroker,
+		cfg:                deps.Config,
+		log:                log,
+		db:                 deps.DB,
+		router:             r,
+		server:             srv,
+		workers:            deps.Workers,
+		taskRuntime:        deps.TaskRuntime,
+		taskBroker:         deps.TaskBroker,
+		notificationBroker: deps.NotificationBroker,
 	}
 }
 
@@ -452,6 +468,9 @@ func (a *App) Run(ctx context.Context) error {
 	// Close active SSE streams before draining HTTP so Shutdown does not wait until timeout.
 	if a.taskBroker != nil {
 		a.taskBroker.Close()
+	}
+	if a.notificationBroker != nil {
+		a.notificationBroker.Close()
 	}
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.Server.ShutdownTimeout)

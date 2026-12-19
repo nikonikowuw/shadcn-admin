@@ -48,20 +48,32 @@ type PermissionChecker interface {
 	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
 }
 
+// TerminalNotifier receives best-effort callbacks when a task reaches a terminal state.
+type TerminalNotifier interface {
+	NotifyTaskTerminal(ctx context.Context, userID, taskID uuid.UUID, taskType, title, status string, hasArtifact bool, errorCode string)
+}
+
 // Service coordinates dual-table task lifecycle, artifact access, and notifications.
 type Service struct {
-	repo        *Repo
-	store       ArtifactStore
-	broker      *Broker
-	catalog     *i18n.Catalog
-	log         *slog.Logger
-	artifactTTL time.Duration
+	repo             *Repo
+	store            ArtifactStore
+	broker           *Broker
+	terminalNotifier TerminalNotifier
+	catalog          *i18n.Catalog
+	log              *slog.Logger
+	artifactTTL      time.Duration
 
 	clientMu sync.RWMutex
 	client   *river.Client[pgx.Tx]
 
 	retryMu       sync.RWMutex
 	retryBuilders map[string]RetryBuilder
+}
+
+// WithTerminalNotifier attaches an optional callback invoked on succeeded/failed task transitions.
+func (s *Service) WithTerminalNotifier(notifier TerminalNotifier) *Service {
+	s.terminalNotifier = notifier
+	return s
 }
 
 // NewService constructs an asynctask Service.
@@ -484,6 +496,22 @@ func (s *Service) emitRowEvent(ctx context.Context, row *asynctaskdb.AsyncTask) 
 		if s.broker != nil {
 			s.broker.Publish(&ev)
 		}
+	}
+	if s.terminalNotifier != nil && (row.Status == StatusSucceeded || row.Status == StatusFailed) {
+		var errCode string
+		if row.ErrorCode != nil {
+			errCode = *row.ErrorCode
+		}
+		s.terminalNotifier.NotifyTaskTerminal(
+			notifyCtx,
+			row.CreatedBy,
+			row.ID,
+			row.TaskType,
+			row.Title,
+			row.Status,
+			row.ArtifactKey != nil && *row.ArtifactKey != "",
+			errCode,
+		)
 	}
 }
 

@@ -210,6 +210,7 @@ const refreshReuseGrace = 10 * time.Second
 // RotateOutcome captures the committed result of an atomic refresh token rotation attempt.
 type RotateOutcome struct {
 	User          authdb.User
+	UserID        uuid.UUID
 	ReuseDetected bool
 	Stale         bool
 	Expired       bool
@@ -252,6 +253,7 @@ func (r *Repo) RotateRefreshToken(
 			if revErr := q.RevokeRefreshTokenFamily(ctx, stored.FamilyID); revErr != nil {
 				return database.MapError(revErr)
 			}
+			outcome.UserID = stored.UserID
 			outcome.ReuseDetected = true
 			return nil
 		}

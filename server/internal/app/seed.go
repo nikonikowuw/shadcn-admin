@@ -113,6 +113,11 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "file:read_all", parent: "system:files", name: "View All Files", permType: "button", sortOrder: 1},
 		{code: "file:download_all", parent: "system:files", name: "Download Any File", permType: "button", sortOrder: 2},
 		{code: "file:manage", parent: "system:files", name: "Manage All Files", permType: "button", sortOrder: 3},
+		{code: "system:announcements", parent: "system", name: "Announcements", permType: "menu", path: "/system/announcements", icon: "Megaphone", sortOrder: 80},
+		{code: "announcement:read", parent: "system:announcements", name: "View Announcements", permType: "button", sortOrder: 1},
+		{code: "announcement:create", parent: "system:announcements", name: "Create Announcement", permType: "button", sortOrder: 2},
+		{code: "announcement:update", parent: "system:announcements", name: "Update Announcement", permType: "button", sortOrder: 3},
+		{code: "announcement:delete", parent: "system:announcements", name: "Delete Announcement", permType: "button", sortOrder: 4},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))
