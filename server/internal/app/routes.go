@@ -22,6 +22,8 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Locale)
+	// Metrics wraps Recover so panic-to-500 responses keep their real status code.
+	r.Use(middleware.Metrics(deps.Metrics))
 	// AccessLog must wrap Recover so panic responses are still recorded with status 500.
 	r.Use(middleware.AccessLogWithIP(log, deps.IPResolver))
 	r.Use(middleware.Recover(log, res))
@@ -52,6 +54,11 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 		httpx.OK(w, map[string]string{"status": "ready"})
 		return nil
 	}))
+
+	// Prometheus scrape endpoint: outside /api/v1 so probes, auth, and audit stay unaffected.
+	if deps.Metrics != nil && deps.Config.Server.MetricsEnabled {
+		r.Get("/metrics", deps.Metrics.Handler(deps.Config.Server.MetricsToken).ServeHTTP)
+	}
 
 	// Mount every registered business module cleanly under /api/v1.
 	// Rate limiting is scoped to API traffic so probes and embedded SPA assets stay reachable.
