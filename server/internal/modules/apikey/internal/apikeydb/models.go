@@ -210,6 +210,12 @@ type Permission struct {
 	IsSystem  bool       `json:"is_system"`
 }
 
+type RateLimitBucket struct {
+	BucketKey string    `json:"bucket_key"`
+	Tokens    float64   `json:"tokens"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type RefreshToken struct {
 	ID         uuid.UUID  `json:"id"`
 	UserID     uuid.UUID  `json:"user_id"`

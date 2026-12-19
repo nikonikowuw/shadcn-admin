@@ -373,3 +373,25 @@ sql:
               import: "time"
               type: "Time"
               pointer: true
+
+  - engine: "postgresql"
+    schema: "server/migrations"
+    queries: "server/internal/platform/middleware/queries.sql"
+    gen:
+      go:
+        package: "middlewaredb"
+        out: "server/internal/platform/middleware/internal/middlewaredb"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_interface: true
+
+  - engine: "postgresql"
+    schema: "server/migrations"
+    queries: "server/internal/platform/metrics/queries.sql"
+    gen:
+      go:
+        package: "metricsdb"
+        out: "server/internal/platform/metrics/internal/metricsdb"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_interface: true

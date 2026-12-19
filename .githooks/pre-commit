@@ -35,7 +35,7 @@ if [ "${ALLOW_LARGE_COMMIT:-0}" != "1" ]; then
       ':(exclude)package-lock.json' \
       ':(exclude)web/pnpm-lock.yaml' \
       ':(exclude)web/src/routeTree.gen.ts' \
-      ':(exclude)server/internal/modules/*/internal/*db/*' \
+      ':(exclude)server/internal/*/*/internal/*db/*' \
     | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { sum += $1 + $2 } END { print sum + 0 }'
   )
 
