@@ -59,10 +59,10 @@ type DTO struct {
 
 // ListQuery filters GET /api/v1/notifications.
 type ListQuery struct {
-	Page     int    `query:"page" validate:"omitempty,min=1"`
-	Limit    int    `query:"limit" validate:"omitempty,min=1,max=100"`
-	Category string `query:"category" validate:"omitempty,oneof=task security system"`
-	Read     string `query:"read" validate:"omitempty,oneof=all read unread"`
+	Page     int    `form:"page" validate:"omitempty,min=1"`
+	Limit    int    `form:"limit" validate:"omitempty,min=1,max=100"`
+	Category string `form:"category" validate:"omitempty,oneof=task security system"`
+	Read     string `form:"read" validate:"omitempty,oneof=all read unread"`
 }
 
 // ListResponse returns paginated personal notifications.
@@ -113,11 +113,11 @@ type AnnouncementDTO struct {
 
 // AnnouncementListQuery filters admin GET /api/v1/announcements.
 type AnnouncementListQuery struct {
-	Page     int    `query:"page" validate:"omitempty,min=1"`
-	Limit    int    `query:"limit" validate:"omitempty,min=1,max=100"`
-	Status   string `query:"status" validate:"omitempty,oneof=draft published archived"`
-	Severity string `query:"severity" validate:"omitempty,oneof=info warning critical"`
-	Search   string `query:"search" validate:"omitempty,max=120"`
+	Page     int    `form:"page" validate:"omitempty,min=1"`
+	Limit    int    `form:"limit" validate:"omitempty,min=1,max=100"`
+	Status   string `form:"status" validate:"omitempty,oneof=draft published archived"`
+	Severity string `form:"severity" validate:"omitempty,oneof=info warning critical"`
+	Search   string `form:"search" validate:"omitempty,max=120"`
 }
 
 // AnnouncementListResponse returns paginated announcements for administrators.
