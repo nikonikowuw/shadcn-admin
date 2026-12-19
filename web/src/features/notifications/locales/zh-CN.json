@@ -1,0 +1,54 @@
+{
+  "title": "站内通知",
+  "description": "查看异步任务结果、安全告警与系统公告。",
+  "bellLabel": "打开站内通知",
+  "markAllRead": "全部已读",
+  "markRead": "标为已读",
+  "delete": "删除",
+  "viewAll": "查看全部",
+  "openLink": "查看详情",
+  "dismissBanner": "关闭公告",
+  "bannerPrev": "上一条公告",
+  "bannerNext": "下一条公告",
+  "pinned": "置顶",
+  "unreadBadge": "{{count}} 条未读",
+  "empty": "暂无未读消息。",
+  "emptyAnnouncements": "暂无生效中的系统公告。",
+  "emptyNotifications": "暂无个人通知。",
+  "pagination": "第 {{page}} / {{totalPages}} 页（共 {{total}} 条）",
+  "tabs": {
+    "all": "全部",
+    "unread": "未读",
+    "notifications": "个人通知",
+    "announcements": "系统公告"
+  },
+  "category": {
+    "task": "任务",
+    "security": "安全",
+    "system": "系统"
+  },
+  "severity": {
+    "info": "提示",
+    "warning": "警告",
+    "critical": "紧急"
+  },
+  "toast": {
+    "markAllSuccess": "已全部标为已读。",
+    "actionFailed": "更新通知状态失败。"
+  },
+  "templates": {
+    "taskSucceeded": {
+      "title": "异步任务已完成",
+      "body": "任务「{{title}}」已成功执行完毕。",
+      "bodyWithArtifact": "任务「{{title}}」已成功执行完毕，可前往下载导出产物。"
+    },
+    "taskFailed": {
+      "title": "异步任务执行失败",
+      "body": "任务「{{title}}」执行失败（{{error_code}}），请前往异步任务页查看或重试。"
+    },
+    "refreshReuse": {
+      "title": "检测到异常会话并已吊销",
+      "body": "发现已轮换的 Refresh Token 被再次使用（来源 IP：{{client_ip}}）。为保障账号安全，相关会话链已自动吊销。"
+    }
+  }
+}

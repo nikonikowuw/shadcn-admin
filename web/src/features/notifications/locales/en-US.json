@@ -1,0 +1,54 @@
+{
+  "title": "Notifications",
+  "description": "Review async task updates, security alerts, and system announcements.",
+  "bellLabel": "Open notifications",
+  "markAllRead": "Mark all read",
+  "markRead": "Mark read",
+  "delete": "Delete",
+  "viewAll": "View all",
+  "openLink": "View details",
+  "dismissBanner": "Dismiss announcement",
+  "bannerPrev": "Previous announcement",
+  "bannerNext": "Next announcement",
+  "pinned": "Pinned",
+  "unreadBadge": "{{count}} unread",
+  "empty": "You're all caught up.",
+  "emptyAnnouncements": "No active announcements.",
+  "emptyNotifications": "No notifications yet.",
+  "pagination": "Page {{page}} / {{totalPages}} ({{total}} total)",
+  "tabs": {
+    "all": "All",
+    "unread": "Unread",
+    "notifications": "Notifications",
+    "announcements": "Announcements"
+  },
+  "category": {
+    "task": "Task",
+    "security": "Security",
+    "system": "System"
+  },
+  "severity": {
+    "info": "Info",
+    "warning": "Warning",
+    "critical": "Critical"
+  },
+  "toast": {
+    "markAllSuccess": "All notifications marked as read.",
+    "actionFailed": "Failed to update notification."
+  },
+  "templates": {
+    "taskSucceeded": {
+      "title": "Async task completed",
+      "body": "Task \"{{title}}\" has finished successfully.",
+      "bodyWithArtifact": "Task \"{{title}}\" finished successfully and its downloadable artifact is ready."
+    },
+    "taskFailed": {
+      "title": "Async task failed",
+      "body": "Task \"{{title}}\" failed ({{error_code}}). Open Async Tasks to inspect or retry."
+    },
+    "refreshReuse": {
+      "title": "Suspicious session revoked",
+      "body": "A previously rotated refresh token was reused from {{client_ip}}. For your security, the session family has been revoked."
+    }
+  }
+}

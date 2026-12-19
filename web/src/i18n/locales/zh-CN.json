@@ -10,7 +10,8 @@
     "settings": "系统设置",
     "profile": "个人资料",
     "appearance": "外观主题",
-    "language": "语言"
+    "language": "语言",
+    "notifications": "站内通知"
   },
   "common": {
     "search": "搜索",

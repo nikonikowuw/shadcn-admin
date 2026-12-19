@@ -51,6 +51,9 @@ export function ProfileDropdown() {
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuItem asChild>
+              <Link to='/notifications'>{t('nav.notifications')}</Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
               <Link to='/settings'>
                 {t('nav.profile')}
                 <DropdownMenuShortcut>⇧⌘P</DropdownMenuShortcut>

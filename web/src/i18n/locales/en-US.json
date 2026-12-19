@@ -10,7 +10,8 @@
     "settings": "Settings",
     "profile": "Profile",
     "appearance": "Appearance",
-    "language": "Language"
+    "language": "Language",
+    "notifications": "Notifications"
   },
   "common": {
     "search": "Search",

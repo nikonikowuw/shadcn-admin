@@ -68,10 +68,8 @@ vi.mock('@/components/layout/main', () => ({
   ),
 }))
 vi.mock('@/components/search', () => ({ Search: () => null }))
-vi.mock('@/components/language-switch', () => ({ LanguageSwitch: () => null }))
-vi.mock('@/components/theme-switch', () => ({ ThemeSwitch: () => null }))
-vi.mock('@/components/profile-dropdown', () => ({
-  ProfileDropdown: () => null,
+vi.mock('@/components/layout/header-actions', () => ({
+  HeaderActions: () => null,
 }))
 
 const sampleConfigs: SysConfigItem[] = [

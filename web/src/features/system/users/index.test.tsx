@@ -93,8 +93,8 @@ vi.mock('@/components/theme-switch', () => ({
   ThemeSwitch: () => null,
 }))
 
-vi.mock('@/components/profile-dropdown', () => ({
-  ProfileDropdown: () => null,
+vi.mock('@/components/layout/header-actions', () => ({
+  HeaderActions: () => null,
 }))
 
 const sampleUsers: UserItem[] = [
