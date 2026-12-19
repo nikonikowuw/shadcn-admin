@@ -134,12 +134,32 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	}
 	repo.mu.Unlock()
 
-	// Avatars must go through the dedicated /auth/me/avatar endpoint, not generic /files uploads.
-	avatarReq := httptest.NewRequest(http.MethodPost, "/files?category=avatar", nil)
-	avatarRec := httptest.NewRecorder()
-	router.ServeHTTP(avatarRec, avatarReq)
-	if avatarRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for avatar upload via /files, got %d: %s", avatarRec.Code, avatarRec.Body.String())
+	// Only attachment uploads are permitted via POST /files; avatar/import/export are system-managed.
+	for _, rejected := range []string{"avatar", "import", "export"} {
+		badCatReq := httptest.NewRequest(http.MethodPost, "/files?category="+rejected, nil)
+		badCatRec := httptest.NewRecorder()
+		router.ServeHTTP(badCatRec, badCatReq)
+		if badCatRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for category=%s via /files, got %d: %s", rejected, badCatRec.Code, badCatRec.Body.String())
+		}
+	}
+
+	// Multipart category field is held to the same restriction even when the query param is omitted or valid.
+	for _, rejected := range []string{"avatar", "import", "export"} {
+		var formBuf bytes.Buffer
+		formMW := multipart.NewWriter(&formBuf)
+		_ = formMW.WriteField("category", rejected)
+		fwCat, _ := formMW.CreateFormFile("file", "bad.png")
+		_, _ = fwCat.Write(pngBytes)
+		_ = formMW.Close()
+
+		badFormReq := httptest.NewRequest(http.MethodPost, "/files?category=attachment", &formBuf)
+		badFormReq.Header.Set("Content-Type", formMW.FormDataContentType())
+		badFormRec := httptest.NewRecorder()
+		router.ServeHTTP(badFormRec, badFormReq)
+		if badFormRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for multipart category=%s, got %d: %s", rejected, badFormRec.Code, badFormRec.Body.String())
+		}
 	}
 
 	// Oversize attachment upload returns 413 Request Entity Too Large.

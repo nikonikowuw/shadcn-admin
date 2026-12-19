@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
@@ -37,7 +37,6 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -48,15 +47,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -86,9 +76,8 @@ import {
   formatFileSize,
   listFiles,
   type StoredFileDTO,
-  type UploadFileCategory,
-  uploadFile,
 } from './api'
+import { FileUploadDialog } from './upload-dialog'
 
 const SAFE_PREVIEW_MIMES = new Set([
   'image/jpeg',
@@ -211,16 +200,6 @@ export function SystemFilesPage() {
   }, [globalFilter])
 
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [uploadCategory, setUploadCategory] =
-    useState<UploadFileCategory>('attachment')
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const resetUploadDialog = () => {
-    setUploadCategory('attachment')
-    setSelectedFile(null)
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
 
   const [previewTarget, setPreviewTarget] = useState<StoredFileDTO | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<StoredFileDTO | null>(null)
@@ -250,22 +229,6 @@ export function SystemFilesPage() {
         page_size: pagination.pageSize,
       }),
     placeholderData: keepPreviousData,
-  })
-
-  const uploadMutation = useMutation({
-    mutationFn: ({
-      file,
-      targetCategory,
-    }: {
-      file: File
-      targetCategory: UploadFileCategory
-    }) => uploadFile(file, targetCategory),
-    onSuccess: () => {
-      toast.success(t('system.files.toast.uploadSuccess'))
-      setUploadOpen(false)
-      resetUploadDialog()
-      void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
-    },
   })
 
   const deleteMutation = useMutation({
@@ -672,89 +635,13 @@ export function SystemFilesPage() {
         </DataTableBulkActions>
       </Main>
 
-      <Dialog
+      <FileUploadDialog
         open={uploadOpen}
-        onOpenChange={(open) => {
-          setUploadOpen(open)
-          if (!open) {
-            resetUploadDialog()
-          }
+        onOpenChange={setUploadOpen}
+        onUploaded={() => {
+          void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('system.files.uploadDialog.title')}</DialogTitle>
-            <DialogDescription>
-              {t('system.files.uploadDialog.description')}
-            </DialogDescription>
-          </DialogHeader>
-          <div className='space-y-4'>
-            <div className='space-y-2'>
-              <Label>{t('system.files.columns.category')}</Label>
-              <Select
-                value={uploadCategory}
-                onValueChange={(value) =>
-                  setUploadCategory(value as UploadFileCategory)
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value='attachment'>
-                    {t('system.files.category.attachment')}
-                  </SelectItem>
-                  <SelectItem value='import'>
-                    {t('system.files.category.import')}
-                  </SelectItem>
-                  <SelectItem value='export'>
-                    {t('system.files.category.export')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='storage-file-input'>
-                {t('system.files.uploadDialog.fileLabel')}
-              </Label>
-              <Input
-                id='storage-file-input'
-                ref={fileInputRef}
-                type='file'
-                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant='outline'
-              onClick={() => {
-                setUploadOpen(false)
-                resetUploadDialog()
-              }}
-              disabled={uploadMutation.isPending}
-            >
-              {t('common.cancel')}
-            </Button>
-            <Button
-              disabled={!selectedFile || uploadMutation.isPending}
-              onClick={() => {
-                if (selectedFile) {
-                  uploadMutation.mutate({
-                    file: selectedFile,
-                    targetCategory: uploadCategory,
-                  })
-                }
-              }}
-            >
-              {uploadMutation.isPending ? (
-                <Loader2 className='me-1.5 h-4 w-4 animate-spin' />
-              ) : null}
-              {t('system.files.actions.upload')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
 
       <Dialog
         open={!!previewTarget}

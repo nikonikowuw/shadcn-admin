@@ -408,7 +408,22 @@
     "uploadDialog": {
       "title": "Upload File",
       "description": "Files are validated by magic bytes and stored using server-generated keys.",
-      "fileLabel": "Select File"
+      "fileLabel": "Select File",
+      "dropzoneTitle": "Drop files here or click to browse",
+      "dropzoneActive": "Release to add files",
+      "dropzoneSubtitle": "Up to {{max}} files per batch · private by default",
+      "supportedFormats": "Supports JPG, PNG, GIF, WebP, PDF, ZIP, DOCX, XLSX, PPTX, CSV, TXT, and JSON.",
+      "selectedSummary": "{{count}} file(s) selected · {{size}}",
+      "clearAll": "Clear all",
+      "removeFile": "Remove file",
+      "statusPending": "Ready",
+      "emptyFile": "Empty files cannot be uploaded.",
+      "maxFilesReached": "You can queue up to {{max}} files at a time.",
+      "uploadingProgress": "Uploading {{done}} / {{total}}...",
+      "uploadCount": "Upload {{count}} files",
+      "retryFailed": "Retry {{count}} failed",
+      "batchSuccess": "Uploaded {{count}} files.",
+      "partialSuccess": "Uploaded {{succeeded}} file(s), {{failed}} failed."
     },
     "deleteDialog": {
       "title": "Delete File",

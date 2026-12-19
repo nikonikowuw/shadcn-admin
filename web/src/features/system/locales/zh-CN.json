@@ -408,7 +408,22 @@
     "uploadDialog": {
       "title": "上传文件",
       "description": "服务端将基于文件魔数校验真实类型，并使用安全键名落盘存储。",
-      "fileLabel": "选择文件"
+      "fileLabel": "选择文件",
+      "dropzoneTitle": "拖拽文件到此处，或点击选择",
+      "dropzoneActive": "松开以添加文件",
+      "dropzoneSubtitle": "单次最多队列上传 {{max}} 个文件 · 默认私有可见",
+      "supportedFormats": "支持 JPG、PNG、GIF、WebP、PDF、ZIP、DOCX、XLSX、PPTX、CSV、TXT、JSON。",
+      "selectedSummary": "已选 {{count}} 个文件 · 共 {{size}}",
+      "clearAll": "清空",
+      "removeFile": "移除文件",
+      "statusPending": "待上传",
+      "emptyFile": "不允许上传空文件。",
+      "maxFilesReached": "单次最多添加 {{max}} 个文件。",
+      "uploadingProgress": "正在上传 {{done}} / {{total}}...",
+      "uploadCount": "上传 {{count}} 个文件",
+      "retryFailed": "重试失败项 ({{count}})",
+      "batchSuccess": "已成功上传 {{count}} 个文件。",
+      "partialSuccess": "成功上传 {{succeeded}} 个，失败 {{failed}} 个。"
     },
     "deleteDialog": {
       "title": "删除文件",

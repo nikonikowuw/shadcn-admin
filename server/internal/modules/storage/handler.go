@@ -50,7 +50,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	category := normalizeCategory(r.URL.Query().Get("category"))
-	if category == CategoryAvatar {
+	if category != "" && category != CategoryAttachment {
 		return errFileInvalidCategory()
 	}
 	if strings.TrimSpace(r.URL.Query().Get("visibility")) != "" {
@@ -60,10 +60,8 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	bizID := strings.TrimSpace(r.URL.Query().Get("biz_id"))
 
 	maxBody := h.svc.MaxUploadBytes() + multipartOverheadBytes
-	if category != "" {
-		if pol, exists := h.svc.PolicyFor(category); exists {
-			maxBody = pol.MaxBytes + multipartOverheadBytes
-		}
+	if pol, exists := h.svc.PolicyFor(CategoryAttachment); exists {
+		maxBody = pol.MaxBytes + multipartOverheadBytes
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 
@@ -145,11 +143,12 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 		}
 		switch field {
 		case "category":
+			val := normalizeCategory(value)
+			if val != "" && val != CategoryAttachment {
+				return errFileInvalidCategory()
+			}
 			if category == "" {
-				category = normalizeCategory(value)
-				if category == CategoryAvatar {
-					return errFileInvalidCategory()
-				}
+				category = val
 			}
 		case "visibility":
 			return errFileInvalidVisibility()
