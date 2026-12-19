@@ -342,3 +342,56 @@ func TestNewRejectsInvalidTrustedProxies(t *testing.T) {
 		t.Fatalf("expected client ip resolver error, got %v", err)
 	}
 }
+
+func TestMetricsEndpointExposesHTTPMetrics(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	cfg := config.Default()
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:  cfg,
+		Logger:  newDiscardLogger(),
+		Pinger:  stubPinger{},
+		Catalog: cat,
+	})
+
+	healthRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("expected /healthz 200, got %d", healthRec.Code)
+	}
+
+	scrapeRec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(scrapeRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if scrapeRec.Code != http.StatusOK {
+		t.Fatalf("expected /metrics 200, got %d: %s", scrapeRec.Code, scrapeRec.Body.String())
+	}
+	body := scrapeRec.Body.String()
+	if !strings.Contains(body, `tianshu_http_requests_total{method="GET",route="/healthz",status="200"} 1`) {
+		t.Fatalf("expected request counter for /healthz in metrics output, got:\n%s", body)
+	}
+	if strings.Contains(body, `route="/metrics"`) {
+		t.Fatalf("scrape requests must not be instrumented, got:\n%s", body)
+	}
+}
+
+func TestMetricsEndpointDisabledWhenConfigured(t *testing.T) {
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	cfg := config.Default()
+	cfg.Server.MetricsEnabled = false
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:  cfg,
+		Logger:  newDiscardLogger(),
+		Pinger:  stubPinger{},
+		Catalog: cat,
+	})
+	rec := httptest.NewRecorder()
+	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected /metrics 404 when disabled, got %d", rec.Code)
+	}
+}

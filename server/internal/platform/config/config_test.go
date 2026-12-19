@@ -144,8 +144,28 @@ func TestValidateStorageConfig(t *testing.T) {
 	}
 
 	unsupportedDriver := cfg
-	unsupportedDriver.Storage.Driver = "s3"
+	unsupportedDriver.Storage.Driver = "gcs"
 	if err := config.Validate(&unsupportedDriver); err == nil {
 		t.Fatal("expected unsupported storage driver to fail validation")
+	}
+
+	s3Missing := cfg
+	s3Missing.Storage.Driver = "s3"
+	if err := config.Validate(&s3Missing); err == nil {
+		t.Fatal("expected s3 driver without endpoint/bucket/credentials to fail validation")
+	}
+
+	s3Valid := cfg
+	s3Valid.Storage.Driver = "s3"
+	s3Valid.Storage.S3 = config.S3Config{
+		Endpoint:        "http://localhost:9000",
+		Region:          "us-east-1",
+		Bucket:          "tianshu",
+		AccessKeyID:     "minio",
+		SecretAccessKey: "miniosecret",
+		PathStyle:       true,
+	}
+	if err := config.Validate(&s3Valid); err != nil {
+		t.Fatalf("expected complete s3 storage config to validate, got %v", err)
 	}
 }
