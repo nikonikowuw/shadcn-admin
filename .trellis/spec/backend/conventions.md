@@ -16,7 +16,7 @@
 
 - 路由框架使用 **`chi` v5**，保持 100% 标准 `net/http` `http.Handler` 与单一 `r.Context()` 透传。
 - 业务 Handler 统一采用 `func(w http.ResponseWriter, r *http.Request) error` 经 `httpx.Wrap` 挂载，禁止在业务 Handler 内散落裸 `w.Write` / `json.NewEncoder`。
-- 参数绑定统一走 `httpx.BindJSON[T](r)`（含请求体大小限制防 OOM）与 `httpx.BindQuery[T](r)`，底层复用 `validator/v10`。
+- 参数绑定统一走 `httpx.BindJSON[T](r)`（含请求体大小限制防 OOM）与 `httpx.BindQuery[T](r)`，底层复用 `validator/v10`。`BindQuery` 底层使用 `go-playground/form/v4`（`SetTagName("form")`），查询结构体必须使用 `form:"..."` tag，禁止使用 `query:"..."`。
 
 ## 3. 配置管理（`koanf/v2`）
 
