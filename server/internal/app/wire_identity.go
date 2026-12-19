@@ -75,6 +75,7 @@ func wireIdentity(
 	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions, authSvc.InvalidateUserPermissions)
 	userSvc.WithSessionRevokeHooks(authSvc.RevokeUserSessions)
 	userSvc.WithRoleChangeHooks(authSvc.InvalidateUserPermissions)
+	userSvc.WithDeleteHooks(authSvc.InvalidateUserPermissions)
 
 	return identity{
 		authSvc:           authSvc,

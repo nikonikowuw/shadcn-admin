@@ -18,6 +18,7 @@ type stubUserStore struct {
 	updatedHash   string
 	updatedUserID uuid.UUID
 	updateRows    int64
+	deleteRows    int64
 }
 
 func (s *stubUserStore) Create(_ context.Context, _ *userdb.CreateUserParams) (userdb.CreateUserRow, error) {
@@ -43,7 +44,7 @@ func (s *stubUserStore) UpdatePassword(_ context.Context, id uuid.UUID, password
 }
 
 func (s *stubUserStore) Delete(_ context.Context, _ uuid.UUID) (int64, error) {
-	return 0, nil
+	return s.deleteRows, nil
 }
 
 func (s *stubUserStore) ListRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
@@ -130,5 +131,37 @@ func TestServiceRevokeSessions(t *testing.T) {
 	}
 	if hookedUserID != uid {
 		t.Fatalf("expected hook for %s, got %s", uid, hookedUserID)
+	}
+}
+
+func TestServiceDeleteHooks(t *testing.T) {
+	uid := uuid.New()
+
+	missingSvc := NewService(&stubUserStore{deleteRows: 0})
+	var called bool
+	missingSvc.WithDeleteHooks(func(_ context.Context, _ uuid.UUID) error {
+		called = true
+		return nil
+	})
+	err := missingSvc.Delete(context.Background(), uid)
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
+		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
+	}
+	if called {
+		t.Fatal("missing user must not trigger delete hooks")
+	}
+
+	svc := NewService(&stubUserStore{deleteRows: 1})
+	var hookedUserID uuid.UUID
+	svc.WithDeleteHooks(func(_ context.Context, id uuid.UUID) error {
+		hookedUserID = id
+		return nil
+	})
+	if err := svc.Delete(context.Background(), uid); err != nil {
+		t.Fatalf("Delete failed: %v", err)
+	}
+	if hookedUserID != uid {
+		t.Fatalf("expected delete hook for %s, got %s", uid, hookedUserID)
 	}
 }

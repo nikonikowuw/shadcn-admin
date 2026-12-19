@@ -30,6 +30,10 @@ type SessionRevokeHook func(ctx context.Context, userID uuid.UUID) error
 // caches keyed by user (permissions) can be invalidated immediately.
 type RoleChangeHook func(ctx context.Context, userID uuid.UUID) error
 
+// DeleteHook is invoked after a user is deleted so caches keyed by user
+// (permissions) can be invalidated immediately.
+type DeleteHook func(ctx context.Context, userID uuid.UUID) error
+
 // Store defines the persistence contract required by user.Service.
 type Store interface {
 	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
@@ -49,6 +53,7 @@ type Service struct {
 	passwordResetHooks  []PasswordResetHook
 	sessionRevokeHooks  []SessionRevokeHook
 	roleChangeHooks     []RoleChangeHook
+	deleteHooks         []DeleteHook
 	passwordMinLengthFn func(ctx context.Context) (int, error)
 }
 
@@ -117,6 +122,16 @@ func (s *Service) WithRoleChangeHooks(hooks ...RoleChangeHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.roleChangeHooks = append(s.roleChangeHooks, h)
+		}
+	}
+	return s
+}
+
+// WithDeleteHooks registers hooks called after a user is deleted.
+func (s *Service) WithDeleteHooks(hooks ...DeleteHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.deleteHooks = append(s.deleteHooks, h)
 		}
 	}
 	return s
@@ -253,7 +268,7 @@ func (s *Service) RevokeSessions(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Delete removes a user.
+// Delete removes a user and triggers registered delete hooks.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	n, err := s.repo.Delete(ctx, id)
 	if err != nil {
@@ -261,6 +276,11 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	if n == 0 {
 		return errNotFound()
+	}
+	for _, hook := range s.deleteHooks {
+		if hookErr := hook(ctx, id); hookErr != nil {
+			return hookErr
+		}
 	}
 	return nil
 }
