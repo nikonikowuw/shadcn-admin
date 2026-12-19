@@ -61,6 +61,27 @@ func (ns NullRiverJobState) Value() (driver.Value, error) {
 	return string(ns.RiverJobState), nil
 }
 
+type Announcement struct {
+	ID        uuid.UUID  `json:"id"`
+	Title     string     `json:"title"`
+	Content   string     `json:"content"`
+	Severity  string     `json:"severity"`
+	Status    string     `json:"status"`
+	Pinned    bool       `json:"pinned"`
+	StartsAt  *time.Time `json:"starts_at"`
+	ExpiresAt *time.Time `json:"expires_at"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+	UpdatedBy *uuid.UUID `json:"updated_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+type AnnouncementRead struct {
+	AnnouncementID uuid.UUID `json:"announcement_id"`
+	UserID         uuid.UUID `json:"user_id"`
+	ReadAt         time.Time `json:"read_at"`
+}
+
 type ApiKey struct {
 	ID         uuid.UUID  `json:"id"`
 	UserID     uuid.UUID  `json:"user_id"`
@@ -140,6 +161,19 @@ type LoginLog struct {
 	UserAgent  string     `json:"user_agent"`
 	FailReason string     `json:"fail_reason"`
 	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type Notification struct {
+	ID        uuid.UUID  `json:"id"`
+	UserID    uuid.UUID  `json:"user_id"`
+	Category  string     `json:"category"`
+	Severity  string     `json:"severity"`
+	TitleKey  string     `json:"title_key"`
+	BodyKey   string     `json:"body_key"`
+	Params    []byte     `json:"params"`
+	ActionUrl string     `json:"action_url"`
+	ReadAt    *time.Time `json:"read_at"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 type OperationLog struct {

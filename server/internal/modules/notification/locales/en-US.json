@@ -1,0 +1,6 @@
+{
+  "NOTIFICATION_NOT_FOUND": "Notification was not found.",
+  "ANNOUNCEMENT_NOT_FOUND": "Announcement was not found.",
+  "ANNOUNCEMENT_TIME_WINDOW_INVALID": "Expiration time must be later than start time.",
+  "NOTIFICATION_ACTION_URL_INVALID": "Notification action URL must be a safe internal path."
+}

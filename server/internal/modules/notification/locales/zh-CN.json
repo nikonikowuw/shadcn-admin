@@ -1,0 +1,6 @@
+{
+  "NOTIFICATION_NOT_FOUND": "未找到对应的站内通知。",
+  "ANNOUNCEMENT_NOT_FOUND": "未找到对应的系统公告。",
+  "ANNOUNCEMENT_TIME_WINDOW_INVALID": "公告结束时间必须晚于开始时间。",
+  "NOTIFICATION_ACTION_URL_INVALID": "通知跳转链接必须是安全的站内相对路径。"
+}
