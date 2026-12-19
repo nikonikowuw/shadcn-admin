@@ -49,6 +49,11 @@ import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { type SysConfigItem, sysconfigApi } from '../sysconfig-api'
 import { ConfigDialog } from './components/config-dialog'
+import {
+  SYSTEM_BADGE_CLASS,
+  configTypeBadgeClass,
+  visibilityBadgeClass,
+} from './config-meta'
 
 const EMPTY_GROUPS: string[] = []
 
@@ -154,7 +159,10 @@ export function SystemConfigsPage() {
             {row.original.key}
           </code>
           {row.original.is_system && (
-            <Badge variant='outline' className='text-[10px]'>
+            <Badge
+              variant='outline'
+              className={`text-[10px] ${SYSTEM_BADGE_CLASS}`}
+            >
               {t('system.configs.systemBadge')}
             </Badge>
           )}
@@ -170,18 +178,11 @@ export function SystemConfigsPage() {
           title={t('system.configs.value')}
         />
       ),
-      cell: ({ row }) =>
-        row.original.value_type === 'boolean' ? (
-          <Badge
-            variant={row.original.value === 'true' ? 'default' : 'secondary'}
-          >
-            {row.original.value}
-          </Badge>
-        ) : (
-          <code className='block max-w-[220px] truncate font-mono text-xs'>
-            {row.original.value}
-          </code>
-        ),
+      cell: ({ row }) => (
+        <code className='block max-w-[220px] truncate font-mono text-xs'>
+          {row.original.value}
+        </code>
+      ),
     },
     {
       accessorKey: 'value_type',
@@ -193,7 +194,10 @@ export function SystemConfigsPage() {
         />
       ),
       cell: ({ row }) => (
-        <Badge variant='secondary'>
+        <Badge
+          variant='outline'
+          className={configTypeBadgeClass(row.original.value_type)}
+        >
           {t(`system.configs.types.${row.original.value_type}`)}
         </Badge>
       ),
@@ -212,9 +216,9 @@ export function SystemConfigsPage() {
         return value.includes(row.getValue<string>(id))
       },
       cell: ({ row }) => (
-        <span className='text-xs text-muted-foreground'>
+        <Badge variant='outline' className='font-normal text-muted-foreground'>
           {row.original.group_name}
-        </span>
+        </Badge>
       ),
     },
     {
@@ -227,7 +231,10 @@ export function SystemConfigsPage() {
         />
       ),
       cell: ({ row }) => (
-        <Badge variant={row.original.is_public ? 'outline' : 'secondary'}>
+        <Badge
+          variant='outline'
+          className={visibilityBadgeClass(row.original.is_public)}
+        >
           {row.original.is_public
             ? t('system.configs.public')
             : t('system.configs.internal')}
@@ -434,7 +441,6 @@ export function SystemConfigsPage() {
           <ConfigDialog
             open
             mode='create'
-            existingGroups={groups}
             isPending={createMutation.isPending}
             onClose={() => setCreateOpen(false)}
             onCreate={(body) => createMutation.mutate(body)}
@@ -448,7 +454,6 @@ export function SystemConfigsPage() {
             open
             mode='edit'
             initial={editTarget}
-            existingGroups={groups}
             isPending={updateMutation.isPending}
             onClose={() => setEditTarget(null)}
             onCreate={() => undefined}

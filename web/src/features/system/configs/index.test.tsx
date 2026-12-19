@@ -124,6 +124,10 @@ describe('SystemConfigsPage', () => {
 
     await expect.element(screen.getByText('site.name')).toBeVisible()
     await expect.element(screen.getByText('feature.beta')).toBeVisible()
+    await expect.element(screen.getByText('true')).toBeVisible()
+    await expect
+      .element(screen.getByText('feature', { exact: true }))
+      .toBeVisible()
 
     await userEvent.click(screen.getByRole('button', { name: '分组' }).first())
     await userEvent.click(screen.getByRole('option', { name: /feature/ }))
