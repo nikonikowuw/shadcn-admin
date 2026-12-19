@@ -12,6 +12,30 @@ import (
 	"github.com/google/uuid"
 )
 
+const batchSoftDeleteStoredFiles = `-- name: BatchSoftDeleteStoredFiles :execrows
+UPDATE stored_files
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = ANY($1::uuid[])
+  AND deleted_at IS NULL
+  AND category <> 'avatar'
+  AND ($2::boolean OR uploaded_by = $3::uuid)
+`
+
+type BatchSoftDeleteStoredFilesParams struct {
+	Ids       []uuid.UUID `json:"ids"`
+	CanManage bool        `json:"can_manage"`
+	ActorID   uuid.UUID   `json:"actor_id"`
+}
+
+func (q *Queries) BatchSoftDeleteStoredFiles(ctx context.Context, arg BatchSoftDeleteStoredFilesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, batchSoftDeleteStoredFiles, arg.Ids, arg.CanManage, arg.ActorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createStoredFile = `-- name: CreateStoredFile :one
 INSERT INTO stored_files (
   id,

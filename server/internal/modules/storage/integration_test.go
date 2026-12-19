@@ -132,4 +132,51 @@ func TestIntegrationStorageCRUDListAndGC(t *testing.T) {
 	if count != 0 {
 		t.Fatalf("expected GC to hard delete row, got count=%d", count)
 	}
+
+	// BatchDelete atomically enforces ownership, skips avatars, and allows file:manage across owners.
+	fA, err := svc.Upload(ctx, &UploadParams{Category: CategoryAttachment, OriginalName: "ba.png", UploadedBy: &userA}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload fA: %v", err)
+	}
+	fB, err := svc.Upload(ctx, &UploadParams{Category: CategoryAttachment, OriginalName: "bb.png", UploadedBy: &userB}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload fB: %v", err)
+	}
+	av, err := svc.Upload(ctx, &UploadParams{Category: CategoryAvatar, OriginalName: "av.png", UploadedBy: &userA}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload av: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM stored_files WHERE id = ANY($1::uuid[])`, []uuid.UUID{fA.ID, fB.ID, av.ID})
+	})
+
+	ownerRes, err := svc.BatchDelete(ctx, userA, &BatchDeleteRequest{IDs: []uuid.UUID{fA.ID, fB.ID, av.ID}})
+	if err != nil || ownerRes.Affected != 1 {
+		t.Fatalf("BatchDelete ownerA: res=%+v err=%v, want affected=1", ownerRes, err)
+	}
+	if _, getErr := svc.Get(ctx, userB, fB.ID); getErr != nil {
+		t.Fatalf("expected fB to remain active after ownerA batch delete, got %v", getErr)
+	}
+	if _, getErr := svc.Get(ctx, userA, av.ID); getErr != nil {
+		t.Fatalf("expected avatar to remain active after batch delete, got %v", getErr)
+	}
+
+	adminSvc := NewService(NewRepo(pool), backend, allowAllPerms{}, &config.StorageConfig{
+		MaxUploadBytes:   1 << 20,
+		MaxAvatarBytes:   512 << 10,
+		DefaultExportTTL: 24 * time.Hour,
+	}, nil)
+	adminRes, err := adminSvc.BatchDelete(ctx, userA, &BatchDeleteRequest{IDs: []uuid.UUID{fA.ID, fB.ID, av.ID}})
+	if err != nil || adminRes.Affected != 1 {
+		t.Fatalf("BatchDelete admin: res=%+v err=%v, want affected=1", adminRes, err)
+	}
+	if _, getErr := svc.Get(ctx, userA, av.ID); getErr != nil {
+		t.Fatalf("expected avatar to remain active after admin batch delete, got %v", getErr)
+	}
+}
+
+type allowAllPerms struct{}
+
+func (allowAllPerms) HasPermission(_ context.Context, _ uuid.UUID, _ string) (bool, error) {
+	return true, nil
 }

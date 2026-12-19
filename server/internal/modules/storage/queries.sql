@@ -65,6 +65,15 @@ SET deleted_at = NOW(),
 WHERE id = $1
   AND deleted_at IS NULL;
 
+-- name: BatchSoftDeleteStoredFiles :execrows
+UPDATE stored_files
+SET deleted_at = NOW(),
+    updated_at = NOW()
+WHERE id = ANY(sqlc.arg('ids')::uuid[])
+  AND deleted_at IS NULL
+  AND category <> 'avatar'
+  AND (sqlc.arg('can_manage')::boolean OR uploaded_by = sqlc.arg('actor_id')::uuid);
+
 -- name: ListStoredFilesForGC :many
 SELECT
   id,

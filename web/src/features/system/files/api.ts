@@ -75,6 +75,17 @@ export function deleteFile(id: string): Promise<void> {
   })
 }
 
+export interface BatchResultResponse {
+  affected: number
+}
+
+export function batchDeleteFiles(ids: string[]): Promise<BatchResultResponse> {
+  return apiRequest<BatchResultResponse>('/files/batch-delete', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  })
+}
+
 export async function downloadFile(
   file: Pick<StoredFileDTO, 'id' | 'original_name'>
 ): Promise<void> {

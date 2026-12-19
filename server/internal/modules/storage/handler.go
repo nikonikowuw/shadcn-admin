@@ -277,6 +277,24 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// BatchDelete handles POST /api/v1/files/batch-delete.
+func (h *Handler) BatchDelete(w http.ResponseWriter, r *http.Request) error {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+	req, err := httpx.BindJSON[BatchDeleteRequest](w, r)
+	if err != nil {
+		return err
+	}
+	resp, err := h.svc.BatchDelete(r.Context(), principal.UserID, &req)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, resp)
+	return nil
+}
+
 // Delete handles DELETE /api/v1/files/{id}.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	principal, ok := security.PrincipalFromContext(r.Context())

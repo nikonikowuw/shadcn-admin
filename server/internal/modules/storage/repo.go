@@ -71,6 +71,19 @@ func (r *Repo) SoftDelete(ctx context.Context, id uuid.UUID) (int64, error) {
 	return n, nil
 }
 
+// BatchSoftDelete atomically soft-deletes non-avatar files owned by actorID (or any when canManage is true).
+func (r *Repo) BatchSoftDelete(ctx context.Context, ids []uuid.UUID, actorID uuid.UUID, canManage bool) (int64, error) {
+	n, err := r.queries.BatchSoftDeleteStoredFiles(ctx, storagedb.BatchSoftDeleteStoredFilesParams{
+		Ids:       ids,
+		CanManage: canManage,
+		ActorID:   actorID,
+	})
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
 // ListForGC fetches soft-deleted or expired file candidates for the active storage driver.
 func (r *Repo) ListForGC(ctx context.Context, driver string, deletedBefore, expiredBefore time.Time, limit int32) ([]storagedb.ListStoredFilesForGCRow, error) {
 	rows, err := r.queries.ListStoredFilesForGC(ctx, storagedb.ListStoredFilesForGCParams{

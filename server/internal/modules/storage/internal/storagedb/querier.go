@@ -11,6 +11,7 @@ import (
 )
 
 type Querier interface {
+	BatchSoftDeleteStoredFiles(ctx context.Context, arg BatchSoftDeleteStoredFilesParams) (int64, error)
 	CreateStoredFile(ctx context.Context, arg CreateStoredFileParams) (StoredFile, error)
 	GetStoredFileByID(ctx context.Context, id uuid.UUID) (StoredFile, error)
 	HardDeleteStoredFile(ctx context.Context, id uuid.UUID) (int64, error)

@@ -100,6 +100,31 @@ func (s *stubStore) SoftDelete(_ context.Context, id uuid.UUID) (int64, error) {
 	return 1, nil
 }
 
+func (s *stubStore) BatchSoftDelete(_ context.Context, ids []uuid.UUID, actorID uuid.UUID, canManage bool) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	var affected int64
+	now := time.Now().UTC()
+	for _, id := range ids {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		row, ok := s.rows[id]
+		if !ok || row.DeletedAt != nil || row.Category == CategoryAvatar {
+			continue
+		}
+		if !canManage && (row.UploadedBy == nil || *row.UploadedBy != actorID) {
+			continue
+		}
+		row.DeletedAt = &now
+		s.rows[id] = row
+		affected++
+	}
+	return affected, nil
+}
+
 func (s *stubStore) ListForGC(_ context.Context, driver string, deletedBefore, expiredBefore time.Time, limit int32) ([]storagedb.ListStoredFilesForGCRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -340,5 +365,83 @@ func TestTruncateFieldPreservesUTF8(t *testing.T) {
 	got := truncateField("文件分类测试", 7)
 	if got != "文件" {
 		t.Fatalf("truncateField = %q, want %q", got, "文件")
+	}
+}
+
+type userScopedPerms struct {
+	allow map[string]bool
+}
+
+func (p userScopedPerms) HasPermission(_ context.Context, userID uuid.UUID, code string) (bool, error) {
+	return p.allow[userID.String()+":"+code], nil
+}
+
+func TestBatchDeleteRespectsOwnershipManageAndAvatarGuard(t *testing.T) {
+	ownerA := uuid.New()
+	ownerB := uuid.New()
+	admin := uuid.New()
+	perms := userScopedPerms{allow: map[string]bool{
+		admin.String() + ":" + PermManage: true,
+	}}
+	svc, repo, _, _ := newTestService(t, perms)
+	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+
+	ownFile, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAttachment,
+		OriginalName: "own.png",
+		UploadedBy:   &ownerA,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload ownFile: %v", err)
+	}
+	otherFile, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAttachment,
+		OriginalName: "other.png",
+		UploadedBy:   &ownerB,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload otherFile: %v", err)
+	}
+	avatarFile, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAvatar,
+		OriginalName: "avatar.png",
+		UploadedBy:   &ownerA,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("upload avatarFile: %v", err)
+	}
+
+	// Owner without file:manage deletes only their own non-avatar file.
+	res, err := svc.BatchDelete(context.Background(), ownerA, &BatchDeleteRequest{
+		IDs: []uuid.UUID{ownFile.ID, otherFile.ID, avatarFile.ID},
+	})
+	if err != nil {
+		t.Fatalf("BatchDelete owner: %v", err)
+	}
+	if res.Affected != 1 {
+		t.Fatalf("owner affected = %d, want 1", res.Affected)
+	}
+	if repo.rows[ownFile.ID].DeletedAt == nil {
+		t.Fatal("expected ownFile to be soft-deleted")
+	}
+	if repo.rows[otherFile.ID].DeletedAt != nil || repo.rows[avatarFile.ID].DeletedAt != nil {
+		t.Fatal("otherFile and avatarFile must not be deleted by ownerA")
+	}
+
+	// Admin with file:manage deletes otherFile while still skipping avatarFile.
+	adminRes, err := svc.BatchDelete(context.Background(), admin, &BatchDeleteRequest{
+		IDs: []uuid.UUID{ownFile.ID, otherFile.ID, avatarFile.ID},
+	})
+	if err != nil {
+		t.Fatalf("BatchDelete admin: %v", err)
+	}
+	if adminRes.Affected != 1 {
+		t.Fatalf("admin affected = %d, want 1", adminRes.Affected)
+	}
+	if repo.rows[otherFile.ID].DeletedAt == nil {
+		t.Fatal("expected otherFile to be soft-deleted by admin")
+	}
+	if repo.rows[avatarFile.ID].DeletedAt != nil {
+		t.Fatal("avatarFile must be excluded from batch delete even for admin")
 	}
 }

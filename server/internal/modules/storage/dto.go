@@ -54,6 +54,16 @@ type ListResponse struct {
 	Pagination PaginationMeta `json:"pagination"`
 }
 
+// BatchDeleteRequest validates POST /api/v1/files/batch-delete.
+type BatchDeleteRequest struct {
+	IDs []uuid.UUID `json:"ids" validate:"required,min=1,max=100,dive,required"`
+}
+
+// BatchResultResponse reports how many rows a batch operation mutated.
+type BatchResultResponse struct {
+	Affected int64 `json:"affected"`
+}
+
 // UploadParams specifies validated metadata for storing an uploaded file.
 type UploadParams struct {
 	Category     string

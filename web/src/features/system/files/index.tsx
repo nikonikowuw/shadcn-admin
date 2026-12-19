@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type PaginationState,
+  type RowSelectionState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -31,6 +32,7 @@ import { formatDateTime } from '@/lib/datetime'
 import { useAuthenticatedObjectUrl } from '@/hooks/use-authenticated-object-url'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -66,6 +68,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
+  DataTableBulkActions,
   DataTableColumnHeader,
   DataTablePagination,
   DataTableToolbar,
@@ -76,6 +79,7 @@ import { Main } from '@/components/layout/main'
 import { usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import {
+  batchDeleteFiles,
   deleteFile,
   downloadFile,
   type FileCategory,
@@ -188,6 +192,7 @@ export function SystemFilesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -219,6 +224,7 @@ export function SystemFilesPage() {
 
   const [previewTarget, setPreviewTarget] = useState<StoredFileDTO | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<StoredFileDTO | null>(null)
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
 
   const effectiveScope = canReadAll ? scope : 'mine'
   const categoryFilter = extractSingleFilterValue(columnFilters, 'category')
@@ -281,6 +287,27 @@ export function SystemFilesPage() {
     },
   })
 
+  const batchDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) => batchDeleteFiles(ids),
+    onSuccess: (res) => {
+      toast.success(t('system.files.bulk.deleted', { count: res.affected }))
+      setBulkDeleteOpen(false)
+      setRowSelection({})
+      const visibleCount = filesQuery.data?.items.length ?? 0
+      if (
+        visibleCount > 0 &&
+        res.affected >= visibleCount &&
+        pagination.pageIndex > 0
+      ) {
+        setPagination((prev) => ({
+          ...prev,
+          pageIndex: Math.max(0, prev.pageIndex - 1),
+        }))
+      }
+      void queryClient.invalidateQueries({ queryKey: ['system', 'files'] })
+    },
+  })
+
   const handleDownload = async (file: StoredFileDTO) => {
     try {
       await downloadFile(file)
@@ -292,6 +319,32 @@ export function SystemFilesPage() {
   }
 
   const columns: ColumnDef<StoredFileDTO>[] = [
+    {
+      id: 'select',
+      header: ({ table }) => (
+        <Checkbox
+          checked={
+            table.getIsAllPageRowsSelected() ||
+            (table.getIsSomePageRowsSelected() && 'indeterminate')
+          }
+          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+          aria-label='Select all'
+          className='translate-y-[2px]'
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label='Select row'
+          className='translate-y-[2px]'
+        />
+      ),
+      enableSorting: false,
+      enableHiding: false,
+      meta: { className: 'w-9' },
+    },
     {
       accessorKey: 'original_name',
       meta: { label: t('system.files.columns.name') },
@@ -432,10 +485,25 @@ export function SystemFilesPage() {
     columns,
     defaultColumn: { enableSorting: false },
     rowCount: filesQuery.data?.pagination.total ?? 0,
-    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    getRowId: (row) => row.id,
+    enableRowSelection: (row) =>
+      row.original.category !== 'avatar' &&
+      (canManage ||
+        (!!currentUserId && row.original.uploaded_by === currentUserId)),
+    state: {
+      pagination,
+      globalFilter,
+      columnFilters,
+      columnVisibility,
+      rowSelection,
+    },
     manualPagination: true,
     manualFiltering: true,
-    onPaginationChange: setPagination,
+    onRowSelectionChange: setRowSelection,
+    onPaginationChange: (updater) => {
+      setPagination(updater)
+      setRowSelection({})
+    },
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
       setColumnFilters((prev) =>
@@ -444,13 +512,19 @@ export function SystemFilesPage() {
         )
       )
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+      setRowSelection({})
     },
     onGlobalFilterChange: (updater) => {
       setGlobalFilter(updater)
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+      setRowSelection({})
     },
     getCoreRowModel: getCoreRowModel(),
   })
+
+  const selectedIds = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original.id)
 
   return (
     <>
@@ -494,6 +568,7 @@ export function SystemFilesPage() {
               onValueChange={(value) => {
                 setScope(value as 'mine' | 'all')
                 setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+                setRowSelection({})
               }}
             >
               <TabsList>
@@ -583,6 +658,18 @@ export function SystemFilesPage() {
 
           <DataTablePagination table={table} className='mt-auto' />
         </div>
+
+        <DataTableBulkActions table={table} entityName='file'>
+          <Button
+            variant='destructive'
+            size='sm'
+            disabled={batchDeleteMutation.isPending}
+            onClick={() => setBulkDeleteOpen(true)}
+          >
+            <Trash2 className='me-1.5 h-3.5 w-3.5' />
+            {t('system.files.bulk.delete')}
+          </Button>
+        </DataTableBulkActions>
       </Main>
 
       <Dialog
@@ -704,6 +791,24 @@ export function SystemFilesPage() {
         handleConfirm={() => {
           if (deleteTarget) {
             deleteMutation.mutate(deleteTarget.id)
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        onOpenChange={(open) => !open && setBulkDeleteOpen(false)}
+        title={t('system.files.bulk.deleteTitle')}
+        desc={t('system.files.bulk.deleteDescription', {
+          count: selectedIds.length,
+        })}
+        cancelBtnText={t('common.cancel')}
+        confirmText={t('system.files.bulk.delete')}
+        destructive
+        isLoading={batchDeleteMutation.isPending}
+        handleConfirm={() => {
+          if (selectedIds.length > 0) {
+            batchDeleteMutation.mutate(selectedIds)
           }
         }}
       />

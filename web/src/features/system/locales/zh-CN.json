@@ -399,6 +399,12 @@
       "download": "下载",
       "delete": "删除"
     },
+    "bulk": {
+      "delete": "批量删除",
+      "deleteTitle": "批量删除文件",
+      "deleteDescription": "确定要删除所选的 {{count}} 个文件吗？物理文件将在后台 GC 周期中回收。",
+      "deleted": "已删除 {{count}} 个文件。"
+    },
     "uploadDialog": {
       "title": "上传文件",
       "description": "服务端将基于文件魔数校验真实类型，并使用安全键名落盘存储。",

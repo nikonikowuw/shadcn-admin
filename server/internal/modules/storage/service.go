@@ -30,6 +30,7 @@ type Store interface {
 	GetByID(ctx context.Context, id uuid.UUID) (storagedb.StoredFile, error)
 	List(ctx context.Context, filter *ListFilter) ([]storagedb.StoredFile, int64, error)
 	SoftDelete(ctx context.Context, id uuid.UUID) (int64, error)
+	BatchSoftDelete(ctx context.Context, ids []uuid.UUID, actorID uuid.UUID, canManage bool) (int64, error)
 	ListForGC(ctx context.Context, driver string, deletedBefore, expiredBefore time.Time, limit int32) ([]storagedb.ListStoredFilesForGCRow, error)
 	HardDelete(ctx context.Context, id uuid.UUID) (int64, error)
 }
@@ -322,6 +323,20 @@ func (s *Service) Delete(ctx context.Context, actorID, fileID uuid.UUID) error {
 		return errFileNotFound()
 	}
 	return nil
+}
+
+// BatchDelete atomically soft-deletes multiple non-avatar files authorized for actorID.
+// Owners can delete their own files; callers holding file:manage can delete across owners.
+func (s *Service) BatchDelete(ctx context.Context, actorID uuid.UUID, req *BatchDeleteRequest) (BatchResultResponse, error) {
+	canManage, err := s.hasPerm(ctx, actorID, PermManage)
+	if err != nil {
+		return BatchResultResponse{}, err
+	}
+	affected, err := s.repo.BatchSoftDelete(ctx, req.IDs, actorID, canManage)
+	if err != nil {
+		return BatchResultResponse{}, err
+	}
+	return BatchResultResponse{Affected: affected}, nil
 }
 
 // SoftDeleteByIDBestEffort soft-deletes a system-managed file (such as a replaced avatar)

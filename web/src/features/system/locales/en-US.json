@@ -399,6 +399,12 @@
       "download": "Download",
       "delete": "Delete"
     },
+    "bulk": {
+      "delete": "Delete selected",
+      "deleteTitle": "Delete Selected Files",
+      "deleteDescription": "Are you sure you want to delete {{count}} selected file(s)? Physical storage will be reclaimed by background GC.",
+      "deleted": "Deleted {{count}} file(s)."
+    },
     "uploadDialog": {
       "title": "Upload File",
       "description": "Files are validated by magic bytes and stored using server-generated keys.",
