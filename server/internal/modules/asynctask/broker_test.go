@@ -26,7 +26,7 @@ func TestBrokerAuthorizationAndResync(t *testing.T) {
 		TaskType:  "test.job",
 		Status:    StatusRunning,
 		Progress:  40,
-		CreatedBy: ownerID,
+		CreatedBy: &ownerID,
 		UpdatedAt: time.Now().UTC(),
 	}
 	broker.Publish(&ev)

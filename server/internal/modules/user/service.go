@@ -34,6 +34,10 @@ type RoleChangeHook func(ctx context.Context, userID uuid.UUID) error
 // (permissions) can be invalidated immediately.
 type DeleteHook func(ctx context.Context, userID uuid.UUID) error
 
+// AvatarDeleteHook is invoked best-effort after deleting a user who had an avatar file
+// so the orphaned stored_files row is marked for garbage collection.
+type AvatarDeleteHook func(ctx context.Context, fileID uuid.UUID)
+
 // Store defines the persistence contract required by user.Service.
 type Store interface {
 	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
@@ -41,7 +45,7 @@ type Store interface {
 	List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error)
 	Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error)
 	UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error)
-	Delete(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, bool, error)
 	ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error
 }
@@ -54,6 +58,7 @@ type Service struct {
 	sessionRevokeHooks  []SessionRevokeHook
 	roleChangeHooks     []RoleChangeHook
 	deleteHooks         []DeleteHook
+	avatarDeleteHook    AvatarDeleteHook
 	passwordMinLengthFn func(ctx context.Context) (int, error)
 }
 
@@ -137,6 +142,12 @@ func (s *Service) WithDeleteHooks(hooks ...DeleteHook) *Service {
 	return s
 }
 
+// WithAvatarDeleteHook registers a best-effort cleanup hook for a deleted user's avatar file.
+func (s *Service) WithAvatarDeleteHook(hook AvatarDeleteHook) *Service {
+	s.avatarDeleteHook = hook
+	return s
+}
+
 // List returns paginated users.
 func (s *Service) List(ctx context.Context, query ListQuery) (ListResponse, error) {
 	page, pageSize, _ := database.NormalizePagination(query.Page, query.PageSize)
@@ -180,7 +191,6 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		Email:        strings.ToLower(strings.TrimSpace(req.Email)),
 		PasswordHash: hash,
 		DisplayName:  strings.TrimSpace(req.DisplayName),
-		Role:         "user",
 		Status:       status,
 	})
 	if err != nil {
@@ -268,14 +278,17 @@ func (s *Service) RevokeSessions(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// Delete removes a user and triggers registered delete hooks.
+// Delete removes a user, soft-deletes their avatar file if present, and triggers registered delete hooks.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
-	n, err := s.repo.Delete(ctx, id)
+	avatarID, deleted, err := s.repo.DeleteReturningAvatar(ctx, id)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
+	if !deleted {
 		return errNotFound()
+	}
+	if s.avatarDeleteHook != nil && avatarID != nil && *avatarID != uuid.Nil {
+		s.avatarDeleteHook(context.WithoutCancel(ctx), *avatarID)
 	}
 	for _, hook := range s.deleteHooks {
 		if hookErr := hook(ctx, id); hookErr != nil {

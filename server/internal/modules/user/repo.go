@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -66,10 +67,29 @@ func (r *Repo) List(ctx context.Context, search, status string, page, limit int)
 	args["limit"] = limit
 	args["offset"] = (page - 1) * limit
 	listSQL := fmt.Sprintf(`
-		SELECT id, email, display_name, role, status, created_at, updated_at
-		FROM users
+		SELECT
+			u.id,
+			u.email,
+			u.display_name,
+			COALESCE((
+				SELECT r.code
+				FROM user_roles ur
+				INNER JOIN roles r ON r.id = ur.role_id
+				WHERE ur.user_id = u.id
+				  AND r.status = 'active'
+				ORDER BY CASE lower(r.code)
+				  WHEN 'super_admin' THEN 0
+				  WHEN 'admin' THEN 1
+				  ELSE 2
+				END, r.code ASC
+				LIMIT 1
+			), 'user')::text AS role,
+			u.status,
+			u.created_at,
+			u.updated_at
+		FROM users u
 		%s
-		ORDER BY created_at DESC
+		ORDER BY u.created_at DESC
 		LIMIT @limit OFFSET @offset
 	`, whereSQL)
 
@@ -115,13 +135,17 @@ func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash st
 	return n, nil
 }
 
-// Delete removes a user by ID.
-func (r *Repo) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
-	n, err := r.queries.DeleteUser(ctx, id)
+// DeleteReturningAvatar removes a user by ID and returns their previous avatar_file_id
+// so callers can soft-delete the orphaned avatar file safely.
+func (r *Repo) DeleteReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, bool, error) {
+	avatarID, err := r.queries.DeleteUserReturningAvatar(ctx, id)
 	if err != nil {
-		return 0, database.MapError(err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, database.MapError(err)
 	}
-	return n, nil
+	return avatarID, true, nil
 }
 
 // ListRoleIDs returns all role IDs assigned to a user.

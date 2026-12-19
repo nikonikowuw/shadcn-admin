@@ -13,7 +13,7 @@ import (
 type Querier interface {
 	AddUserRoles(ctx context.Context, arg AddUserRolesParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
-	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteUserReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, error)
 	DeleteUserRoles(ctx context.Context, userID uuid.UUID) error
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)

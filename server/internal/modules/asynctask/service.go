@@ -192,6 +192,11 @@ func (s *Service) EnqueueTx(ctx context.Context, tx pgx.Tx, req *EnqueueRequest,
 		paramsRaw = raw
 	}
 
+	var createdBy *uuid.UUID
+	if req.CreatedBy != uuid.Nil {
+		id := req.CreatedBy
+		createdBy = &id
+	}
 	row, err := s.repo.InsertTaskTx(ctx, tx, &asynctaskdb.InsertTaskParams{
 		ID:          taskID,
 		TaskType:    req.TaskType,
@@ -199,7 +204,7 @@ func (s *Service) EnqueueTx(ctx context.Context, tx pgx.Tx, req *EnqueueRequest,
 		Title:       req.Title,
 		Params:      paramsRaw,
 		MaxAttempts: int32(maxAttempts), //nolint:gosec // G115: bounded attempt count
-		CreatedBy:   req.CreatedBy,
+		CreatedBy:   createdBy,
 	})
 	if err != nil {
 		return TaskDTO{}, err
@@ -475,7 +480,7 @@ func (s *Service) authorizeTask(ctx context.Context, taskID, userID uuid.UUID, c
 		}
 		return asynctaskdb.AsyncTask{}, err
 	}
-	if row.CreatedBy == userID || canGlobal {
+	if (row.CreatedBy != nil && *row.CreatedBy == userID) || canGlobal {
 		return row, nil
 	}
 	if checkGlobal != nil {
@@ -553,14 +558,14 @@ func (s *Service) emitRowEvent(ctx context.Context, row *asynctaskdb.AsyncTask) 
 			s.broker.Publish(&ev)
 		}
 	}
-	if s.terminalNotifier != nil && (row.Status == StatusSucceeded || row.Status == StatusFailed) {
+	if s.terminalNotifier != nil && row.CreatedBy != nil && (row.Status == StatusSucceeded || row.Status == StatusFailed) {
 		var errCode string
 		if row.ErrorCode != nil {
 			errCode = *row.ErrorCode
 		}
 		s.terminalNotifier.NotifyTaskTerminal(
 			notifyCtx,
-			row.CreatedBy,
+			*row.CreatedBy,
 			row.ID,
 			row.TaskType,
 			row.Title,

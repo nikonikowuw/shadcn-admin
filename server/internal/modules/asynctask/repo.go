@@ -206,7 +206,7 @@ func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.A
 	listSQL := fmt.Sprintf(`
 		SELECT
 			id, task_type, queue_name, title, status, progress, stage, params, result,
-			error_code, error_details, attempt, max_attempts, river_job_id,
+			error_code, attempt, max_attempts, river_job_id,
 			artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
 			created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 		FROM async_tasks
@@ -227,7 +227,7 @@ func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.A
 		if err := rows.Scan(
 			&row.ID, &row.TaskType, &row.QueueName, &row.Title,
 			&row.Status, &row.Progress, &row.Stage, &row.Params, &row.Result,
-			&row.ErrorCode, &row.ErrorDetails, &row.Attempt, &row.MaxAttempts, &row.RiverJobID,
+			&row.ErrorCode, &row.Attempt, &row.MaxAttempts, &row.RiverJobID,
 			&row.ArtifactName, &row.ArtifactKey, &row.ArtifactMime, &row.ArtifactSize, &row.ArtifactExpiresAt,
 			&row.CreatedBy, &row.CancelRequestedAt, &row.StartedAt, &row.FinishedAt, &row.CreatedAt, &row.UpdatedAt,
 		); err != nil {

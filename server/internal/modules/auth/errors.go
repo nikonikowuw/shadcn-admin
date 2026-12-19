@@ -73,10 +73,6 @@ func errDisplayNameRequired() *apperr.AppError {
 	return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "display_name", Tag: "required"}})
 }
 
-func errForbiddenRole() *apperr.AppError {
-	return apperr.Forbidden(CodeForbiddenRole, "you do not have the required role for this action")
-}
-
 func errInvalidCurrentPassword() *apperr.AppError {
 	return apperr.BadRequest(CodeInvalidCurrentPassword, "current password is incorrect")
 }

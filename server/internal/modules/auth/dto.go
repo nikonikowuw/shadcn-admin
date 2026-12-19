@@ -116,7 +116,6 @@ func toUserResponse(u *authdb.User) UserResponse {
 		ID:           u.ID,
 		Email:        u.Email,
 		DisplayName:  u.DisplayName,
-		Role:         u.Role,
 		AvatarFileID: u.AvatarFileID,
 		AvatarURL:    avatarURL,
 		CreatedAt:    u.CreatedAt.UTC(),

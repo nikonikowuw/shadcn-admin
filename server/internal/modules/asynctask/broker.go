@@ -37,7 +37,7 @@ func NewBroker(dsn string, log *slog.Logger) *Broker {
 // Call Close on the returned subscription when the client disconnects.
 func (b *Broker) Subscribe(userID uuid.UUID, canReadAll bool) *Subscription {
 	return b.hub.Subscribe(func(msg SSEMessage) bool {
-		return canReadAll || msg.Event.CreatedBy == userID
+		return canReadAll || (msg.Event.CreatedBy != nil && *msg.Event.CreatedBy == userID)
 	})
 }
 

@@ -55,7 +55,7 @@ type TaskDTO struct {
 	ArtifactSize      *int64          `json:"artifact_size,omitempty"`
 	ArtifactExpiresAt *time.Time      `json:"artifact_expires_at,omitempty"`
 	ArtifactExpired   bool            `json:"artifact_expired"`
-	CreatedBy         uuid.UUID       `json:"created_by"`
+	CreatedBy         *uuid.UUID      `json:"created_by,omitempty"`
 	CancelRequested   bool            `json:"cancel_requested"`
 	StartedAt         *time.Time      `json:"started_at,omitempty"`
 	FinishedAt        *time.Time      `json:"finished_at,omitempty"`
@@ -100,15 +100,15 @@ type TaskListResponse struct {
 // Event is the compact JSON payload broadcast over PostgreSQL NOTIFY and SSE.
 // Keeping it small avoids PostgreSQL's 8KB notification limit.
 type Event struct {
-	ID              uuid.UUID `json:"id"`
-	TaskType        string    `json:"task_type"`
-	Status          string    `json:"status"`
-	Progress        int16     `json:"progress"`
-	Stage           string    `json:"stage"`
-	ErrorCode       *string   `json:"error_code,omitempty"`
-	ErrorMessage    string    `json:"error_message,omitempty"`
-	HasArtifact     bool      `json:"has_artifact"`
-	CancelRequested bool      `json:"cancel_requested"`
-	CreatedBy       uuid.UUID `json:"created_by"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID  `json:"id"`
+	TaskType        string     `json:"task_type"`
+	Status          string     `json:"status"`
+	Progress        int16      `json:"progress"`
+	Stage           string     `json:"stage"`
+	ErrorCode       *string    `json:"error_code,omitempty"`
+	ErrorMessage    string     `json:"error_message,omitempty"`
+	HasArtifact     bool       `json:"has_artifact"`
+	CancelRequested bool       `json:"cancel_requested"`
+	CreatedBy       *uuid.UUID `json:"created_by,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }

@@ -106,7 +106,6 @@ type AsyncTask struct {
 	Params            []byte             `json:"params"`
 	Result            []byte             `json:"result"`
 	ErrorCode         pgtype.Text        `json:"error_code"`
-	ErrorDetails      []byte             `json:"error_details"`
 	Attempt           int32              `json:"attempt"`
 	MaxAttempts       int32              `json:"max_attempts"`
 	RiverJobID        pgtype.Int8        `json:"river_job_id"`
@@ -331,7 +330,6 @@ type User struct {
 	Email        string             `json:"email"`
 	PasswordHash string             `json:"password_hash"`
 	DisplayName  string             `json:"display_name"`
-	Role         string             `json:"role"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	Status       string             `json:"status"`

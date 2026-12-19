@@ -89,7 +89,7 @@ type TaskInfo struct {
 	QueueName string
 	Title     string
 	Params    json.RawMessage
-	CreatedBy uuid.UUID
+	CreatedBy *uuid.UUID
 }
 
 // TaskWorkFunc executes the business logic for a claimed async task.

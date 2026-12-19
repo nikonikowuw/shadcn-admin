@@ -1,20 +1,58 @@
 -- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, display_name, role, status)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, email, display_name, role, status, created_at, updated_at;
+INSERT INTO users (id, email, password_hash, display_name, status)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, email, display_name, status, created_at, updated_at;
 
 -- name: GetUserByID :one
-SELECT id, email, display_name, role, status, created_at, updated_at
-FROM users
-WHERE id = $1;
+SELECT
+  u.id,
+  u.email,
+  u.display_name,
+  COALESCE((
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+    LIMIT 1
+  ), 'user')::text AS role,
+  u.status,
+  u.created_at,
+  u.updated_at
+FROM users u
+WHERE u.id = $1;
 
 -- name: UpdateUser :one
-UPDATE users
+UPDATE users u
 SET display_name = $2,
     status = $3,
     updated_at = NOW()
-WHERE id = $1
-RETURNING id, email, display_name, role, status, created_at, updated_at;
+WHERE u.id = $1
+RETURNING
+  u.id,
+  u.email,
+  u.display_name,
+  COALESCE((
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+    LIMIT 1
+  ), 'user')::text AS role,
+  u.status,
+  u.created_at,
+  u.updated_at;
 
 -- name: UpdateUserPassword :execrows
 UPDATE users
@@ -22,9 +60,10 @@ SET password_hash = $2,
     updated_at = NOW()
 WHERE id = $1;
 
--- name: DeleteUser :execrows
+-- name: DeleteUserReturningAvatar :one
 DELETE FROM users
-WHERE id = $1;
+WHERE id = $1
+RETURNING avatar_file_id;
 
 -- name: ListUserRoleIDs :many
 SELECT role_id

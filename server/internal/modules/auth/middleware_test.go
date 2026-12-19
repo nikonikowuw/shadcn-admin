@@ -45,40 +45,38 @@ func newTestDeps(t *testing.T) (*security.JWTManager, *httpx.Responder) {
 	return jwtMgr, httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), newTestCatalog(t))
 }
 
-func TestAuthenticateAndRequireRole(t *testing.T) {
+func TestAuthenticate(t *testing.T) {
 	jwtMgr, res := newTestDeps(t)
 	uid, err := security.NewID()
 	if err != nil {
 		t.Fatalf("NewID: %v", err)
 	}
 
-	adminOnly := auth.Authenticate(jwtMgr, res)(
-		auth.RequireRole(res, auth.RoleAdmin)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, ok := security.PrincipalFromContext(r.Context())
-			if !ok || p.UserID != uid {
-				t.Fatalf("unexpected principal: ok=%v p=%+v", ok, p)
-			}
-			httpx.NoContent(w)
-		})),
-	)
+	protected := auth.Authenticate(jwtMgr, res)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := security.PrincipalFromContext(r.Context())
+		if !ok || p.UserID != uid || p.Role != "super_admin" {
+			t.Fatalf("unexpected principal: ok=%v p=%+v", ok, p)
+		}
+		httpx.NoContent(w)
+	}))
 
 	// Missing Authorization header -> 401 AUTH_TOKEN_INVALID.
 	rec := httptest.NewRecorder()
-	adminOnly.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	protected.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/me", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
 	}
 
 	// Expired token -> 401 AUTH_TOKEN_EXPIRED.
-	expired, err := jwtMgr.IssueAccessToken(uid, auth.RoleAdmin, time.Now().Add(-time.Hour))
+	expired, err := jwtMgr.IssueAccessToken(uid, "super_admin", time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("IssueAccessToken expired: %v", err)
 	}
-	expReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	expReq := httptest.NewRequest(http.MethodGet, "/me", nil)
 	expReq.Header.Set("Authorization", "Bearer "+expired)
 	expReq = expReq.WithContext(i18n.WithLocale(expReq.Context(), i18n.LocaleZhCN))
 	expRec := httptest.NewRecorder()
-	adminOnly.ServeHTTP(expRec, expReq)
+	protected.ServeHTTP(expRec, expReq)
 	var expBody apperr.AppError
 	_ = json.Unmarshal(expRec.Body.Bytes(), &expBody)
 	if expRec.Code != http.StatusUnauthorized || expBody.Code != auth.CodeTokenExpired {
@@ -88,32 +86,17 @@ func TestAuthenticateAndRequireRole(t *testing.T) {
 		t.Fatalf("expected zh-CN AUTH_TOKEN_EXPIRED message, got %q", expBody.Message)
 	}
 
-	// Valid user token hitting admin-only endpoint -> 403 AUTH_FORBIDDEN_ROLE.
-	userTok, err := jwtMgr.IssueAccessToken(uid, auth.RoleUser, time.Now())
+	// Valid token -> 204 with principal populated.
+	tok, err := jwtMgr.IssueAccessToken(uid, "super_admin", time.Now())
 	if err != nil {
-		t.Fatalf("IssueAccessToken user: %v", err)
+		t.Fatalf("IssueAccessToken: %v", err)
 	}
-	userReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
-	userReq.Header.Set("Authorization", "Bearer "+userTok)
-	userRec := httptest.NewRecorder()
-	adminOnly.ServeHTTP(userRec, userReq)
-	var userBody apperr.AppError
-	_ = json.Unmarshal(userRec.Body.Bytes(), &userBody)
-	if userRec.Code != http.StatusForbidden || userBody.Code != auth.CodeForbiddenRole {
-		t.Fatalf("expected 403 AUTH_FORBIDDEN_ROLE, got %d %+v", userRec.Code, userBody)
-	}
-
-	// Valid admin token -> 204.
-	adminTok, err := jwtMgr.IssueAccessToken(uid, auth.RoleAdmin, time.Now())
-	if err != nil {
-		t.Fatalf("IssueAccessToken admin: %v", err)
-	}
-	adminReq := httptest.NewRequest(http.MethodGet, "/admin", nil)
-	adminReq.Header.Set("Authorization", "Bearer "+adminTok)
-	adminRec := httptest.NewRecorder()
-	adminOnly.ServeHTTP(adminRec, adminReq)
-	if adminRec.Code != http.StatusNoContent {
-		t.Fatalf("expected 204 for admin, got %d", adminRec.Code)
+	okReq := httptest.NewRequest(http.MethodGet, "/me", nil)
+	okReq.Header.Set("Authorization", "Bearer "+tok)
+	okRec := httptest.NewRecorder()
+	protected.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for valid token, got %d", okRec.Code)
 	}
 }
 

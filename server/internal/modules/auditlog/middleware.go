@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -177,7 +178,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				Action:       deriveAction(r.Method, r.URL.Path),
 				Method:       r.Method,
 				Path:         r.URL.Path,
-				Query:        truncateUTF8(r.URL.RawQuery, 512),
+				Query:        sanitizeRawQuery(r.URL.RawQuery, 512),
 				StatusCode:   safeStatusCode(rec.statusCode),
 				LatencyMs:    time.Since(start).Milliseconds(),
 				ClientIp:     clientIP,
@@ -365,6 +366,24 @@ func shouldRedactConfigValue(
 		return cfg.sensitiveKeyFn(key)
 	}
 	return false
+}
+
+func sanitizeRawQuery(rawQuery string, maxBytes int) string {
+	trimmed := strings.TrimSpace(rawQuery)
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.ParseQuery(trimmed)
+	if err != nil {
+		// Fail closed if query parameters cannot be parsed reliably.
+		return redactedUnparsableBodyText
+	}
+	for k := range parsed {
+		if _, sensitive := sensitiveKeys[strings.ToLower(k)]; sensitive {
+			parsed[k] = []string{"[REDACTED]"}
+		}
+	}
+	return truncateUTF8(parsed.Encode(), maxBytes)
 }
 
 func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {

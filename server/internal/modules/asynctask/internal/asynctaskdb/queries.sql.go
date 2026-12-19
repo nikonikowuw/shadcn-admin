@@ -33,7 +33,7 @@ func (q *Queries) ClearExpiredArtifact(ctx context.Context, arg ClearExpiredArti
 const getTaskByID = `-- name: GetTaskByID :one
 SELECT
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 FROM async_tasks
@@ -54,7 +54,6 @@ func (q *Queries) GetTaskByID(ctx context.Context, id uuid.UUID) (AsyncTask, err
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -91,19 +90,19 @@ INSERT INTO async_tasks (
 )
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
 
 type InsertTaskParams struct {
-	ID          uuid.UUID `json:"id"`
-	TaskType    string    `json:"task_type"`
-	QueueName   string    `json:"queue_name"`
-	Title       string    `json:"title"`
-	Params      []byte    `json:"params"`
-	MaxAttempts int32     `json:"max_attempts"`
-	CreatedBy   uuid.UUID `json:"created_by"`
+	ID          uuid.UUID  `json:"id"`
+	TaskType    string     `json:"task_type"`
+	QueueName   string     `json:"queue_name"`
+	Title       string     `json:"title"`
+	Params      []byte     `json:"params"`
+	MaxAttempts int32      `json:"max_attempts"`
+	CreatedBy   *uuid.UUID `json:"created_by"`
 }
 
 func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (AsyncTask, error) {
@@ -128,7 +127,6 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (AsyncTa
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -198,7 +196,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -222,7 +220,6 @@ func (q *Queries) MarkTaskCancelled(ctx context.Context, arg MarkTaskCancelledPa
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -252,7 +249,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -277,7 +274,6 @@ func (q *Queries) MarkTaskFailed(ctx context.Context, arg MarkTaskFailedParams) 
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -307,7 +303,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -332,7 +328,6 @@ func (q *Queries) MarkTaskRetryPending(ctx context.Context, arg MarkTaskRetryPen
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -356,7 +351,6 @@ UPDATE async_tasks
 SET status = 'running',
     attempt = $2,
     error_code = NULL,
-    error_details = NULL,
     started_at = COALESCE(started_at, NOW()),
     updated_at = NOW()
 WHERE id = $1
@@ -364,7 +358,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -388,7 +382,6 @@ func (q *Queries) MarkTaskRunning(ctx context.Context, arg MarkTaskRunningParams
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -414,7 +407,6 @@ SET status = 'succeeded',
     stage = $2,
     result = $3,
     error_code = NULL,
-    error_details = NULL,
     artifact_name = $4,
     artifact_key = $5,
     artifact_mime = $6,
@@ -427,7 +419,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -466,7 +458,6 @@ func (q *Queries) MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededPa
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -496,7 +487,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -515,7 +506,6 @@ func (q *Queries) RequestCancelTask(ctx context.Context, id uuid.UUID) (AsyncTas
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -541,7 +531,6 @@ SET status = 'pending',
     stage = '',
     result = NULL,
     error_code = NULL,
-    error_details = NULL,
     attempt = 0,
     max_attempts = $2,
     queue_name = $3,
@@ -559,7 +548,7 @@ WHERE id = $1
   AND status IN ('failed', 'cancelled')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -584,7 +573,6 @@ func (q *Queries) ResetTaskForRetry(ctx context.Context, arg ResetTaskForRetryPa
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,
@@ -629,7 +617,7 @@ WHERE id = $1
   AND status = 'running'
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 `
@@ -654,7 +642,6 @@ func (q *Queries) UpdateTaskProgress(ctx context.Context, arg UpdateTaskProgress
 		&i.Params,
 		&i.Result,
 		&i.ErrorCode,
-		&i.ErrorDetails,
 		&i.Attempt,
 		&i.MaxAttempts,
 		&i.RiverJobID,

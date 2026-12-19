@@ -369,3 +369,19 @@ func TestMiddlewareSkipsConfigLookupOnUnauthorizedPatch(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeRawQuery(t *testing.T) {
+	redacted := sanitizeRawQuery("page=2&api_key=sk_live_secret&TOKEN=abc123&sort=desc", 512)
+	if strings.Contains(redacted, "sk_live_secret") || strings.Contains(redacted, "abc123") {
+		t.Fatalf("expected sensitive query params to be redacted, got %q", redacted)
+	}
+	if !strings.Contains(redacted, "page=2") || !strings.Contains(redacted, "sort=desc") {
+		t.Fatalf("expected benign query params to remain intact, got %q", redacted)
+	}
+	if got := sanitizeRawQuery("bad=%ZZ", 512); got != redactedUnparsableBodyText {
+		t.Fatalf("expected fail-closed marker on malformed query, got %q", got)
+	}
+	if got := sanitizeRawQuery("   ", 512); got != "" {
+		t.Fatalf("expected empty string for blank query, got %q", got)
+	}
+}

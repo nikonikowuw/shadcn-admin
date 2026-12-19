@@ -48,8 +48,8 @@ func TestIntegrationPerUserActiveKeyNameUniqueness(t *testing.T) {
 		{userB, "ak-b-" + userB.String()[:8] + "@example.com"},
 	} {
 		if _, err := pool.Exec(ctx, `
-			INSERT INTO users (id, email, password_hash, display_name, role, status)
-			VALUES ($1, $2, 'hash', 'Test', 'user', 'active')
+			INSERT INTO users (id, email, password_hash, display_name, status)
+			VALUES ($1, $2, 'hash', 'Test', 'active')
 		`, u.id, u.email); err != nil {
 			t.Fatalf("insert test user: %v", err)
 		}
@@ -105,8 +105,8 @@ func TestIntegrationDisabledUserBlocksAndRevokesAPIKeys(t *testing.T) {
 
 	userID := uuid.Must(uuid.NewV7())
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO users (id, email, password_hash, display_name, role, status)
-		VALUES ($1, $2, 'hash', 'Disable Test', 'user', 'active')
+		INSERT INTO users (id, email, password_hash, display_name, status)
+		VALUES ($1, $2, 'hash', 'Disable Test', 'active')
 	`, userID, "ak-disable-"+userID.String()[:8]+"@example.com"); err != nil {
 		t.Fatalf("insert test user: %v", err)
 	}

@@ -13,12 +13,13 @@ import (
 )
 
 type stubUserStore struct {
-	userByID      userdb.GetUserByIDRow
-	getErr        error
-	updatedHash   string
-	updatedUserID uuid.UUID
-	updateRows    int64
-	deleteRows    int64
+	userByID       userdb.GetUserByIDRow
+	getErr         error
+	updatedHash    string
+	updatedUserID  uuid.UUID
+	updateRows     int64
+	deleted        bool
+	deleteAvatarID *uuid.UUID
 }
 
 func (s *stubUserStore) Create(_ context.Context, _ *userdb.CreateUserParams) (userdb.CreateUserRow, error) {
@@ -43,8 +44,8 @@ func (s *stubUserStore) UpdatePassword(_ context.Context, id uuid.UUID, password
 	return s.updateRows, nil
 }
 
-func (s *stubUserStore) Delete(_ context.Context, _ uuid.UUID) (int64, error) {
-	return s.deleteRows, nil
+func (s *stubUserStore) DeleteReturningAvatar(_ context.Context, _ uuid.UUID) (*uuid.UUID, bool, error) {
+	return s.deleteAvatarID, s.deleted, nil
 }
 
 func (s *stubUserStore) ListRoleIDs(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
@@ -136,32 +137,43 @@ func TestServiceRevokeSessions(t *testing.T) {
 
 func TestServiceDeleteHooks(t *testing.T) {
 	uid := uuid.New()
+	avatarID := uuid.New()
 
-	missingSvc := NewService(&stubUserStore{deleteRows: 0})
+	missingSvc := NewService(&stubUserStore{deleted: false, deleteAvatarID: &avatarID})
 	var called bool
+	var cleanedAvatar uuid.UUID
 	missingSvc.WithDeleteHooks(func(_ context.Context, _ uuid.UUID) error {
 		called = true
 		return nil
+	})
+	missingSvc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
+		cleanedAvatar = id
 	})
 	err := missingSvc.Delete(context.Background(), uid)
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
 	}
-	if called {
-		t.Fatal("missing user must not trigger delete hooks")
+	if called || cleanedAvatar != uuid.Nil {
+		t.Fatal("missing user must not trigger delete or avatar cleanup hooks")
 	}
 
-	svc := NewService(&stubUserStore{deleteRows: 1})
+	svc := NewService(&stubUserStore{deleted: true, deleteAvatarID: &avatarID})
 	var hookedUserID uuid.UUID
 	svc.WithDeleteHooks(func(_ context.Context, id uuid.UUID) error {
 		hookedUserID = id
 		return nil
+	})
+	svc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
+		cleanedAvatar = id
 	})
 	if err := svc.Delete(context.Background(), uid); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 	if hookedUserID != uid {
 		t.Fatalf("expected delete hook for %s, got %s", uid, hookedUserID)
+	}
+	if cleanedAvatar != avatarID {
+		t.Fatalf("expected avatar cleanup hook for %s, got %s", avatarID, cleanedAvatar)
 	}
 }

@@ -71,26 +71,27 @@ func TestIntegrationDashboardAggregationQueries(t *testing.T) {
 	}
 
 	_, err = pool.Exec(ctx, `
-		INSERT INTO users (id, email, password_hash, display_name, role, status)
+		INSERT INTO users (id, email, password_hash, display_name, status)
 		VALUES
-		  ($1, $3, 'hash', 'Active User', 'user', 'active'),
-		  ($2, $4, 'hash', 'Disabled User', 'user', 'disabled')
+		  ($1, $3, 'hash', 'Active User', 'active'),
+		  ($2, $4, 'hash', 'Disabled User', 'disabled')
 	`, activeUserID, disabledUserID, "dash-active-"+marker+"@test.local", "dash-disabled-"+marker+"@test.local")
 	if err != nil {
 		t.Fatalf("insert users: %v", err)
 	}
 
+	createdPast := now.Add(-2 * time.Hour)
 	past := now.Add(-1 * time.Hour)
 	future := now.Add(24 * time.Hour)
 	_, err = pool.Exec(ctx, `
-		INSERT INTO api_keys (id, user_id, name, key_prefix, key_suffix, key_hash, scopes, expires_at, revoked_at)
+		INSERT INTO api_keys (id, user_id, name, key_prefix, key_suffix, key_hash, scopes, expires_at, revoked_at, created_at)
 		VALUES
-		  ($1, $5, 'active', 'sk_a', '1111', $7, '{user:read}', $9, NULL),
-		  ($2, $5, 'expired', 'sk_b', '2222', $8, '{user:read}', $10, NULL),
-		  ($3, $5, 'revoked', 'sk_c', '3333', $11, '{user:read}', $9, $10),
-		  ($4, $6, 'disabled-owner', 'sk_d', '4444', $12, '{user:read}', $9, NULL)
+		  ($1, $5, 'active', 'sk_a', '1111', $7, '{user:read}', $9, NULL, $13),
+		  ($2, $5, 'expired', 'sk_b', '2222', $8, '{user:read}', $10, NULL, $13),
+		  ($3, $5, 'revoked', 'sk_c', '3333', $11, '{user:read}', $9, $10, $13),
+		  ($4, $6, 'disabled-owner', 'sk_d', '4444', $12, '{user:read}', $9, NULL, $13)
 	`, activeKeyID, expiredKeyID, revokedKeyID, disabledOwnerKeyID, activeUserID, disabledUserID,
-		"hash-a-"+marker, "hash-b-"+marker, future, past, "hash-c-"+marker, "hash-d-"+marker)
+		"hash-a-"+marker, "hash-b-"+marker, future, past, "hash-c-"+marker, "hash-d-"+marker, createdPast)
 	if err != nil {
 		t.Fatalf("insert api_keys: %v", err)
 	}

@@ -44,8 +44,8 @@ func insertTestUser(t *testing.T, ctx context.Context, pool *pgxpool.Pool) uuid.
 	}
 	email := "notif-" + id.String() + "@example.com"
 	_, err = pool.Exec(ctx, `
-		INSERT INTO users (id, email, display_name, password_hash, role, status)
-		VALUES ($1, $2, 'Test User', 'hash', 'user', 'active')
+		INSERT INTO users (id, email, display_name, password_hash, status)
+		VALUES ($1, $2, 'Test User', 'hash', 'active')
 	`, id, email)
 	if err != nil {
 		t.Fatalf("insert test user: %v", err)

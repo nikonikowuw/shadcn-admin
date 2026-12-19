@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -99,24 +98,6 @@ func RequireAnyPermission(checker PermissionChecker, res *httpx.Responder, codes
 				}
 			}
 			res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "insufficient permissions"))
-		})
-	}
-}
-
-// RequireRole allows only authenticated principals whose role is listed in allowedRoles.
-func RequireRole(res *httpx.Responder, allowedRoles ...string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, ok := security.PrincipalFromContext(r.Context())
-			if !ok {
-				res.WriteError(w, r, errTokenInvalid())
-				return
-			}
-			if !slices.Contains(allowedRoles, p.Role) {
-				res.WriteError(w, r, errForbiddenRole())
-				return
-			}
-			next.ServeHTTP(w, r)
 		})
 	}
 }

@@ -74,7 +74,7 @@ func toCreateDTO(u *userdb.CreateUserRow) DTO {
 		ID:          u.ID,
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
-		Role:        u.Role,
+		Role:        "user",
 		Status:      u.Status,
 		CreatedAt:   u.CreatedAt,
 		UpdatedAt:   u.UpdatedAt,

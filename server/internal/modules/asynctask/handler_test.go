@@ -105,7 +105,7 @@ func TestStreamEventsThroughAccessLogAndBrokerClose(t *testing.T) {
 		TaskType:  "test.sse",
 		Status:    StatusRunning,
 		Progress:  42,
-		CreatedBy: userID,
+		CreatedBy: &userID,
 		UpdatedAt: time.Now().UTC(),
 	})
 
@@ -162,7 +162,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("non-owner Get checks RBAC permission and rejects when denied", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:        taskID,
-			CreatedBy: ownerID,
+			CreatedBy: &ownerID,
 			Status:    StatusSucceeded,
 			Params:    []byte("{}"),
 		}}
@@ -183,7 +183,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("owner Get skips RBAC permission lookup", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:        taskID,
-			CreatedBy: ownerID,
+			CreatedBy: &ownerID,
 			Status:    StatusSucceeded,
 			Params:    []byte("{}"),
 		}}
@@ -204,7 +204,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("cancel terminal task returns 409", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:        taskID,
-			CreatedBy: ownerID,
+			CreatedBy: &ownerID,
 			Status:    StatusSucceeded,
 			Params:    []byte("{}"),
 		}}
@@ -222,7 +222,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("download expired artifact returns 410", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:                taskID,
-			CreatedBy:         ownerID,
+			CreatedBy:         &ownerID,
 			Status:            StatusSucceeded,
 			ArtifactName:      &artName,
 			ArtifactKey:       &artKey,
@@ -242,7 +242,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("download missing artifact file returns 404", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:                taskID,
-			CreatedBy:         ownerID,
+			CreatedBy:         &ownerID,
 			Status:            StatusSucceeded,
 			ArtifactName:      &artName,
 			ArtifactKey:       &artKey,
@@ -262,7 +262,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("non-owner download denied without download_all", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:                taskID,
-			CreatedBy:         ownerID,
+			CreatedBy:         &ownerID,
 			Status:            StatusSucceeded,
 			ArtifactName:      &artName,
 			ArtifactKey:       &artKey,
@@ -285,7 +285,7 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 	t.Run("download valid artifact sets safe headers", func(t *testing.T) {
 		repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{
 			ID:                taskID,
-			CreatedBy:         ownerID,
+			CreatedBy:         &ownerID,
 			Status:            StatusSucceeded,
 			ArtifactName:      &artName,
 			ArtifactKey:       &artKey,

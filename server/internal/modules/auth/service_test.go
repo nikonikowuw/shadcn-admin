@@ -53,7 +53,6 @@ func (s *stubAuthStore) CreateUserWithRefreshToken(
 		Email:        userParams.Email,
 		PasswordHash: userParams.PasswordHash,
 		DisplayName:  userParams.DisplayName,
-		Role:         userParams.Role,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}, nil
@@ -240,7 +239,6 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 			Email:        "bob@example.com",
 			PasswordHash: pwHash,
 			DisplayName:  "Bob",
-			Role:         RoleUser,
 			Status:       "active",
 		},
 	}
@@ -304,7 +302,7 @@ func TestServiceDisplayNameWhitespaceValidation(t *testing.T) {
 
 	// UpdateMe with whitespace-only display_name -> 422 and repo untouched.
 	uid, _ := security.NewID()
-	store.userByID = authdb.User{ID: uid, Email: "blank@example.com", DisplayName: "Blank", Role: RoleUser}
+	store.userByID = authdb.User{ID: uid, Email: "blank@example.com", DisplayName: "Blank"}
 	_, err = svc.UpdateMe(context.Background(), uid, UpdateMeRequest{DisplayName: "  \n "})
 	appErr, ok = apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
@@ -417,7 +415,6 @@ func TestServiceChangePassword(t *testing.T) {
 			Email:        "alice@example.com",
 			PasswordHash: pwHash,
 			DisplayName:  "Alice",
-			Role:         RoleUser,
 			Status:       "active",
 		},
 	}
@@ -639,7 +636,7 @@ func TestServicePolicyEnforcement(t *testing.T) {
 
 	// ChangePassword rejects too-short new_password before running argon2id verification.
 	uid, _ := security.NewID()
-	store.userByID = authdb.User{ID: uid, Email: "u@example.com", DisplayName: "User", Role: RoleUser, Status: "active"}
+	store.userByID = authdb.User{ID: uid, Email: "u@example.com", DisplayName: "User", Status: "active"}
 	if chErr := svc.ChangePassword(context.Background(), uid, ChangePasswordRequest{
 		CurrentPassword: "OldPassword!1",
 		NewPassword:     "short123",
@@ -697,7 +694,6 @@ func TestServiceAvatarLifecycleAndRollback(t *testing.T) {
 			ID:           uid,
 			Email:        "avatar@example.com",
 			DisplayName:  "Avatar User",
-			Role:         RoleUser,
 			Status:       "active",
 			AvatarFileID: &oldAvatar,
 		},
@@ -743,5 +739,20 @@ func TestServiceAvatarLifecycleAndRollback(t *testing.T) {
 	}
 	if len(mgr.softDeleted) != 1 || mgr.softDeleted[0] != newAvatar {
 		t.Fatalf("expected active avatar %s to be soft-deleted, got %+v", newAvatar, mgr.softDeleted)
+	}
+}
+
+func TestDerivePrimaryRole(t *testing.T) {
+	if got := derivePrimaryRole(nil); got != RoleUser {
+		t.Fatalf("nil roles = %q, want %q", got, RoleUser)
+	}
+	if got := derivePrimaryRole([]string{"viewer", "editor"}); got != "editor" {
+		t.Fatalf("custom roles = %q, want editor", got)
+	}
+	if got := derivePrimaryRole([]string{"viewer", "admin"}); got != RoleAdmin {
+		t.Fatalf("admin role = %q, want %q", got, RoleAdmin)
+	}
+	if got := derivePrimaryRole([]string{"admin", "super_admin"}); got != "super_admin" {
+		t.Fatalf("super_admin role = %q, want super_admin", got)
 	}
 }

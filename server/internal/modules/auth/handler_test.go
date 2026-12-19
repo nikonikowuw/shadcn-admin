@@ -128,7 +128,6 @@ func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 			ID:          uid,
 			Email:       "rotated@example.com",
 			DisplayName: "Rotated",
-			Role:        RoleUser,
 		},
 	}
 
@@ -161,7 +160,6 @@ func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
 			Email:        "alice@example.com",
 			PasswordHash: pwHash,
 			DisplayName:  "Alice",
-			Role:         RoleUser,
 			Status:       "active",
 		},
 	}
@@ -358,7 +356,6 @@ func TestHandlerAvatarUploadAndDelete(t *testing.T) {
 			ID:          uid,
 			Email:       "me@example.com",
 			DisplayName: "Me",
-			Role:        RoleUser,
 			Status:      "active",
 		},
 	}

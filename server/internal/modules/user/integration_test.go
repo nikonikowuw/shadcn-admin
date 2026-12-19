@@ -104,9 +104,48 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		t.Fatalf("expected password reset hook called with %s, got %s", created.ID, resetHookCalledWith)
 	}
 
+	// Seed an async_tasks row and an avatar file so Delete verifies ON DELETE SET NULL
+	// and avatar cleanup hook invocation in one pass.
+	taskID := uuid.Must(uuid.NewV7())
+	avatarFileID := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO async_tasks (id, task_type, title, status, created_by)
+		VALUES ($1, 'test.export', 'Delete User Test', 'succeeded', $2)
+	`, taskID, created.ID); err != nil {
+		t.Fatalf("seed async_tasks: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO stored_files (id, storage_driver, storage_key, category, original_name, mime_type, size_bytes, sha256, visibility, uploaded_by)
+		VALUES ($1, 'local', $2, 'avatar', 'a.png', 'image/png', 4, 'deadbeef', 'authenticated', $3)
+	`, avatarFileID, "avatars/"+avatarFileID.String()+".png", created.ID); err != nil {
+		t.Fatalf("seed stored_files: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET avatar_file_id = $2 WHERE id = $1`, created.ID, avatarFileID); err != nil {
+		t.Fatalf("set avatar_file_id: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM async_tasks WHERE id = $1`, taskID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM stored_files WHERE id = $1`, avatarFileID)
+	})
+
+	var cleanedAvatarID uuid.UUID
+	svc.WithAvatarDeleteHook(func(_ context.Context, fileID uuid.UUID) {
+		cleanedAvatarID = fileID
+	})
+
 	// Delete user and verify subsequent delete returns USER_NOT_FOUND.
 	if err := svc.Delete(ctx, created.ID); err != nil {
 		t.Fatalf("Delete failed: %v", err)
+	}
+	if cleanedAvatarID != avatarFileID {
+		t.Fatalf("expected avatar cleanup hook for %s, got %s", avatarFileID, cleanedAvatarID)
+	}
+	var taskOwner *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT created_by FROM async_tasks WHERE id = $1`, taskID).Scan(&taskOwner); err != nil {
+		t.Fatalf("query async_tasks after user delete: %v", err)
+	}
+	if taskOwner != nil {
+		t.Fatalf("expected async_tasks.created_by to be NULL after user delete, got %s", *taskOwner)
 	}
 	if err := svc.Delete(ctx, created.ID); !isAppErrCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on missing user, got %v", CodeNotFound, err)

@@ -85,9 +85,9 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, display_name, role)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+INSERT INTO users (id, email, password_hash, display_name)
+VALUES ($1, $2, $3, $4)
+RETURNING id, email, password_hash, display_name, created_at, updated_at, status, avatar_file_id
 `
 
 type CreateUserParams struct {
@@ -95,7 +95,6 @@ type CreateUserParams struct {
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"password_hash"`
 	DisplayName  string    `json:"display_name"`
-	Role         string    `json:"role"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -104,7 +103,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Email,
 		arg.PasswordHash,
 		arg.DisplayName,
-		arg.Role,
 	)
 	var i User
 	err := row.Scan(
@@ -112,7 +110,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Email,
 		&i.PasswordHash,
 		&i.DisplayName,
-		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
@@ -223,7 +220,7 @@ func (q *Queries) GetUserAvatarForUpdate(ctx context.Context, id uuid.UUID) (*uu
 }
 
 const getUserByEmailLower = `-- name: GetUserByEmailLower :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+SELECT id, email, password_hash, display_name, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE lower(email) = lower($1)
 `
@@ -236,7 +233,6 @@ func (q *Queries) GetUserByEmailLower(ctx context.Context, lower string) (User, 
 		&i.Email,
 		&i.PasswordHash,
 		&i.DisplayName,
-		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
@@ -246,7 +242,7 @@ func (q *Queries) GetUserByEmailLower(ctx context.Context, lower string) (User, 
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+SELECT id, email, password_hash, display_name, created_at, updated_at, status, avatar_file_id
 FROM users
 WHERE id = $1
 `
@@ -259,7 +255,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Email,
 		&i.PasswordHash,
 		&i.DisplayName,
-		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
@@ -542,7 +537,7 @@ UPDATE users
 SET avatar_file_id = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+RETURNING id, email, password_hash, display_name, created_at, updated_at, status, avatar_file_id
 `
 
 type UpdateUserAvatarParams struct {
@@ -558,7 +553,6 @@ func (q *Queries) UpdateUserAvatar(ctx context.Context, arg UpdateUserAvatarPara
 		&i.Email,
 		&i.PasswordHash,
 		&i.DisplayName,
-		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,
@@ -572,7 +566,7 @@ UPDATE users
 SET display_name = $2,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, email, password_hash, display_name, role, created_at, updated_at, status, avatar_file_id
+RETURNING id, email, password_hash, display_name, created_at, updated_at, status, avatar_file_id
 `
 
 type UpdateUserDisplayNameParams struct {
@@ -588,7 +582,6 @@ func (q *Queries) UpdateUserDisplayName(ctx context.Context, arg UpdateUserDispl
 		&i.Email,
 		&i.PasswordHash,
 		&i.DisplayName,
-		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Status,

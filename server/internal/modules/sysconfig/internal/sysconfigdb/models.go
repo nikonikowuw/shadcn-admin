@@ -108,7 +108,6 @@ type AsyncTask struct {
 	Params            []byte     `json:"params"`
 	Result            []byte     `json:"result"`
 	ErrorCode         *string    `json:"error_code"`
-	ErrorDetails      []byte     `json:"error_details"`
 	Attempt           int32      `json:"attempt"`
 	MaxAttempts       int32      `json:"max_attempts"`
 	RiverJobID        *int64     `json:"river_job_id"`
@@ -117,7 +116,7 @@ type AsyncTask struct {
 	ArtifactMime      *string    `json:"artifact_mime"`
 	ArtifactSize      *int64     `json:"artifact_size"`
 	ArtifactExpiresAt *time.Time `json:"artifact_expires_at"`
-	CreatedBy         uuid.UUID  `json:"created_by"`
+	CreatedBy         *uuid.UUID `json:"created_by"`
 	CancelRequestedAt *time.Time `json:"cancel_requested_at"`
 	StartedAt         *time.Time `json:"started_at"`
 	FinishedAt        *time.Time `json:"finished_at"`
@@ -333,7 +332,6 @@ type User struct {
 	Email        string     `json:"email"`
 	PasswordHash string     `json:"password_hash"`
 	DisplayName  string     `json:"display_name"`
-	Role         string     `json:"role"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 	Status       string     `json:"status"`

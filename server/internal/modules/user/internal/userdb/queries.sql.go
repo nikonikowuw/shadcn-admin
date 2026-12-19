@@ -29,9 +29,9 @@ func (q *Queries) AddUserRoles(ctx context.Context, arg AddUserRolesParams) erro
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, display_name, role, status)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, email, display_name, role, status, created_at, updated_at
+INSERT INTO users (id, email, password_hash, display_name, status)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, email, display_name, status, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -39,7 +39,6 @@ type CreateUserParams struct {
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"password_hash"`
 	DisplayName  string    `json:"display_name"`
-	Role         string    `json:"role"`
 	Status       string    `json:"status"`
 }
 
@@ -47,7 +46,6 @@ type CreateUserRow struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
 	DisplayName string    `json:"display_name"`
-	Role        string    `json:"role"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -59,7 +57,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 		arg.Email,
 		arg.PasswordHash,
 		arg.DisplayName,
-		arg.Role,
 		arg.Status,
 	)
 	var i CreateUserRow
@@ -67,7 +64,6 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 		&i.ID,
 		&i.Email,
 		&i.DisplayName,
-		&i.Role,
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -75,17 +71,17 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 	return i, err
 }
 
-const deleteUser = `-- name: DeleteUser :execrows
+const deleteUserReturningAvatar = `-- name: DeleteUserReturningAvatar :one
 DELETE FROM users
 WHERE id = $1
+RETURNING avatar_file_id
 `
 
-func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteUser, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteUserReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, deleteUserReturningAvatar, id)
+	var avatar_file_id *uuid.UUID
+	err := row.Scan(&avatar_file_id)
+	return avatar_file_id, err
 }
 
 const deleteUserRoles = `-- name: DeleteUserRoles :exec
@@ -99,9 +95,28 @@ func (q *Queries) DeleteUserRoles(ctx context.Context, userID uuid.UUID) error {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, display_name, role, status, created_at, updated_at
-FROM users
-WHERE id = $1
+SELECT
+  u.id,
+  u.email,
+  u.display_name,
+  COALESCE((
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+    LIMIT 1
+  ), 'user')::text AS role,
+  u.status,
+  u.created_at,
+  u.updated_at
+FROM users u
+WHERE u.id = $1
 `
 
 type GetUserByIDRow struct {
@@ -156,12 +171,31 @@ func (q *Queries) ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid
 }
 
 const updateUser = `-- name: UpdateUser :one
-UPDATE users
+UPDATE users u
 SET display_name = $2,
     status = $3,
     updated_at = NOW()
-WHERE id = $1
-RETURNING id, email, display_name, role, status, created_at, updated_at
+WHERE u.id = $1
+RETURNING
+  u.id,
+  u.email,
+  u.display_name,
+  COALESCE((
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+    LIMIT 1
+  ), 'user')::text AS role,
+  u.status,
+  u.created_at,
+  u.updated_at
 `
 
 type UpdateUserParams struct {

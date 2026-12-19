@@ -67,6 +67,7 @@ func wire(
 	storageSvc := storage.NewService(storageRepo, storageBackend, ident.authSvc, &cfg.Storage, log)
 	storageHandler := storage.NewHandler(storageSvc, res, authMW, log)
 	ident.authSvc.WithAvatarManager(avatarStorageAdapter{svc: storageSvc})
+	ident.userSvc.WithAvatarDeleteHook(storageSvc.SoftDeleteByIDBestEffort)
 
 	notificationBroker := notification.NewBroker(cfg.Database.DSN, log)
 	notificationRepo := notification.NewRepo(pool)

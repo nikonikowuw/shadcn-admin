@@ -16,7 +16,7 @@ INSERT INTO async_tasks (
 )
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -29,7 +29,7 @@ WHERE id = $1;
 -- name: GetTaskByID :one
 SELECT
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 FROM async_tasks
@@ -40,7 +40,6 @@ UPDATE async_tasks
 SET status = 'running',
     attempt = $2,
     error_code = NULL,
-    error_details = NULL,
     started_at = COALESCE(started_at, NOW()),
     updated_at = NOW()
 WHERE id = $1
@@ -48,7 +47,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -61,7 +60,7 @@ WHERE id = $1
   AND status = 'running'
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -72,7 +71,6 @@ SET status = 'succeeded',
     stage = $2,
     result = $3,
     error_code = NULL,
-    error_details = NULL,
     artifact_name = $4,
     artifact_key = $5,
     artifact_mime = $6,
@@ -85,7 +83,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -100,7 +98,7 @@ WHERE id = $1
   AND cancel_requested_at IS NULL
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -115,7 +113,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -130,7 +128,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -145,7 +143,7 @@ WHERE id = $1
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
@@ -156,7 +154,6 @@ SET status = 'pending',
     stage = '',
     result = NULL,
     error_code = NULL,
-    error_details = NULL,
     attempt = 0,
     max_attempts = $2,
     queue_name = $3,
@@ -174,7 +171,7 @@ WHERE id = $1
   AND status IN ('failed', 'cancelled')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
-    error_code, error_details, attempt, max_attempts, river_job_id,
+    error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 

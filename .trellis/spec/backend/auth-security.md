@@ -19,7 +19,7 @@
 ## 3. 密码与权限边界
 
 - 密码哈希统一使用 **`argon2id`**（使用 `crypto/rand` 生成随机盐，比较采用恒定时间比对）。
-- 底座内置基础角色（`user` / `admin`）与数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），通过 `auth.RequirePermission` 中间件与 `RequireRole` 守卫执行接口鉴权。
+- 底座采用纯数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），已移除遗留 `users.role` 列与 `RequireRole` 守卫；接口鉴权统一通过 `auth.RequirePermission` / `auth.RequireAnyPermission` 执行，JWT 与审计日志中的 `role` 标签由 `user_roles` 动态推导（`super_admin` > `admin` > 字典序首个启用角色，无角色时回退 `'user'`）。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
 
 ## 4. 个人 API Key 与 MCP 鉴权契约

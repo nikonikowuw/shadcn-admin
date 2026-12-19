@@ -27,7 +27,7 @@ export interface AsyncTaskDTO {
   artifact_size?: number
   artifact_expires_at?: string
   artifact_expired: boolean
-  created_by: string
+  created_by?: string | null
   cancel_requested: boolean
   started_at?: string
   finished_at?: string
@@ -63,7 +63,7 @@ export interface AsyncTaskEvent {
   error_message?: string
   has_artifact: boolean
   cancel_requested: boolean
-  created_by: string
+  created_by?: string | null
   updated_at: string
 }
 

@@ -202,7 +202,6 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 			Email:        email,
 			PasswordHash: passwordHash,
 			DisplayName:  displayName,
-			Role:         RoleUser,
 		},
 		&authdb.CreateRefreshTokenParams{
 			ID:        tokenID,
@@ -218,14 +217,14 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 		return SessionResult{}, err
 	}
 
-	accessToken, err := s.jwt.IssueAccessToken(user.ID, user.Role, now)
-	if err != nil {
-		return SessionResult{}, apperr.Internal(err)
-	}
-
 	userResp, err := s.buildUserResponse(ctx, &user)
 	if err != nil {
 		return SessionResult{}, err
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(user.ID, userResp.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
 	}
 
 	return SessionResult{
@@ -288,14 +287,14 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		return SessionResult{}, createErr
 	}
 
-	accessToken, err := s.jwt.IssueAccessToken(user.ID, user.Role, now)
-	if err != nil {
-		return SessionResult{}, apperr.Internal(err)
-	}
-
 	userResp, err := s.buildUserResponse(ctx, &user)
 	if err != nil {
 		return SessionResult{}, err
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(user.ID, userResp.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
 	}
 
 	return SessionResult{
@@ -353,14 +352,14 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 		return SessionResult{}, errRefreshInvalid()
 	}
 
-	accessToken, err := s.jwt.IssueAccessToken(outcome.User.ID, outcome.User.Role, now)
-	if err != nil {
-		return SessionResult{}, apperr.Internal(err)
-	}
-
 	userResp, err := s.buildUserResponse(ctx, &outcome.User)
 	if err != nil {
 		return SessionResult{}, err
+	}
+
+	accessToken, err := s.jwt.IssueAccessToken(outcome.User.ID, userResp.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
 	}
 
 	return SessionResult{
@@ -480,6 +479,7 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 		return UserResponse{}, err
 	}
 	resp.Roles = roles
+	resp.Role = derivePrimaryRole(roles)
 
 	isSuperAdmin := false
 	for _, rc := range roles {
@@ -610,7 +610,6 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 		Email:        strings.ToLower(strings.TrimSpace(req.Email)),
 		PasswordHash: hash,
 		DisplayName:  strings.TrimSpace(req.DisplayName),
-		Role:         "admin",
 	})
 	if err != nil {
 		if errors.Is(err, errSystemAlreadyInitialized) {
@@ -622,7 +621,31 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 		}
 		return UserResponse{}, err
 	}
-	return toUserResponse(&u), nil
+	resp := toUserResponse(&u)
+	resp.Role = "super_admin"
+	return resp, nil
+}
+
+// derivePrimaryRole computes the single legacy role label from RBAC role codes
+// so JWT claims and audit logs stay synchronized with user_roles.
+func derivePrimaryRole(roles []string) string {
+	if len(roles) == 0 {
+		return RoleUser
+	}
+	for _, rc := range roles {
+		if strings.EqualFold(rc, "super_admin") {
+			return rc
+		}
+	}
+	for _, rc := range roles {
+		if strings.EqualFold(rc, RoleAdmin) {
+			return rc
+		}
+	}
+	sorted := make([]string, len(roles))
+	copy(sorted, roles)
+	sort.Strings(sorted)
+	return sorted[0]
 }
 
 // UpdateMe updates the authenticated user's display name.
