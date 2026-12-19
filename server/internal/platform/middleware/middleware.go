@@ -13,12 +13,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/time/rate"
 
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/logger"
+	"tianshu/server/internal/platform/metrics"
 )
 
 // HeaderRequestID is the standard HTTP header used to propagate request IDs.
@@ -139,7 +141,7 @@ func AccessLogWithIP(log *slog.Logger, resolver *IPResolver) func(http.Handler) 
 }
 
 func isProbePath(path string) bool {
-	return path == "/healthz" || path == "/readyz"
+	return path == "/healthz" || path == "/readyz" || path == "/metrics"
 }
 
 // Recover catches panics, logs stack traces, and writes a redacted localized 500 error response.
@@ -259,62 +261,49 @@ func normalizeOrigin(raw string) string {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }
 
+// RateLimitBackend decides whether a client key may consume one request slot.
+// Implementations are safe for concurrent use.
+type RateLimitBackend interface {
+	Allow(ctx context.Context, key string) (bool, error)
+}
+
 type visitor struct {
 	limiter  *rate.Limiter
 	lastSeen time.Time
 }
 
-// RateLimiter enforces per-IP token bucket limits with automatic stale entry eviction.
-type RateLimiter struct {
+// memoryBackend keeps per-key token buckets in process memory for single-node deployments.
+type memoryBackend struct {
 	rps      rate.Limit
 	burst    int
-	resolver *IPResolver
 	mu       sync.Mutex
 	visitors map[string]*visitor
 }
 
-// NewRateLimiter starts an in-memory per-IP rate limiter whose cleanup goroutine stops when ctx is cancelled.
-// A nil resolver falls back to RemoteAddr so tests and direct construction stay safe.
-func NewRateLimiter(ctx context.Context, rps float64, burst int, resolver *IPResolver) *RateLimiter {
-	rl := &RateLimiter{
+func newMemoryBackend(rps float64, burst int) *memoryBackend {
+	return &memoryBackend{
 		rps:      rate.Limit(rps),
 		burst:    burst,
-		resolver: resolver,
 		visitors: make(map[string]*visitor),
 	}
-	go rl.cleanupLoop(ctx)
-	return rl
 }
 
-// Middleware rejects requests exceeding the per-IP token bucket with 429 RATE_LIMITED.
-func (rl *RateLimiter) Middleware(res *httpx.Responder) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !rl.allow(rl.resolver.ClientIP(r)) {
-				res.WriteError(w, r, apperr.RateLimited())
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
+func (b *memoryBackend) Allow(_ context.Context, key string) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
-func (rl *RateLimiter) allow(ip string) bool {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	v, exists := rl.visitors[ip]
+	v, exists := b.visitors[key]
 	if !exists {
 		v = &visitor{
-			limiter: rate.NewLimiter(rl.rps, rl.burst),
+			limiter: rate.NewLimiter(b.rps, b.burst),
 		}
-		rl.visitors[ip] = v
+		b.visitors[key] = v
 	}
 	v.lastSeen = time.Now()
-	return v.limiter.Allow()
+	return v.limiter.Allow(), nil
 }
 
-func (rl *RateLimiter) cleanupLoop(ctx context.Context) {
+func (b *memoryBackend) cleanupLoop(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 
@@ -324,13 +313,77 @@ func (rl *RateLimiter) cleanupLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			cutoff := time.Now().Add(-3 * time.Minute)
-			rl.mu.Lock()
-			for ip, v := range rl.visitors {
+			b.mu.Lock()
+			for key, v := range b.visitors {
 				if v.lastSeen.Before(cutoff) {
-					delete(rl.visitors, ip)
+					delete(b.visitors, key)
 				}
 			}
-			rl.mu.Unlock()
+			b.mu.Unlock()
 		}
+	}
+}
+
+// RateLimiter enforces per-IP token bucket limits with the configured backend.
+type RateLimiter struct {
+	resolver *IPResolver
+	backend  RateLimitBackend
+	metrics  *metrics.Metrics
+	log      *slog.Logger
+}
+
+// NewRateLimiter starts an in-memory per-IP rate limiter whose cleanup goroutine stops when ctx is cancelled.
+// A nil resolver falls back to RemoteAddr so tests and direct construction stay safe.
+// Single-node only: use NewPGSharedRateLimiter when running multiple API replicas.
+func NewRateLimiter(ctx context.Context, rps float64, burst int, resolver *IPResolver) *RateLimiter {
+	backend := newMemoryBackend(rps, burst)
+	go backend.cleanupLoop(ctx)
+	return &RateLimiter{
+		resolver: resolver,
+		backend:  backend,
+		log:      slog.Default(),
+	}
+}
+
+// NewPGSharedRateLimiter stores token buckets in PostgreSQL so every API replica
+// enforces one global per-IP limit. Backend errors fail open (request allowed) and
+// are logged, so a database hiccup degrades rate limiting instead of the whole API.
+func NewPGSharedRateLimiter(ctx context.Context, pool *pgxpool.Pool, rps float64, burst int, resolver *IPResolver, log *slog.Logger) *RateLimiter {
+	if log == nil {
+		log = slog.Default()
+	}
+	backend := newPGTokenBucketBackend(pool, rps, burst, log)
+	go backend.cleanupLoop(ctx)
+	return &RateLimiter{
+		resolver: resolver,
+		backend:  backend,
+		log:      log,
+	}
+}
+
+// WithMetrics attaches Prometheus counters (429 responses) to the limiter.
+func (rl *RateLimiter) WithMetrics(m *metrics.Metrics) *RateLimiter {
+	rl.metrics = m
+	return rl
+}
+
+// Middleware rejects requests exceeding the per-IP token bucket with 429 RATE_LIMITED.
+func (rl *RateLimiter) Middleware(res *httpx.Responder) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			allowed, err := rl.backend.Allow(r.Context(), rl.resolver.ClientIP(r))
+			if err != nil {
+				rl.log.WarnContext(r.Context(), "rate limit backend unavailable; allowing request", slog.Any("error", err))
+				allowed = true
+			}
+			if !allowed {
+				if rl.metrics != nil {
+					rl.metrics.RateLimitedTotal.Inc()
+				}
+				res.WriteError(w, r, apperr.RateLimited())
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
 	}
 }

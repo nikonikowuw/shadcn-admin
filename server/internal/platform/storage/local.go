@@ -189,15 +189,14 @@ func BuildKey(namespace string, id uuid.UUID) (string, error) {
 	return ns + "/" + id.String(), nil
 }
 
-// resolvePath strictly parses <namespace>/<uuid> (or bare <uuid>) and confirms
-// the resulting sharded path stays strictly inside s.root.
-func (s *LocalDiskStore) resolvePath(key string) (target, canonicalKey string, err error) {
+// canonicalizeKey strictly parses <namespace>/<uuid> (or bare <uuid>) into its
+// normalized namespace and canonical key shared by all storage drivers.
+func canonicalizeKey(key string) (namespace, canonicalKey string, err error) {
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {
 		return "", "", ErrInvalidKey
 	}
 
-	var namespace string
 	var idStr string
 	parts := strings.Split(trimmed, "/")
 	switch len(parts) {
@@ -219,16 +218,34 @@ func (s *LocalDiskStore) resolvePath(key string) (target, canonicalKey string, e
 	}
 
 	hexName := id.String()
+	if namespace != "" {
+		return namespace, namespace + "/" + hexName, nil
+	}
+	return "", hexName, nil
+}
+
+// resolvePath strictly parses <namespace>/<uuid> (or bare <uuid>) and confirms
+// the resulting sharded path stays strictly inside s.root.
+func (s *LocalDiskStore) resolvePath(key string) (target, canonicalKey string, err error) {
+	namespace, canonicalKey, err := canonicalizeKey(key)
+	if err != nil {
+		return "", "", err
+	}
+
+	idStr := canonicalKey
+	hexName := idStr
+	if namespace != "" {
+		hexName = strings.TrimPrefix(canonicalKey, namespace+"/")
+	}
+
 	// Strip hyphens only for sharding prefix while keeping full UUID as filename.
 	compact := strings.ReplaceAll(hexName, "-", "")
 	shardA, shardB := compact[:2], compact[2:4]
 
 	var candidate string
 	if namespace != "" {
-		canonicalKey = namespace + "/" + hexName
 		candidate = filepath.Clean(filepath.Join(s.root, namespace, shardA, shardB, hexName))
 	} else {
-		canonicalKey = hexName
 		candidate = filepath.Clean(filepath.Join(s.root, shardA, shardB, hexName))
 	}
 
