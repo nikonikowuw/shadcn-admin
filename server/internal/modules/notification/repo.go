@@ -297,7 +297,7 @@ func (r *Repo) ListAnnouncements(ctx context.Context, f AnnouncementFilter) ([]n
 		wb.And("severity = @severity", "severity", f.Severity)
 	}
 	if f.Search != "" {
-		wb.And("(title ILIKE @search OR content ILIKE @search)", "search", "%"+f.Search+"%")
+		wb.And(`(title ILIKE @search ESCAPE '\' OR content ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
 	}
 
 	whereSQL := wb.SQL()

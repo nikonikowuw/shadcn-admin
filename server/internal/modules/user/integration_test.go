@@ -55,13 +55,20 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		t.Fatalf("expected %s on duplicate email, got %v", CodeAlreadyExists, err)
 	}
 
-	// List with pagination metadata.
+	// List with pagination metadata and verify LIKE wildcards are escaped literally.
 	listResp, err := svc.List(ctx, ListQuery{Search: email, Page: 1, PageSize: 10})
 	if err != nil {
 		t.Fatalf("List failed: %v", err)
 	}
 	if listResp.Pagination.Total != 1 || listResp.Pagination.Page != 1 || listResp.Pagination.PageSize != 10 {
 		t.Fatalf("unexpected pagination: %+v", listResp.Pagination)
+	}
+	noneResp, err := svc.List(ctx, ListQuery{Search: "%", Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("List wildcard search failed: %v", err)
+	}
+	if noneResp.Pagination.Total != 0 {
+		t.Fatalf("expected literal %% search to match nothing, got %d", noneResp.Pagination.Total)
 	}
 
 	// Update user to disabled must trigger registered disable hooks.

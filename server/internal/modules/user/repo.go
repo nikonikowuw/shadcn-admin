@@ -48,7 +48,7 @@ func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow
 func (r *Repo) List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error) {
 	wb := database.NewWhereBuilder()
 	if search != "" {
-		wb.And("(email ILIKE @search OR display_name ILIKE @search)", "search", "%"+search+"%")
+		wb.And(`(email ILIKE @search ESCAPE '\' OR display_name ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(search)+"%")
 	}
 	if status != "" {
 		wb.And("status = @status", "status", status)

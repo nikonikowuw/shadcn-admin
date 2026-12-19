@@ -191,6 +191,15 @@ func TestNotificationIsolationAndAnnouncementWindow(t *testing.T) {
 		t.Fatalf("expected userB announcement still unread, got %+v", countsB)
 	}
 
+	// Literal LIKE wildcard must not match unrelated announcements.
+	noneAnn, err := svc.ListAnnouncements(ctx, &AnnouncementListQuery{Search: "%", Page: 1, Limit: 20})
+	if err != nil {
+		t.Fatalf("list announcements wildcard search: %v", err)
+	}
+	if noneAnn.Pagination.Total != 0 {
+		t.Fatalf("expected literal %% search to match nothing, got %d", noneAnn.Pagination.Total)
+	}
+
 	// Delete notification works for owner.
 	if err := svc.DeleteNotification(ctx, userA, nA.ID); err != nil {
 		t.Fatalf("delete own notification: %v", err)
