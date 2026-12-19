@@ -14,10 +14,10 @@ func TestBrokerUserIsolationAndBroadcast(t *testing.T) {
 	userA := uuid.New()
 	userB := uuid.New()
 
-	chA, unsubA := broker.Subscribe(userA)
-	defer unsubA()
-	chB, unsubB := broker.Subscribe(userB)
-	defer unsubB()
+	subA := broker.Subscribe(userA)
+	defer subA.Close()
+	subB := broker.Subscribe(userB)
+	defer subB.Close()
 
 	broker.Publish(&Event{
 		Kind:           "notification",
@@ -27,7 +27,7 @@ func TestBrokerUserIsolationAndBroadcast(t *testing.T) {
 	})
 
 	select {
-	case msg := <-chA:
+	case msg := <-subA.Events:
 		if msg.Type != "notification" || msg.Event.UserID != userA {
 			t.Fatalf("unexpected message for userA: %+v", msg)
 		}
@@ -36,7 +36,7 @@ func TestBrokerUserIsolationAndBroadcast(t *testing.T) {
 	}
 
 	select {
-	case msg := <-chB:
+	case msg := <-subB.Events:
 		t.Fatalf("userB should not receive userA notification, got %+v", msg)
 	case <-time.After(50 * time.Millisecond):
 	}
@@ -48,7 +48,7 @@ func TestBrokerUserIsolationAndBroadcast(t *testing.T) {
 		Action:         "created",
 	})
 
-	for name, ch := range map[string]<-chan SSEMessage{"userA": chA, "userB": chB} {
+	for name, ch := range map[string]<-chan SSEMessage{"userA": subA.Events, "userB": subB.Events} {
 		select {
 		case msg := <-ch:
 			if msg.Type != "announcement" || msg.Event.AnnouncementID != annID {
@@ -62,11 +62,11 @@ func TestBrokerUserIsolationAndBroadcast(t *testing.T) {
 
 func TestBrokerCloseUnblocksSubscribers(t *testing.T) {
 	broker := NewBroker("", nil)
-	ch, _ := broker.Subscribe(uuid.New())
+	sub := broker.Subscribe(uuid.New())
 	broker.Close()
 
 	select {
-	case _, open := <-ch:
+	case _, open := <-sub.Events:
 		if open {
 			t.Fatal("expected subscriber channel to be closed")
 		}

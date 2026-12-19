@@ -321,32 +321,45 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch, unsubscribe := h.broker.Subscribe(principal.UserID)
-	defer unsubscribe()
+	sub := h.broker.Subscribe(principal.UserID)
+	defer sub.Close()
 
 	ticker := time.NewTicker(h.heartbeat)
 	defer ticker.Stop()
 
+	writeResync := func() bool {
+		if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+
 	for {
+		if sub.TakeResync() && !writeResync() {
+			return
+		}
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			if sub.TakeResync() {
+				if !writeResync() {
+					return
+				}
+				continue
+			}
 			if _, writeErr := fmt.Fprint(w, ": keepalive\n\n"); writeErr != nil {
 				return
 			}
 			if flushErr := rc.Flush(); flushErr != nil {
 				return
 			}
-		case msg, open := <-ch:
+		case msg, open := <-sub.Events:
 			if !open {
 				return
 			}
 			if msg.Type == "resync" {
-				if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
-					return
-				}
-				if flushErr := rc.Flush(); flushErr != nil {
+				if !writeResync() {
 					return
 				}
 				continue
