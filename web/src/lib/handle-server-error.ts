@@ -37,8 +37,13 @@ export function handleServerError(error: unknown) {
     requestId = error.requestId
   }
 
+  const toastId = isApiError(error)
+    ? `server-error:${error.status}:${error.code}:${errMsg}`
+    : `server-error:${errMsg}`
+
   if (requestId) {
     toast.error(errMsg, {
+      id: toastId,
       description: i18n.t('errors.requestId', {
         id: requestId,
         defaultValue: `Request ID: ${requestId}`,
@@ -47,5 +52,5 @@ export function handleServerError(error: unknown) {
     return
   }
 
-  toast.error(errMsg)
+  toast.error(errMsg, { id: toastId })
 }

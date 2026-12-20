@@ -39,6 +39,7 @@ describe('handleServerError', () => {
     handleServerError(error)
 
     expect(toastError).toHaveBeenCalledWith('Request validation failed', {
+      id: 'server-error:422:VALIDATION_FAILED:Request validation failed',
       description: 'Request ID: req-123',
     })
   })
@@ -51,7 +52,9 @@ describe('handleServerError', () => {
 
     handleServerError(error)
 
-    expect(toastError).toHaveBeenCalledWith('Invalid request')
+    expect(toastError).toHaveBeenCalledWith('Invalid request', {
+      id: 'server-error:400:BAD_REQUEST:Invalid request',
+    })
   })
 
   it('logs the error to the console in development', () => {
