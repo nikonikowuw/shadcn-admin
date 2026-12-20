@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -82,13 +84,38 @@ type DatabaseConfig struct {
 	AutoMigrate     bool          `koanf:"auto_migrate"`
 }
 
-// AuthConfig configures JWT issuance, refresh token TTL, and cookie security attributes.
+// AuthConfig configures JWT issuance, refresh token TTL, cookie security, and optional OAuth/OIDC login.
 type AuthConfig struct {
 	JWTSecret       string        `koanf:"jwt_secret" validate:"required,min=32"`
 	JWTIssuer       string        `koanf:"jwt_issuer" validate:"required"`
 	AccessTokenTTL  time.Duration `koanf:"access_token_ttl" validate:"required,gt=0"`
 	RefreshTokenTTL time.Duration `koanf:"refresh_token_ttl" validate:"required,gt=0"`
 	CookieSecure    bool          `koanf:"cookie_secure"`
+	OAuth           *OAuthConfig  `koanf:"oauth"`
+}
+
+// OAuthConfig configures optional third-party OAuth/OIDC login providers.
+type OAuthConfig struct {
+	Enabled              bool   `koanf:"enabled"`
+	CallbackBaseURL      string `koanf:"callback_base_url"`
+	FrontendRedirectBase string `koanf:"frontend_redirect_base"`
+	// EncryptionKey encrypts OAuth client secrets persisted via the admin console.
+	// When empty in development/test, a domain-separated key derived from jwt_secret is used.
+	EncryptionKey string                         `koanf:"encryption_key"`
+	Providers     map[string]OAuthProviderConfig `koanf:"providers"`
+}
+
+// OAuthProviderConfig configures a single OAuth/OIDC provider entry.
+// The map key identifies the provider in routes and user_identities.provider.
+type OAuthProviderConfig struct {
+	Enabled      bool     `koanf:"enabled"`
+	Type         string   `koanf:"type"`
+	DisplayName  string   `koanf:"display_name"`
+	ClientID     string   `koanf:"client_id"`
+	ClientSecret string   `koanf:"client_secret"`
+	IssuerURL    string   `koanf:"issuer_url"`
+	RedirectURL  string   `koanf:"redirect_url"`
+	Scopes       []string `koanf:"scopes"`
 }
 
 // TaskConfig configures the River-backed async task center, artifact storage, and SSE heartbeat.
@@ -165,6 +192,11 @@ func Default() Config {
 			AccessTokenTTL:  15 * time.Minute,
 			RefreshTokenTTL: 7 * 24 * time.Hour,
 			CookieSecure:    true,
+			OAuth: &OAuthConfig{
+				Enabled:              false,
+				FrontendRedirectBase: "/",
+				Providers:            map[string]OAuthProviderConfig{},
+			},
 		},
 		Task: TaskConfig{
 			WorkerEnabled:      true,
@@ -261,6 +293,9 @@ func Validate(cfg *Config) error {
 	if err := validateStorageConfig(&cfg.Storage); err != nil {
 		return err
 	}
+	if err := validateOAuthConfig(cfg.Auth.OAuth, cfg.App.Env == "production"); err != nil {
+		return err
+	}
 	if cfg.App.Env == "production" {
 		if !cfg.Auth.CookieSecure {
 			return errors.New("validate config: auth.cookie_secure must be true in production")
@@ -294,6 +329,93 @@ func validateStorageConfig(cfg *StorageConfig) error {
 		}
 	}
 	return nil
+}
+
+var oauthProviderKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// validateOAuthConfig verifies OAuth/OIDC settings only when auth.oauth.enabled is true
+// so deployments that do not use OAuth remain zero-config.
+func validateOAuthConfig(cfg *OAuthConfig, isProd bool) error {
+	if cfg == nil {
+		return nil
+	}
+	if key := strings.TrimSpace(cfg.EncryptionKey); key != "" && len(key) < 32 {
+		return errors.New("validate config: auth.oauth.encryption_key must be at least 32 characters")
+	}
+	if !cfg.Enabled {
+		return nil
+	}
+	if base := strings.TrimSpace(cfg.FrontendRedirectBase); base != "" {
+		if err := validateFrontendRedirectBase(base, isProd); err != nil {
+			return err
+		}
+	}
+	if base := strings.TrimSpace(cfg.CallbackBaseURL); base != "" {
+		if err := validateHTTPURL("auth.oauth.callback_base_url", base, isProd); err != nil {
+			return err
+		}
+	}
+	for key := range cfg.Providers {
+		p := cfg.Providers[key]
+		if !oauthProviderKeyRe.MatchString(key) {
+			return fmt.Errorf("validate config: auth.oauth.providers key %q must match %s", key, oauthProviderKeyRe.String())
+		}
+		if !p.Enabled {
+			continue
+		}
+		if strings.TrimSpace(p.ClientID) == "" || strings.TrimSpace(p.ClientSecret) == "" {
+			return fmt.Errorf("validate config: auth.oauth.providers.%s requires client_id and client_secret", key)
+		}
+		effType := strings.ToLower(strings.TrimSpace(p.Type))
+		if effType == "" {
+			switch key {
+			case "github":
+				effType = "github"
+			case "google":
+				effType = "oidc"
+			default:
+				return fmt.Errorf("validate config: auth.oauth.providers.%s.type is required", key)
+			}
+		}
+		if effType == "oidc" {
+			issuer := strings.TrimSpace(p.IssuerURL)
+			if issuer == "" && key == "google" {
+				issuer = "https://accounts.google.com"
+			}
+			if issuer == "" {
+				return fmt.Errorf("validate config: auth.oauth.providers.%s.issuer_url is required for oidc providers", key)
+			}
+			if err := validateHTTPURL("auth.oauth.providers."+key+".issuer_url", issuer, isProd); err != nil {
+				return err
+			}
+		}
+		if redirect := strings.TrimSpace(p.RedirectURL); redirect != "" {
+			if err := validateHTTPURL("auth.oauth.providers."+key+".redirect_url", redirect, isProd); err != nil {
+				return err
+			}
+		} else if strings.TrimSpace(cfg.CallbackBaseURL) == "" {
+			return fmt.Errorf("validate config: auth.oauth.callback_base_url or auth.oauth.providers.%s.redirect_url is required", key)
+		}
+	}
+	return nil
+}
+
+func validateHTTPURL(field, raw string, requireHTTPS bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("validate config: %s must be a valid http(s) URL", field)
+	}
+	if requireHTTPS && u.Scheme != "https" {
+		return fmt.Errorf("validate config: %s must use https in production", field)
+	}
+	return nil
+}
+
+func validateFrontendRedirectBase(raw string, requireHTTPS bool) error {
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return nil
+	}
+	return validateHTTPURL("auth.oauth.frontend_redirect_base", raw, requireHTTPS)
 }
 
 // validateTrustedProxies accepts only bare IPs or CIDR prefixes to keep proxy trust explicit and unambiguous.

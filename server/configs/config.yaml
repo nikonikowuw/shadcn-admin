@@ -42,6 +42,31 @@ auth:
   access_token_ttl: 15m
   refresh_token_ttl: 168h
   cookie_secure: false
+  # Optional OAuth/OIDC login (disabled by default).
+  # Built-in adapters: "github" and generic "oidc" (Google presets https://accounts.google.com).
+  # Add any standard OIDC provider (Keycloak, Authentik, Casdoor, Logto, etc.) with type: oidc.
+  oauth:
+    enabled: false
+    callback_base_url: http://localhost:5173
+    frontend_redirect_base: /
+    providers:
+      github:
+        enabled: false
+        type: github
+        display_name: GitHub
+        client_id: ''
+        client_secret: ''
+      google:
+        enabled: false
+        type: oidc
+        display_name: Google
+        issuer_url: https://accounts.google.com
+        client_id: ''
+        client_secret: ''
+        scopes:
+          - openid
+          - email
+          - profile
 
 task:
   worker_enabled: true

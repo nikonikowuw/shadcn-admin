@@ -169,3 +169,52 @@ func TestValidateStorageConfig(t *testing.T) {
 		t.Fatalf("expected complete s3 storage config to validate, got %v", err)
 	}
 }
+
+func TestValidateOAuthConfig(t *testing.T) {
+	cfg := validProductionConfig()
+	// Disabled OAuth skips provider validation completely.
+	cfg.Auth.OAuth.Enabled = false
+	cfg.Auth.OAuth.Providers = map[string]config.OAuthProviderConfig{
+		"github": {Enabled: true},
+	}
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("disabled oauth should ignore incomplete providers, got %v", err)
+	}
+
+	// Enabled OAuth requires https callback_base_url in production and credentials on enabled providers.
+	cfg.Auth.OAuth.Enabled = true
+	cfg.Auth.OAuth.CallbackBaseURL = "http://example.com"
+	cfg.Auth.OAuth.Providers = map[string]config.OAuthProviderConfig{
+		"github": {Enabled: true, Type: "github", ClientID: "id", ClientSecret: "secret"},
+	}
+	if err := config.Validate(&cfg); err == nil {
+		t.Fatal("expected non-https callback_base_url to fail in production")
+	}
+
+	cfg.Auth.OAuth.CallbackBaseURL = "https://example.com"
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected valid https github oauth config in production, got %v", err)
+	}
+
+	// Google defaults issuer_url to https://accounts.google.com, while custom oidc requires issuer_url.
+	cfg.Auth.OAuth.Providers["google"] = config.OAuthProviderConfig{
+		Enabled: true, Type: "oidc", ClientID: "gid", ClientSecret: "gsecret",
+	}
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected google oidc preset without explicit issuer_url to validate, got %v", err)
+	}
+
+	cfg.Auth.OAuth.Providers["corp_sso"] = config.OAuthProviderConfig{
+		Enabled: true, Type: "oidc", ClientID: "cid", ClientSecret: "csecret",
+	}
+	if err := config.Validate(&cfg); err == nil {
+		t.Fatal("expected custom oidc provider without issuer_url to fail validation")
+	}
+
+	cfg.Auth.OAuth.Providers["corp_sso"] = config.OAuthProviderConfig{
+		Enabled: true, Type: "oidc", IssuerURL: "https://sso.example.com", ClientID: "cid", ClientSecret: "csecret",
+	}
+	if err := config.Validate(&cfg); err != nil {
+		t.Fatalf("expected valid custom oidc config to validate, got %v", err)
+	}
+}
