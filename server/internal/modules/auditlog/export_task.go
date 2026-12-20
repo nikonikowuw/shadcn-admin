@@ -172,7 +172,7 @@ func (w *OperationLogExportWorker) streamOperationLogsCSV(
 
 	csvWriter := csv.NewWriter(dst)
 	header := []string{
-		"id", "created_at", "request_id", "user_id", "user_role",
+		"id", "created_at", "request_id", "user_id", "actor_email", "user_role",
 		"module", "action", "method", "path", "query",
 		"status_code", "latency_ms", "client_ip", "error_message",
 	}
@@ -210,6 +210,7 @@ func (w *OperationLogExportWorker) streamOperationLogsCSV(
 				row.CreatedAt.UTC().Format(time.RFC3339),
 				escapeCSVCell(row.RequestID),
 				userIDStr,
+				escapeCSVCell(row.ActorEmail),
 				escapeCSVCell(row.UserRole),
 				escapeCSVCell(row.Module),
 				escapeCSVCell(row.Action),

@@ -218,6 +218,7 @@ type OperationLog struct {
 	RequestBody  string             `json:"request_body"`
 	ErrorMessage string             `json:"error_message"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ActorEmail   string             `json:"actor_email"`
 }
 
 type Permission struct {

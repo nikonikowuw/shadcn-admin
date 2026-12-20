@@ -222,6 +222,12 @@ export function OperationLogDetailSheet({
                 copyLabel={t('system.auditLogs.copy')}
               />
               <InfoRow
+                label={t('system.auditLogs.detail.actorEmail')}
+                value={log.actor_email || '-'}
+                copyable={log.actor_email || undefined}
+                copyLabel={t('system.auditLogs.copy')}
+              />
+              <InfoRow
                 label={t('system.auditLogs.detail.userRole')}
                 value={getRoleLabel(t, log.user_role)}
               />

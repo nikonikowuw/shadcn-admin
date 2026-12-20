@@ -219,6 +219,7 @@
       "loginTitle": "登录日志详情",
       "requestId": "请求 ID",
       "userId": "用户 ID",
+      "actorEmail": "操作人邮箱",
       "userRole": "角色",
       "query": "查询参数",
       "userAgent": "User-Agent",

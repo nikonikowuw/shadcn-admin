@@ -12,6 +12,7 @@ type OperationLogDTO struct {
 	RequestID    string     `json:"request_id"`
 	UserID       *uuid.UUID `json:"user_id"`
 	UserRole     string     `json:"user_role"`
+	ActorEmail   string     `json:"actor_email"`
 	Module       string     `json:"module"`
 	Action       string     `json:"action"`
 	Method       string     `json:"method"`

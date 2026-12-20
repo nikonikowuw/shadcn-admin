@@ -99,6 +99,7 @@ const sampleOperationLogs: OperationLogItem[] = [
     request_id: 'req-op-1',
     user_id: 'user-1',
     user_role: 'admin',
+    actor_email: 'admin@example.com',
     module: 'users',
     action: 'create',
     method: 'POST',

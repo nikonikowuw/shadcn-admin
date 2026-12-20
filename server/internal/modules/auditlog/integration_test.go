@@ -172,3 +172,50 @@ func TestIntegrationRepoSearchEscapeUTF8AndPurge(t *testing.T) {
 		t.Fatalf("recent login log should still exist: %v", err)
 	}
 }
+
+func TestIntegrationOperationLogActorEmailSurvivesUserDeletion(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	repo := NewRepo(pool)
+
+	userID := uuid.Must(uuid.NewV7())
+	opID := uuid.Must(uuid.NewV7())
+	email := "actor-" + uuid.NewString()[:8] + "@example.com"
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM operation_logs WHERE id = $1", opID)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", userID)
+	})
+
+	if _, err := pool.Exec(ctx,
+		"INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'Actor')",
+		userID, email,
+	); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	if err := repo.InsertOperationLog(ctx, &auditlogdb.InsertOperationLogParams{
+		ID:         opID,
+		UserID:     &userID,
+		Module:     "users",
+		Action:     "update",
+		Method:     "PATCH",
+		Path:       "/api/v1/users/" + userID.String(),
+		StatusCode: 200,
+		CreatedAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("InsertOperationLog: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID); err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+
+	got, err := repo.GetOperationLogByID(ctx, opID)
+	if err != nil {
+		t.Fatalf("GetOperationLogByID: %v", err)
+	}
+	if got.UserID != nil || got.ActorEmail != email {
+		t.Fatalf("expected user_id=nil actor_email=%q, got user_id=%v actor_email=%q", email, got.UserID, got.ActorEmail)
+	}
+}

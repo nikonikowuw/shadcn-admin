@@ -45,6 +45,7 @@ func (r *Repo) GetOperationLogByID(ctx context.Context, id uuid.UUID) (Operation
 		RequestID:    row.RequestID,
 		UserID:       row.UserID,
 		UserRole:     row.UserRole,
+		ActorEmail:   row.ActorEmail,
 		Module:       row.Module,
 		Action:       row.Action,
 		Method:       row.Method,
@@ -76,7 +77,7 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 	args["offset"] = (f.Page - 1) * f.Limit
 	listSQL := fmt.Sprintf(`
 		SELECT
-			id, request_id, user_id, user_role, module, action, method, path,
+			id, request_id, user_id, user_role, actor_email, module, action, method, path,
 			query, status_code, latency_ms, client_ip, user_agent, request_body,
 			error_message, created_at
 		FROM operation_logs
@@ -95,7 +96,7 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 	for rows.Next() {
 		var item OperationLogDTO
 		if err := rows.Scan(
-			&item.ID, &item.RequestID, &item.UserID, &item.UserRole,
+			&item.ID, &item.RequestID, &item.UserID, &item.UserRole, &item.ActorEmail,
 			&item.Module, &item.Action, &item.Method, &item.Path,
 			&item.Query, &item.StatusCode, &item.LatencyMs, &item.ClientIP,
 			&item.UserAgent, &item.RequestBody, &item.ErrorMessage, &item.CreatedAt,
@@ -134,7 +135,7 @@ func (r *Repo) ListOperationLogsBatch(ctx context.Context, f *OperationLogFilter
 
 	listSQL := fmt.Sprintf(`
 		SELECT
-			id, request_id, user_id, user_role, module, action, method, path,
+			id, request_id, user_id, user_role, actor_email, module, action, method, path,
 			query, status_code, latency_ms, client_ip, user_agent, request_body,
 			error_message, created_at
 		FROM operation_logs
@@ -153,7 +154,7 @@ func (r *Repo) ListOperationLogsBatch(ctx context.Context, f *OperationLogFilter
 	for rows.Next() {
 		var item OperationLogDTO
 		if err := rows.Scan(
-			&item.ID, &item.RequestID, &item.UserID, &item.UserRole,
+			&item.ID, &item.RequestID, &item.UserID, &item.UserRole, &item.ActorEmail,
 			&item.Module, &item.Action, &item.Method, &item.Path,
 			&item.Query, &item.StatusCode, &item.LatencyMs, &item.ClientIP,
 			&item.UserAgent, &item.RequestBody, &item.ErrorMessage, &item.CreatedAt,

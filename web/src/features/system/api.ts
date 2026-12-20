@@ -52,6 +52,7 @@ export interface OperationLogItem {
   request_id: string
   user_id: string | null
   user_role: string
+  actor_email: string
   module: string
   action: string
   method: string

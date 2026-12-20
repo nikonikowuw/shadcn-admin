@@ -219,6 +219,7 @@
       "loginTitle": "Login Log Detail",
       "requestId": "Request ID",
       "userId": "User ID",
+      "actorEmail": "Actor Email",
       "userRole": "Role",
       "query": "Query",
       "userAgent": "User Agent",
