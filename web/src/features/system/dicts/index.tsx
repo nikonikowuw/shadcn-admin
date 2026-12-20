@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -24,8 +24,9 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -120,7 +121,10 @@ export function SystemDictsPage() {
         />
       ),
       cell: ({ row }) => (
-        <span className='block max-w-[260px] truncate text-xs text-muted-foreground'>
+        <span
+          className='block max-w-[260px] truncate text-xs text-muted-foreground'
+          title={row.original.description || undefined}
+        >
           {row.original.description || '-'}
         </span>
       ),
@@ -143,21 +147,18 @@ export function SystemDictsPage() {
       id: 'manage-items',
       header: () => t('system.dicts.manageItems'),
       cell: ({ row }) => (
-        <Button
-          variant='link'
-          size='sm'
-          className='h-auto px-0'
+        <Link
+          to='/system/dicts/$typeId'
+          params={{ typeId: row.original.id }}
           aria-label={`${t('system.dicts.manageItems')}: ${row.original.name}`}
-          onClick={() =>
-            void navigate({
-              to: '/system/dicts/$typeId',
-              params: { typeId: row.original.id },
-            })
-          }
+          className={cn(
+            buttonVariants({ variant: 'link', size: 'sm' }),
+            'h-auto px-0'
+          )}
         >
           {t('system.dicts.manageItems')}
           <ChevronRight aria-hidden='true' className='ms-1 size-4' />
-        </Button>
+        </Link>
       ),
     },
     {
@@ -302,6 +303,7 @@ export function SystemDictsPage() {
     label: t(`system.common.${status}`),
     value: status,
   }))
+  const isFiltered = globalFilter.trim().length > 0 || columnFilters.length > 0
 
   return (
     <>
@@ -329,9 +331,6 @@ export function SystemDictsPage() {
         </div>
 
         <div className='flex flex-1 flex-col gap-4'>
-          <h3 className='text-lg font-semibold tracking-tight'>
-            {t('system.dicts.typesSectionTitle')}
-          </h3>
           <DataTableToolbar
             table={typesTable}
             searchPlaceholder={t('system.dicts.searchTypePlaceholder')}
@@ -415,14 +414,16 @@ export function SystemDictsPage() {
                       colSpan={typeColumns.length}
                       className='h-24 text-center text-muted-foreground'
                     >
-                      {t('system.dicts.emptyTypes')}
+                      {isFiltered
+                        ? t('system.dicts.emptyTypesFiltered')
+                        : t('system.dicts.emptyTypes')}
                     </TableCell>
                   </TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
-          <DataTablePagination table={typesTable} />
+          <DataTablePagination table={typesTable} className='mt-auto' />
         </div>
 
         {createOpen && (
@@ -432,7 +433,6 @@ export function SystemDictsPage() {
             isPending={createMutation.isPending}
             onClose={() => setCreateOpen(false)}
             onCreate={(body) => createMutation.mutate(body)}
-            onUpdate={() => undefined}
           />
         )}
 
@@ -444,14 +444,15 @@ export function SystemDictsPage() {
             initial={editType}
             isPending={updateMutation.isPending}
             onClose={() => setEditType(null)}
-            onCreate={() => undefined}
             onUpdate={(id, body) => updateMutation.mutate({ id, body })}
           />
         )}
 
         <ConfirmDialog
           open={!!deleteType}
-          onOpenChange={(open) => !open && setDeleteType(null)}
+          onOpenChange={(open) => {
+            if (!open && !deleteMutation.isPending) setDeleteType(null)
+          }}
           title={t('system.common.delete')}
           desc={t('system.dicts.confirmDeleteType', {
             name: deleteType?.name ?? '',

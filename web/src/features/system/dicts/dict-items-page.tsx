@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,23 +54,17 @@ import { Main } from '@/components/layout/main'
 import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
-import { sysconfigApi, type DictColor, type DictItem } from '../sysconfig-api'
+import { sysconfigApi, type DictItem } from '../sysconfig-api'
 import { DictItemDialog } from './components/dict-dialogs'
-import { STATUS_FILTER_VALUES, matchesDictStatusFilter } from './table-utils'
-
-const COLOR_DOT_CLASSES: Record<Exclude<DictColor, ''>, string> = {
-  slate: 'bg-slate-500',
-  blue: 'bg-blue-500',
-  emerald: 'bg-emerald-500',
-  amber: 'bg-amber-500',
-  rose: 'bg-rose-500',
-  violet: 'bg-violet-500',
-}
+import {
+  DICT_COLOR_DOT_CLASSES,
+  STATUS_FILTER_VALUES,
+  matchesDictStatusFilter,
+} from './table-utils'
 
 export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const canRead = usePermission('dict:read')
   const canUpdate = usePermission('dict:update')
   const canDelete = usePermission('dict:delete')
@@ -89,6 +83,8 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   })
   const dictType = typesQuery.data?.find((item) => item.id === typeId)
 
+  // Gate item fetch on the resolved type to avoid spurious 404 toasts on invalid IDs
+  // while the backend exposes list-by-type without a standalone get-type-by-id endpoint.
   const itemsQuery = useQuery({
     queryKey: ['system-dict-items', typeId],
     queryFn: () => sysconfigApi.listDictItems(typeId),
@@ -107,24 +103,34 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
           title={t('system.dicts.label')}
         />
       ),
-      cell: ({ row }) => (
-        <div className='flex items-center gap-2'>
-          {row.original.color && (
-            <span
-              className={cn(
-                'h-2.5 w-2.5 rounded-full',
-                COLOR_DOT_CLASSES[row.original.color]
-              )}
-            />
-          )}
-          <span className='font-medium'>{row.original.label}</span>
-          {row.original.is_system && (
-            <Badge variant='outline' className='text-[10px]'>
-              {t('system.dicts.systemBadge')}
-            </Badge>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const colorLabel = row.original.color
+          ? t(`system.dicts.colors.${row.original.color}`)
+          : ''
+        return (
+          <div className='flex items-center gap-2'>
+            {row.original.color && (
+              <>
+                <span
+                  aria-hidden='true'
+                  title={colorLabel}
+                  className={cn(
+                    'h-2.5 w-2.5 shrink-0 rounded-full',
+                    DICT_COLOR_DOT_CLASSES[row.original.color]
+                  )}
+                />
+                <span className='sr-only'>{colorLabel}</span>
+              </>
+            )}
+            <span className='font-medium'>{row.original.label}</span>
+            {row.original.is_system && (
+              <Badge variant='outline' className='text-[10px]'>
+                {t('system.dicts.systemBadge')}
+              </Badge>
+            )}
+          </div>
+        )
+      },
     },
     {
       accessorKey: 'value',
@@ -273,12 +279,12 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   const createMutation = useMutation({
     mutationFn: (body: Parameters<typeof sysconfigApi.createDictItem>[1]) =>
       sysconfigApi.createDictItem(typeId, body),
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast.success(t('system.dicts.itemCreated'))
       setCreateOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['system-dict-types'] })
       void queryClient.invalidateQueries({
-        queryKey: ['system-dict-items', typeId],
+        queryKey: ['system-dict-items', created.type_id],
       })
     },
   })
@@ -301,13 +307,14 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => sysconfigApi.deleteDictItem(id),
-    onSuccess: () => {
+    mutationFn: ({ id }: { id: string; itemTypeId: string }) =>
+      sysconfigApi.deleteDictItem(id),
+    onSuccess: (_data, variables) => {
       toast.success(t('system.dicts.itemDeleted'))
       setDeleteItem(null)
       void queryClient.invalidateQueries({ queryKey: ['system-dict-types'] })
       void queryClient.invalidateQueries({
-        queryKey: ['system-dict-items', typeId],
+        queryKey: ['system-dict-items', variables.itemTypeId],
       })
     },
   })
@@ -318,6 +325,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
     label: t(`system.common.${status}`),
     value: status,
   }))
+  const isFiltered = globalFilter.trim().length > 0 || columnFilters.length > 0
 
   return (
     <>
@@ -327,25 +335,26 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
       </Header>
 
       <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
-        <nav
-          aria-label={t('system.dicts.title')}
-          className='flex items-center gap-1 text-sm'
-        >
-          <Button
-            variant='link'
-            size='sm'
-            className='h-auto px-0'
-            onClick={() => void navigate({ to: '/system/dicts' })}
-          >
-            {t('system.dicts.title')}
-          </Button>
-          <ChevronRight
-            aria-hidden='true'
-            className='size-4 text-muted-foreground'
-          />
-          <span aria-current='page' className='font-medium text-foreground'>
-            {dictType?.name ?? t('system.dicts.itemsSectionTitle')}
-          </span>
+        <nav aria-label={t('system.dicts.title')}>
+          <ol className='flex items-center gap-1 text-sm'>
+            <li>
+              <Link
+                to='/system/dicts'
+                className={cn(
+                  buttonVariants({ variant: 'link', size: 'sm' }),
+                  'h-auto px-0'
+                )}
+              >
+                {t('system.dicts.title')}
+              </Link>
+            </li>
+            <li aria-hidden='true' className='flex items-center'>
+              <ChevronRight className='size-4 text-muted-foreground' />
+            </li>
+            <li aria-current='page' className='font-medium text-foreground'>
+              {dictType?.name ?? t('system.dicts.itemsSectionTitle')}
+            </li>
+          </ol>
         </nav>
 
         {typesQuery.isLoading ? (
@@ -406,9 +415,6 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
               </PermissionGuard>
             </div>
 
-            <h3 className='text-lg font-semibold tracking-tight'>
-              {t('system.dicts.itemsSectionTitle')}
-            </h3>
             <DataTableToolbar
               table={itemsTable}
               searchPlaceholder={t('system.dicts.searchItemPlaceholder')}
@@ -492,7 +498,9 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                         colSpan={itemColumns.length}
                         className='h-24 text-center text-muted-foreground'
                       >
-                        {t('system.dicts.emptyItems')}
+                        {isFiltered
+                          ? t('system.dicts.emptyItemsFiltered')
+                          : t('system.dicts.emptyItems')}
                       </TableCell>
                     </TableRow>
                   )}
@@ -510,7 +518,6 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
             isPending={createMutation.isPending}
             onClose={() => setCreateOpen(false)}
             onCreate={(body) => createMutation.mutate(body)}
-            onUpdate={() => undefined}
           />
         )}
 
@@ -522,14 +529,15 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
             initial={editItem}
             isPending={updateMutation.isPending}
             onClose={() => setEditItem(null)}
-            onCreate={() => undefined}
             onUpdate={(id, body) => updateMutation.mutate({ id, body })}
           />
         )}
 
         <ConfirmDialog
           open={!!deleteItem}
-          onOpenChange={(open) => !open && setDeleteItem(null)}
+          onOpenChange={(open) => {
+            if (!open && !deleteMutation.isPending) setDeleteItem(null)
+          }}
           title={t('system.common.delete')}
           desc={t('system.dicts.confirmDeleteItem', {
             label: deleteItem?.label ?? '',
@@ -539,7 +547,12 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
           destructive
           isLoading={deleteMutation.isPending}
           handleConfirm={() => {
-            if (deleteItem) deleteMutation.mutate(deleteItem.id)
+            if (deleteItem) {
+              deleteMutation.mutate({
+                id: deleteItem.id,
+                itemTypeId: deleteItem.type_id,
+              })
+            }
           }}
         />
       </Main>

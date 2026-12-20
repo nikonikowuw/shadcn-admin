@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -18,52 +21,51 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { DictColor, DictItem, DictTypeItem } from '../../sysconfig-api'
+import { DICT_COLOR_DOT_CLASSES, DICT_COLOR_OPTIONS } from '../table-utils'
 
 const DICT_CODE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,63}$/
 const INTEGER_PATTERN = /^-?\d+$/
 const INT32_MIN = -2147483648
 const INT32_MAX = 2147483647
-const COLOR_OPTIONS: Exclude<DictColor, ''>[] = [
-  'slate',
-  'blue',
-  'emerald',
-  'amber',
-  'rose',
-  'violet',
-]
 const NONE_COLOR = '__none__'
 
-export function DictTypeDialog({
-  open,
-  mode,
-  initial,
-  isPending,
-  onClose,
-  onCreate,
-  onUpdate,
-}: {
+type DictTypeCreateBody = {
+  code: string
+  name: string
+  description: string
+  status: 'active' | 'disabled'
+}
+
+type DictTypeUpdateBody = {
+  name: string
+  description: string
+  status: 'active' | 'disabled'
+}
+
+type DictTypeDialogProps = {
   open: boolean
-  mode: 'create' | 'edit'
-  initial?: DictTypeItem | null
   isPending: boolean
   onClose: () => void
-  onCreate: (body: {
-    code: string
-    name: string
-    description: string
-    status: 'active' | 'disabled'
-  }) => void
-  onUpdate: (
-    id: string,
-    body: {
-      name: string
-      description: string
-      status: 'active' | 'disabled'
+} & (
+  | {
+      mode: 'create'
+      initial?: undefined
+      onCreate: (body: DictTypeCreateBody) => void
     }
-  ) => void
-}) {
+  | {
+      mode: 'edit'
+      initial: DictTypeItem
+      onUpdate: (id: string, body: DictTypeUpdateBody) => void
+    }
+)
+
+type DictTypeField = 'code' | 'name'
+
+export function DictTypeDialog(props: DictTypeDialogProps) {
+  const { open, isPending, onClose } = props
   const { t } = useTranslation()
-  const isEdit = mode === 'edit' && !!initial
+  const isEdit = props.mode === 'edit'
+  const initial = isEdit ? props.initial : undefined
   const isSystem = isEdit && !!initial?.is_system
 
   const [code, setCode] = useState(initial?.code ?? '')
@@ -72,36 +74,54 @@ export function DictTypeDialog({
   const [status, setStatus] = useState<'active' | 'disabled'>(
     initial?.status ?? 'active'
   )
-  const [error, setError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Partial<Record<DictTypeField, string>>>(
+    {}
+  )
+
+  const clearFieldError = (field: DictTypeField) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setError(null)
+    if (isPending) return
+
+    const nextErrors: Partial<Record<DictTypeField, string>> = {}
+    const trimmedCode = code.trim()
+    const trimmedName = name.trim()
+
     if (!isEdit) {
-      const trimmedCode = code.trim()
       if (!trimmedCode) {
-        setError(t('system.dicts.validation.codeRequired'))
-        return
-      }
-      if (!DICT_CODE_PATTERN.test(trimmedCode)) {
-        setError(t('system.dicts.validation.codeInvalid'))
-        return
+        nextErrors.code = t('system.dicts.validation.codeRequired')
+      } else if (!DICT_CODE_PATTERN.test(trimmedCode)) {
+        nextErrors.code = t('system.dicts.validation.codeInvalid')
       }
     }
-    if (!name.trim()) {
-      setError(t('system.dicts.validation.nameRequired'))
+    if (!trimmedName) {
+      nextErrors.name = t('system.dicts.validation.nameRequired')
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors)
       return
     }
-    if (isEdit && initial) {
-      onUpdate(initial.id, {
-        name: name.trim(),
+
+    setErrors({})
+    if (props.mode === 'edit') {
+      props.onUpdate(props.initial.id, {
+        name: trimmedName,
         description: description.trim(),
         status,
       })
     } else {
-      onCreate({
-        code: code.trim(),
-        name: name.trim(),
+      props.onCreate({
+        code: trimmedCode,
+        name: trimmedName,
         description: description.trim(),
         status,
       })
@@ -109,7 +129,12 @@ export function DictTypeDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !isPending) onClose()
+      }}
+    >
       <DialogContent className='sm:max-w-md'>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
@@ -118,6 +143,11 @@ export function DictTypeDialog({
                 ? t('system.dicts.editTypeTitle')
                 : t('system.dicts.createTypeTitle')}
             </DialogTitle>
+            <DialogDescription>
+              {isEdit
+                ? t('system.dicts.editTypeDescription')
+                : t('system.dicts.createTypeDescription')}
+            </DialogDescription>
           </DialogHeader>
           <div className='grid gap-4 py-4'>
             <div className='grid gap-2'>
@@ -125,20 +155,48 @@ export function DictTypeDialog({
               <Input
                 id='dict-code'
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  clearFieldError('code')
+                }}
                 disabled={isEdit}
                 maxLength={64}
+                aria-invalid={errors.code ? true : undefined}
+                aria-describedby={errors.code ? 'dict-code-error' : undefined}
                 className='font-mono'
               />
+              {errors.code && (
+                <p
+                  id='dict-code-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.code}
+                </p>
+              )}
             </div>
             <div className='grid gap-2'>
               <Label htmlFor='dict-name'>{t('system.dicts.name')}</Label>
               <Input
                 id='dict-name'
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  clearFieldError('name')
+                }}
                 maxLength={100}
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? 'dict-name-error' : undefined}
               />
+              {errors.name && (
+                <p
+                  id='dict-name-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.name}
+                </p>
+              )}
             </div>
             <div className='grid gap-2'>
               <Label htmlFor='dict-desc'>
@@ -176,17 +234,23 @@ export function DictTypeDialog({
                 </p>
               )}
             </div>
-            {error && (
-              <p role='alert' className='text-xs text-destructive'>
-                {error}
-              </p>
-            )}
           </div>
           <DialogFooter>
-            <Button type='button' variant='outline' onClick={onClose}>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={isPending}
+              onClick={onClose}
+            >
               {t('system.common.cancel')}
             </Button>
             <Button type='submit' disabled={isPending}>
+              {isPending && (
+                <Loader2
+                  aria-hidden='true'
+                  className='me-1.5 h-4 w-4 animate-spin'
+                />
+              )}
               {isEdit ? t('system.common.save') : t('system.common.create')}
             </Button>
           </DialogFooter>
@@ -196,42 +260,39 @@ export function DictTypeDialog({
   )
 }
 
-export function DictItemDialog({
-  open,
-  mode,
-  initial,
-  isPending,
-  onClose,
-  onCreate,
-  onUpdate,
-}: {
+type DictItemPayload = {
+  label: string
+  value: string
+  color: DictColor
+  sort_order: number
+  status: 'active' | 'disabled'
+  remark: string
+}
+
+type DictItemDialogProps = {
   open: boolean
-  mode: 'create' | 'edit'
-  initial?: DictItem | null
   isPending: boolean
   onClose: () => void
-  onCreate: (body: {
-    label: string
-    value: string
-    color: DictColor
-    sort_order: number
-    status: 'active' | 'disabled'
-    remark: string
-  }) => void
-  onUpdate: (
-    id: string,
-    body: {
-      label: string
-      value: string
-      color: DictColor
-      sort_order: number
-      status: 'active' | 'disabled'
-      remark: string
+} & (
+  | {
+      mode: 'create'
+      initial?: undefined
+      onCreate: (body: DictItemPayload) => void
     }
-  ) => void
-}) {
+  | {
+      mode: 'edit'
+      initial: DictItem
+      onUpdate: (id: string, body: DictItemPayload) => void
+    }
+)
+
+type DictItemField = 'label' | 'value' | 'sortOrder'
+
+export function DictItemDialog(props: DictItemDialogProps) {
+  const { open, isPending, onClose } = props
   const { t } = useTranslation()
-  const isEdit = mode === 'edit' && !!initial
+  const isEdit = props.mode === 'edit'
+  const initial = isEdit ? props.initial : undefined
   const isSystem = isEdit && !!initial?.is_system
 
   const [label, setLabel] = useState(initial?.label ?? '')
@@ -242,50 +303,78 @@ export function DictItemDialog({
     initial?.status ?? 'active'
   )
   const [remark, setRemark] = useState(initial?.remark ?? '')
-  const [error, setError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Partial<Record<DictItemField, string>>>(
+    {}
+  )
+
+  const clearFieldError = (field: DictItemField) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    setError(null)
-    if (!label.trim()) {
-      setError(t('system.dicts.validation.labelRequired'))
-      return
+    if (isPending) return
+
+    const nextErrors: Partial<Record<DictItemField, string>> = {}
+    const trimmedLabel = label.trim()
+    const trimmedValue = value.trim()
+
+    if (!trimmedLabel) {
+      nextErrors.label = t('system.dicts.validation.labelRequired')
     }
-    if (!value.trim()) {
-      setError(t('system.dicts.validation.valueRequired'))
-      return
+    if (!trimmedValue) {
+      nextErrors.value = t('system.dicts.validation.valueRequired')
     }
+
     const trimmedSort = sortOrder.trim()
     let parsedSort = 0
     if (trimmedSort !== '') {
       if (!INTEGER_PATTERN.test(trimmedSort)) {
-        setError(t('system.dicts.validation.sortOrderInvalid'))
-        return
+        nextErrors.sortOrder = t('system.dicts.validation.sortOrderInvalid')
+      } else {
+        const n = Number(trimmedSort)
+        if (!Number.isSafeInteger(n) || n < INT32_MIN || n > INT32_MAX) {
+          nextErrors.sortOrder = t('system.dicts.validation.sortOrderInvalid')
+        } else {
+          // Normalize "-0" to 0 so payloads stay canonical.
+          parsedSort = n === 0 ? 0 : n
+        }
       }
-      const n = Number(trimmedSort)
-      if (!Number.isSafeInteger(n) || n < INT32_MIN || n > INT32_MAX) {
-        setError(t('system.dicts.validation.sortOrderInvalid'))
-        return
-      }
-      parsedSort = n
     }
-    const payload = {
-      label: label.trim(),
-      value: value.trim(),
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors)
+      return
+    }
+
+    setErrors({})
+    const payload: DictItemPayload = {
+      label: trimmedLabel,
+      value: trimmedValue,
       color,
       sort_order: parsedSort,
       status,
       remark: remark.trim(),
     }
-    if (isEdit && initial) {
-      onUpdate(initial.id, payload)
+    if (props.mode === 'edit') {
+      props.onUpdate(props.initial.id, payload)
     } else {
-      onCreate(payload)
+      props.onCreate(payload)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !isPending) onClose()
+      }}
+    >
       <DialogContent className='sm:max-w-md'>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
@@ -294,6 +383,11 @@ export function DictItemDialog({
                 ? t('system.dicts.editItemTitle')
                 : t('system.dicts.createItemTitle')}
             </DialogTitle>
+            <DialogDescription>
+              {isEdit
+                ? t('system.dicts.editItemDescription')
+                : t('system.dicts.createItemDescription')}
+            </DialogDescription>
           </DialogHeader>
           <div className='grid gap-4 py-4'>
             <div className='grid grid-cols-2 gap-3'>
@@ -302,20 +396,52 @@ export function DictItemDialog({
                 <Input
                   id='item-label'
                   value={label}
-                  onChange={(e) => setLabel(e.target.value)}
+                  onChange={(e) => {
+                    setLabel(e.target.value)
+                    clearFieldError('label')
+                  }}
                   maxLength={100}
+                  aria-invalid={errors.label ? true : undefined}
+                  aria-describedby={
+                    errors.label ? 'item-label-error' : undefined
+                  }
                 />
+                {errors.label && (
+                  <p
+                    id='item-label-error'
+                    role='alert'
+                    className='text-xs text-destructive'
+                  >
+                    {errors.label}
+                  </p>
+                )}
               </div>
               <div className='grid gap-2'>
                 <Label htmlFor='item-value'>{t('system.dicts.value')}</Label>
                 <Input
                   id='item-value'
                   value={value}
-                  onChange={(e) => setValue(e.target.value)}
+                  onChange={(e) => {
+                    setValue(e.target.value)
+                    clearFieldError('value')
+                  }}
                   disabled={isSystem}
                   maxLength={64}
+                  aria-invalid={errors.value ? true : undefined}
+                  aria-describedby={
+                    errors.value ? 'item-value-error' : undefined
+                  }
                   className='font-mono'
                 />
+                {errors.value && (
+                  <p
+                    id='item-value-error'
+                    role='alert'
+                    className='text-xs text-destructive'
+                  >
+                    {errors.value}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -335,9 +461,18 @@ export function DictItemDialog({
                     <SelectItem value={NONE_COLOR}>
                       {t('system.dicts.noColor')}
                     </SelectItem>
-                    {COLOR_OPTIONS.map((c) => (
+                    {DICT_COLOR_OPTIONS.map((c) => (
                       <SelectItem key={c} value={c}>
-                        {t(`system.dicts.colors.${c}`)}
+                        <span className='flex items-center gap-2'>
+                          <span
+                            aria-hidden='true'
+                            className={cn(
+                              'h-2.5 w-2.5 shrink-0 rounded-full',
+                              DICT_COLOR_DOT_CLASSES[c]
+                            )}
+                          />
+                          <span>{t(`system.dicts.colors.${c}`)}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -350,8 +485,24 @@ export function DictItemDialog({
                   type='text'
                   inputMode='numeric'
                   value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value)}
+                  onChange={(e) => {
+                    setSortOrder(e.target.value)
+                    clearFieldError('sortOrder')
+                  }}
+                  aria-invalid={errors.sortOrder ? true : undefined}
+                  aria-describedby={
+                    errors.sortOrder ? 'item-sort-error' : undefined
+                  }
                 />
+                {errors.sortOrder && (
+                  <p
+                    id='item-sort-error'
+                    role='alert'
+                    className='text-xs text-destructive'
+                  >
+                    {errors.sortOrder}
+                  </p>
+                )}
               </div>
               <div className='grid gap-2'>
                 <Label htmlFor='item-status'>{t('system.common.status')}</Label>
@@ -390,18 +541,23 @@ export function DictItemDialog({
                 maxLength={255}
               />
             </div>
-
-            {error && (
-              <p role='alert' className='text-xs text-destructive'>
-                {error}
-              </p>
-            )}
           </div>
           <DialogFooter>
-            <Button type='button' variant='outline' onClick={onClose}>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={isPending}
+              onClick={onClose}
+            >
               {t('system.common.cancel')}
             </Button>
             <Button type='submit' disabled={isPending}>
+              {isPending && (
+                <Loader2
+                  aria-hidden='true'
+                  className='me-1.5 h-4 w-4 animate-spin'
+                />
+              )}
               {isEdit ? t('system.common.save') : t('system.common.create')}
             </Button>
           </DialogFooter>
