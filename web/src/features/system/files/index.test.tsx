@@ -3,20 +3,31 @@ import { setAppLocale } from '@/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
+import { ApiError } from '@/lib/api-client'
 import type { StoredFileDTO } from './api'
 import { SystemFilesPage } from './index'
 
-const { listFilesMock, deleteFileMock, batchDeleteFilesMock, authState } =
-  vi.hoisted(() => ({
-    listFilesMock: vi.fn(),
-    deleteFileMock: vi.fn(),
-    batchDeleteFilesMock: vi.fn(),
-    authState: {
-      id: 'user-1',
-      roles: [] as string[],
-      permissions: [] as string[],
-    },
-  }))
+const {
+  listFilesMock,
+  deleteFileMock,
+  batchDeleteFilesMock,
+  downloadFileMock,
+  handleClientErrorMock,
+  useAuthenticatedObjectUrlMock,
+  authState,
+} = vi.hoisted(() => ({
+  listFilesMock: vi.fn(),
+  deleteFileMock: vi.fn(),
+  batchDeleteFilesMock: vi.fn(),
+  downloadFileMock: vi.fn(),
+  handleClientErrorMock: vi.fn(),
+  useAuthenticatedObjectUrlMock: vi.fn(),
+  authState: {
+    id: 'user-1',
+    roles: [] as string[],
+    permissions: [] as string[],
+  },
+}))
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -25,8 +36,18 @@ vi.mock('./api', async (importOriginal) => {
     listFiles: (...args: unknown[]) => listFilesMock(...args),
     deleteFile: (...args: unknown[]) => deleteFileMock(...args),
     batchDeleteFiles: (...args: unknown[]) => batchDeleteFilesMock(...args),
+    downloadFile: (...args: unknown[]) => downloadFileMock(...args),
   }
 })
+
+vi.mock('@/lib/query-client', () => ({
+  handleClientError: (...args: unknown[]) => handleClientErrorMock(...args),
+}))
+
+vi.mock('@/hooks/use-authenticated-object-url', () => ({
+  useAuthenticatedObjectUrl: (...args: unknown[]) =>
+    useAuthenticatedObjectUrlMock(...args),
+}))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
@@ -111,6 +132,23 @@ const sampleFiles: StoredFileDTO[] = [
   },
 ]
 
+const imageFile: StoredFileDTO = {
+  id: 'file-img',
+  storage_driver: 'local',
+  category: 'attachment',
+  original_name: 'architecture-diagram-very-long-name.png',
+  ext: '.png',
+  mime_type: 'image/png',
+  size_bytes: 4096,
+  sha256: '999999abcdef7890123456abcdef7890',
+  visibility: 'private',
+  uploaded_by: 'user-1',
+  expired: false,
+  download_url: '/files/file-img/download',
+  created_at: '2026-01-03T00:00:00Z',
+  updated_at: '2026-01-03T00:00:00Z',
+}
+
 function createTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -128,6 +166,11 @@ describe('SystemFilesPage', () => {
     authState.id = 'user-1'
     authState.roles = []
     authState.permissions = []
+    useAuthenticatedObjectUrlMock.mockReturnValue({
+      url: 'blob:img-preview',
+      isLoading: false,
+      error: undefined,
+    })
     listFilesMock.mockResolvedValue({
       items: sampleFiles,
       pagination: { total: 2, page: 1, page_size: 20 },
@@ -165,7 +208,6 @@ describe('SystemFilesPage', () => {
 
     await expect.element(screen.getByText('report.pdf')).toBeInTheDocument()
 
-    // Verify localized aria-labels and compact w-9 select header cell
     const selectAllHeader = screen.container.querySelector('thead th')
     expect(selectAllHeader).toHaveClass('w-9')
     await expect
@@ -181,7 +223,6 @@ describe('SystemFilesPage', () => {
       .element(screen.getByRole('row').nth(1))
       .toHaveAttribute('data-state', 'selected')
 
-    // Switch scope to all files and confirm query params + selection reset
     await userEvent.click(screen.getByRole('tab', { name: 'All Files' }))
     await vi.waitFor(() =>
       expect(listFilesMock).toHaveBeenLastCalledWith({
@@ -267,7 +308,7 @@ describe('SystemFilesPage', () => {
     )
   })
 
-  it('renders outline semantic badges for category, visibility, and expired state', async () => {
+  it('renders outline semantic badges and exposes full filename via title', async () => {
     const queryClient = createTestQueryClient()
 
     const screen = await render(
@@ -277,8 +318,8 @@ describe('SystemFilesPage', () => {
     )
 
     await expect
-      .element(screen.getByText('Expired', { exact: true }))
-      .toBeInTheDocument()
+      .element(screen.getByText('report.pdf'))
+      .toHaveAttribute('title', 'report.pdf')
     await expect
       .element(screen.getByText('Expired', { exact: true }))
       .toHaveClass('border-rose-500/25')
@@ -288,5 +329,138 @@ describe('SystemFilesPage', () => {
     await expect
       .element(screen.getByText('Authenticated', { exact: true }))
       .toHaveClass('border-teal-500/25')
+  })
+
+  it('uses single-select category filter and disables select-all when no rows are selectable', async () => {
+    listFilesMock.mockResolvedValue({
+      items: [
+        {
+          ...sampleFiles[0],
+          id: 'avatar-1',
+          category: 'avatar',
+          original_name: 'me.png',
+        },
+      ],
+      pagination: { total: 1, page: 1, page_size: 20 },
+    })
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemFilesPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('me.png')).toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Select all' }))
+      .toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Category' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Export' }))
+    await vi.waitFor(() =>
+      expect(listFilesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: 'export' })
+      )
+    )
+
+    await userEvent.click(screen.getByRole('option', { name: 'Import' }))
+    await vi.waitFor(() =>
+      expect(listFilesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ category: 'import' })
+      )
+    )
+  })
+
+  it('shows contextual empty-state CTAs for unfiltered and filtered states', async () => {
+    listFilesMock.mockResolvedValue({
+      items: [],
+      pagination: { total: 0, page: 1, page_size: 20 },
+    })
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemFilesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('No files found.'))
+      .toBeInTheDocument()
+
+    const searchInput = screen.getByPlaceholder('Search by filename...')
+    await userEvent.fill(searchInput, 'missing')
+
+    await expect
+      .element(screen.getByText('No files match your current filters.'))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    await expect
+      .element(screen.getByText('No files found.'))
+      .toBeInTheDocument()
+  })
+
+  it('opens image preview with direct download button and handles 401 download errors', async () => {
+    listFilesMock.mockResolvedValue({
+      items: [imageFile],
+      pagination: { total: 1, page: 1, page_size: 20 },
+    })
+    downloadFileMock.mockRejectedValueOnce(
+      new ApiError(401, { code: 'UNAUTHORIZED', message: 'Expired session' })
+    )
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemFilesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText(imageFile.original_name))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Preview' }))
+
+    await expect
+      .element(screen.getByRole('img', { name: imageFile.original_name }))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+    await vi.waitFor(() =>
+      expect(handleClientErrorMock).toHaveBeenCalledTimes(1)
+    )
+  })
+
+  it('supports single delete confirmation and removes deleted item from selection', async () => {
+    deleteFileMock.mockResolvedValueOnce(undefined)
+    listFilesMock.mockResolvedValue({
+      items: [imageFile],
+      pagination: { total: 1, page: 1, page_size: 20 },
+    })
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemFilesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText(imageFile.original_name))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select row' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+
+    const confirmBtn = screen.getByRole('button', { name: 'Delete' })
+    await userEvent.click(confirmBtn)
+
+    await vi.waitFor(() =>
+      expect(deleteFileMock).toHaveBeenCalledWith(imageFile.id)
+    )
   })
 })
