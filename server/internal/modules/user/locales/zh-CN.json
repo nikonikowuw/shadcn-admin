@@ -1,4 +1,5 @@
 {
   "USER_NOT_FOUND": "用户不存在。",
-  "USER_ALREADY_EXISTS": "用户邮箱已存在。"
+  "USER_ALREADY_EXISTS": "用户邮箱已存在。",
+  "USER_SELF_OPERATION_FORBIDDEN": "不能对当前登录账号执行该操作。"
 }

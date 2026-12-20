@@ -112,6 +112,18 @@ SELECT
     END, r.code ASC
     LIMIT 1
   ), 'user')::text AS role,
+  ARRAY(
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+  )::text[] AS role_codes,
   u.status,
   u.created_at,
   u.updated_at
@@ -124,6 +136,7 @@ type GetUserByIDRow struct {
 	Email       string    `json:"email"`
 	DisplayName string    `json:"display_name"`
 	Role        string    `json:"role"`
+	RoleCodes   []string  `json:"role_codes"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -137,6 +150,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.Email,
 		&i.DisplayName,
 		&i.Role,
+		&i.RoleCodes,
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -193,6 +207,18 @@ RETURNING
     END, r.code ASC
     LIMIT 1
   ), 'user')::text AS role,
+  ARRAY(
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+  )::text[] AS role_codes,
   u.status,
   u.created_at,
   u.updated_at
@@ -209,6 +235,7 @@ type UpdateUserRow struct {
 	Email       string    `json:"email"`
 	DisplayName string    `json:"display_name"`
 	Role        string    `json:"role"`
+	RoleCodes   []string  `json:"role_codes"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -222,6 +249,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateU
 		&i.Email,
 		&i.DisplayName,
 		&i.Role,
+		&i.RoleCodes,
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,

@@ -21,6 +21,18 @@ SELECT
     END, r.code ASC
     LIMIT 1
   ), 'user')::text AS role,
+  ARRAY(
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+  )::text[] AS role_codes,
   u.status,
   u.created_at,
   u.updated_at
@@ -50,6 +62,18 @@ RETURNING
     END, r.code ASC
     LIMIT 1
   ), 'user')::text AS role,
+  ARRAY(
+    SELECT r.code
+    FROM user_roles ur
+    INNER JOIN roles r ON r.id = ur.role_id
+    WHERE ur.user_id = u.id
+      AND r.status = 'active'
+    ORDER BY CASE lower(r.code)
+      WHEN 'super_admin' THEN 0
+      WHEN 'admin' THEN 1
+      ELSE 2
+    END, r.code ASC
+  )::text[] AS role_codes,
   u.status,
   u.created_at,
   u.updated_at;

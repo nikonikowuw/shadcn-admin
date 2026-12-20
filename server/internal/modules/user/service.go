@@ -42,7 +42,7 @@ type AvatarDeleteHook func(ctx context.Context, fileID uuid.UUID)
 type Store interface {
 	Create(ctx context.Context, arg *userdb.CreateUserParams) (userdb.CreateUserRow, error)
 	GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow, error)
-	List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error)
+	List(ctx context.Context, search, status, sort, order string, page, limit int) ([]DTO, int64, error)
 	Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error)
 	UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error)
 	DeleteReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, bool, error)
@@ -149,10 +149,14 @@ func (s *Service) WithAvatarDeleteHook(hook AvatarDeleteHook) *Service {
 }
 
 // List returns paginated users.
+//
+//nolint:gocritic // ListQuery mirrors the validated HTTP/MCP request contract; keep it by value for adapter compatibility.
 func (s *Service) List(ctx context.Context, query ListQuery) (ListResponse, error) {
 	page, pageSize, _ := database.NormalizePagination(query.Page, query.PageSize)
 
-	items, total, err := s.repo.List(ctx, strings.TrimSpace(query.Search), strings.TrimSpace(query.Status), page, pageSize)
+	sort := strings.ToLower(strings.TrimSpace(query.Sort))
+	order := strings.ToLower(strings.TrimSpace(query.Order))
+	items, total, err := s.repo.List(ctx, strings.TrimSpace(query.Search), strings.TrimSpace(query.Status), sort, order, page, pageSize)
 	if err != nil {
 		return ListResponse{}, err
 	}
@@ -202,8 +206,12 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 	return toCreateDTO(&u), nil
 }
 
-// Update updates an existing user.
-func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (DTO, error) {
+// Update updates an existing user. Disabling the caller's own account is rejected
+// so an administrator cannot lock themselves out.
+func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateRequest) (DTO, error) {
+	if actorID != uuid.Nil && actorID == id && req.Status == StatusDisabled {
+		return DTO{}, errSelfOperation()
+	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
@@ -230,7 +238,10 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 }
 
 // ResetPassword replaces a user's password hash and revokes active sessions via registered hooks.
-func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, req ResetPasswordRequest) error {
+func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req ResetPasswordRequest) error {
+	if actorID != uuid.Nil && actorID == id {
+		return errSelfOperation()
+	}
 	if err := s.validatePasswordMinLength(ctx, "new_password", req.NewPassword); err != nil {
 		return err
 	}
@@ -263,7 +274,10 @@ func (s *Service) ResetPassword(ctx context.Context, id uuid.UUID, req ResetPass
 }
 
 // RevokeSessions revokes all active login sessions for user id via registered hooks.
-func (s *Service) RevokeSessions(ctx context.Context, id uuid.UUID) error {
+func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) error {
+	if actorID != uuid.Nil && actorID == id {
+		return errSelfOperation()
+	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return errNotFound()
@@ -279,7 +293,10 @@ func (s *Service) RevokeSessions(ctx context.Context, id uuid.UUID) error {
 }
 
 // Delete removes a user, soft-deletes their avatar file if present, and triggers registered delete hooks.
-func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
+	if actorID != uuid.Nil && actorID == id {
+		return errSelfOperation()
+	}
 	avatarID, deleted, err := s.repo.DeleteReturningAvatar(ctx, id)
 	if err != nil {
 		return err
@@ -310,7 +327,10 @@ func (s *Service) GetRoles(ctx context.Context, id uuid.UUID) ([]uuid.UUID, erro
 }
 
 // SetRoles replaces role IDs assigned to a user.
-func (s *Service) SetRoles(ctx context.Context, id uuid.UUID, roleIDs []uuid.UUID) error {
+func (s *Service) SetRoles(ctx context.Context, actorID, id uuid.UUID, roleIDs []uuid.UUID) error {
+	if actorID != uuid.Nil && actorID == id {
+		return errSelfOperation()
+	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return errNotFound()

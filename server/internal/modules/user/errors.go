@@ -8,8 +8,9 @@ import (
 
 // User module semantic error codes.
 const (
-	CodeNotFound      = "USER_NOT_FOUND"
-	CodeAlreadyExists = "USER_ALREADY_EXISTS"
+	CodeNotFound               = "USER_NOT_FOUND"
+	CodeAlreadyExists          = "USER_ALREADY_EXISTS"
+	CodeSelfOperationForbidden = "USER_SELF_OPERATION_FORBIDDEN"
 )
 
 // Allowed user statuses.
@@ -24,6 +25,12 @@ func errNotFound() *apperr.AppError {
 
 func errAlreadyExists() *apperr.AppError {
 	return apperr.Conflict(CodeAlreadyExists, "user email already exists")
+}
+
+// errSelfOperation blocks destructive account changes against the caller's own account,
+// preventing an administrator from locking themselves out of the console.
+func errSelfOperation() *apperr.AppError {
+	return apperr.Forbidden(CodeSelfOperationForbidden, "cannot perform this operation on your own account")
 }
 
 func isAppErrCode(err error, code string) bool {

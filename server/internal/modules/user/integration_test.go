@@ -43,7 +43,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		t.Fatalf("Create failed: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = svc.Delete(context.Background(), created.ID)
+		_ = svc.Delete(context.Background(), uuid.New(), created.ID)
 	})
 
 	// Duplicate email must map to USER_ALREADY_EXISTS.
@@ -77,7 +77,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		disabledHookCalledWith = userID
 		return nil
 	})
-	updated, err := svc.Update(ctx, created.ID, UpdateRequest{
+	updated, err := svc.Update(ctx, uuid.New(), created.ID, UpdateRequest{
 		DisplayName: "Updated User",
 		Status:      StatusDisabled,
 	})
@@ -97,7 +97,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		resetHookCalledWith = userID
 		return nil
 	})
-	if err := svc.ResetPassword(ctx, created.ID, ResetPasswordRequest{NewPassword: "ResetPass123!"}); err != nil {
+	if err := svc.ResetPassword(ctx, uuid.New(), created.ID, ResetPasswordRequest{NewPassword: "ResetPass123!"}); err != nil {
 		t.Fatalf("ResetPassword failed: %v", err)
 	}
 	if resetHookCalledWith != created.ID {
@@ -134,7 +134,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 	})
 
 	// Delete user and verify subsequent delete returns USER_NOT_FOUND.
-	if err := svc.Delete(ctx, created.ID); err != nil {
+	if err := svc.Delete(ctx, uuid.New(), created.ID); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 	if cleanedAvatarID != avatarFileID {
@@ -147,7 +147,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 	if taskOwner != nil {
 		t.Fatalf("expected async_tasks.created_by to be NULL after user delete, got %s", *taskOwner)
 	}
-	if err := svc.Delete(ctx, created.ID); !isAppErrCode(err, CodeNotFound) {
+	if err := svc.Delete(ctx, uuid.New(), created.ID); !isAppErrCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on missing user, got %v", CodeNotFound, err)
 	}
 	_ = apperr.CodeNotFound

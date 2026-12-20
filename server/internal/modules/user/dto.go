@@ -9,11 +9,14 @@ import (
 )
 
 // DTO represents a user in API responses.
+// Role is the highest-priority active role code (legacy single-role field);
+// RoleCodes lists every active role assigned to the user in priority order.
 type DTO struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
 	DisplayName string    `json:"display_name"`
 	Role        string    `json:"role"`
+	RoleCodes   []string  `json:"role_codes"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -23,6 +26,8 @@ type DTO struct {
 type ListQuery struct {
 	Search   string `form:"search" validate:"omitempty,max=100"`
 	Status   string `form:"status" validate:"omitempty,oneof=active disabled"`
+	Sort     string `form:"sort" validate:"omitempty,oneof=created_at updated_at email display_name status"`
+	Order    string `form:"order" validate:"omitempty,oneof=asc desc"`
 	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	PageSize int    `form:"page_size" validate:"omitempty,min=1,max=100"`
 }
@@ -75,6 +80,7 @@ func toCreateDTO(u *userdb.CreateUserRow) DTO {
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
 		Role:        "user",
+		RoleCodes:   []string{},
 		Status:      u.Status,
 		CreatedAt:   u.CreatedAt,
 		UpdatedAt:   u.UpdatedAt,
@@ -82,11 +88,16 @@ func toCreateDTO(u *userdb.CreateUserRow) DTO {
 }
 
 func toUpdateDTO(u *userdb.UpdateUserRow) DTO {
+	roleCodes := u.RoleCodes
+	if roleCodes == nil {
+		roleCodes = []string{}
+	}
 	return DTO{
 		ID:          u.ID,
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
 		Role:        u.Role,
+		RoleCodes:   roleCodes,
 		Status:      u.Status,
 		CreatedAt:   u.CreatedAt,
 		UpdatedAt:   u.UpdatedAt,

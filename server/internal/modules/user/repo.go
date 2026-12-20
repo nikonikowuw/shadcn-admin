@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -45,8 +46,31 @@ func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow
 	return u, nil
 }
 
+// resolveUserListOrder maps API sort/order values onto static SQL fragments.
+// Only allowlisted column identifiers ever reach the query string.
+func resolveUserListOrder(sort, order string) (column, direction string) {
+	column = "created_at"
+	switch strings.ToLower(strings.TrimSpace(sort)) {
+	case "email":
+		column = "email"
+	case "display_name":
+		column = "display_name"
+	case "status":
+		column = "status"
+	case "updated_at":
+		column = "updated_at"
+	case "created_at":
+		column = "created_at"
+	}
+	direction = "DESC"
+	if strings.EqualFold(strings.TrimSpace(order), "asc") {
+		direction = "ASC"
+	}
+	return column, direction
+}
+
 // List returns paginated users matching optional search and status filters.
-func (r *Repo) List(ctx context.Context, search, status string, page, limit int) ([]DTO, int64, error) {
+func (r *Repo) List(ctx context.Context, search, status, sort, order string, page, limit int) ([]DTO, int64, error) {
 	wb := database.NewWhereBuilder()
 	if search != "" {
 		wb.And(`(email ILIKE @search ESCAPE '\' OR display_name ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(search)+"%")
@@ -64,6 +88,7 @@ func (r *Repo) List(ctx context.Context, search, status string, page, limit int)
 		return nil, 0, database.MapError(err)
 	}
 
+	sortColumn, direction := resolveUserListOrder(sort, order)
 	args["limit"] = limit
 	args["offset"] = (page - 1) * limit
 	listSQL := fmt.Sprintf(`
@@ -84,14 +109,26 @@ func (r *Repo) List(ctx context.Context, search, status string, page, limit int)
 				END, r.code ASC
 				LIMIT 1
 			), 'user')::text AS role,
+			ARRAY(
+				SELECT r.code
+				FROM user_roles ur
+				INNER JOIN roles r ON r.id = ur.role_id
+				WHERE ur.user_id = u.id
+				  AND r.status = 'active'
+				ORDER BY CASE lower(r.code)
+				  WHEN 'super_admin' THEN 0
+				  WHEN 'admin' THEN 1
+				  ELSE 2
+				END, r.code ASC
+			)::text[] AS role_codes,
 			u.status,
 			u.created_at,
 			u.updated_at
 		FROM users u
 		%s
-		ORDER BY u.created_at DESC
+		ORDER BY u.%s %s, u.id %s
 		LIMIT @limit OFFSET @offset
-	`, whereSQL)
+	`, whereSQL, sortColumn, direction, direction)
 
 	rows, err := r.pool.Query(ctx, listSQL, args)
 	if err != nil {
@@ -102,8 +139,11 @@ func (r *Repo) List(ctx context.Context, search, status string, page, limit int)
 	items := make([]DTO, 0)
 	for rows.Next() {
 		var u DTO
-		if err := rows.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.Status, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.RoleCodes, &u.Status, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			return nil, 0, database.MapError(err)
+		}
+		if u.RoleCodes == nil {
+			u.RoleCodes = []string{}
 		}
 		items = append(items, u)
 	}

@@ -20,6 +20,8 @@ type stubUserStore struct {
 	updateRows     int64
 	deleted        bool
 	deleteAvatarID *uuid.UUID
+	listSort       string
+	listOrder      string
 }
 
 func (s *stubUserStore) Create(_ context.Context, _ *userdb.CreateUserParams) (userdb.CreateUserRow, error) {
@@ -30,7 +32,9 @@ func (s *stubUserStore) GetByID(_ context.Context, _ uuid.UUID) (userdb.GetUserB
 	return s.userByID, s.getErr
 }
 
-func (s *stubUserStore) List(_ context.Context, _, _ string, _, _ int) ([]DTO, int64, error) {
+func (s *stubUserStore) List(_ context.Context, _, _, sort, order string, _, _ int) ([]DTO, int64, error) {
+	s.listSort = sort
+	s.listOrder = order
 	return nil, 0, nil
 }
 
@@ -67,7 +71,7 @@ func TestServiceResetPassword(t *testing.T) {
 		hookCalled = true
 		return nil
 	})
-	err := svc.ResetPassword(context.Background(), uid, ResetPasswordRequest{NewPassword: "StrongPass!1"})
+	err := svc.ResetPassword(context.Background(), uuid.New(), uid, ResetPasswordRequest{NewPassword: "StrongPass!1"})
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
@@ -87,7 +91,7 @@ func TestServiceResetPassword(t *testing.T) {
 		hookedUserID = id
 		return nil
 	})
-	if resetErr := svc.ResetPassword(context.Background(), uid, ResetPasswordRequest{NewPassword: "ResetPass!99"}); resetErr != nil {
+	if resetErr := svc.ResetPassword(context.Background(), uuid.New(), uid, ResetPasswordRequest{NewPassword: "ResetPass!99"}); resetErr != nil {
 		t.Fatalf("ResetPassword failed: %v", resetErr)
 	}
 	if store.updatedUserID != uid || hookedUserID != uid {
@@ -109,7 +113,7 @@ func TestServiceRevokeSessions(t *testing.T) {
 		called = true
 		return nil
 	})
-	err := svc.RevokeSessions(context.Background(), uid)
+	err := svc.RevokeSessions(context.Background(), uuid.New(), uid)
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
@@ -127,7 +131,7 @@ func TestServiceRevokeSessions(t *testing.T) {
 		hookedUserID = id
 		return nil
 	})
-	if err := svc.RevokeSessions(context.Background(), uid); err != nil {
+	if err := svc.RevokeSessions(context.Background(), uuid.New(), uid); err != nil {
 		t.Fatalf("RevokeSessions failed: %v", err)
 	}
 	if hookedUserID != uid {
@@ -149,7 +153,7 @@ func TestServiceDeleteHooks(t *testing.T) {
 	missingSvc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
 		cleanedAvatar = id
 	})
-	err := missingSvc.Delete(context.Background(), uid)
+	err := missingSvc.Delete(context.Background(), uuid.New(), uid)
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
@@ -167,7 +171,7 @@ func TestServiceDeleteHooks(t *testing.T) {
 	svc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
 		cleanedAvatar = id
 	})
-	if err := svc.Delete(context.Background(), uid); err != nil {
+	if err := svc.Delete(context.Background(), uuid.New(), uid); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 	if hookedUserID != uid {
@@ -175,5 +179,60 @@ func TestServiceDeleteHooks(t *testing.T) {
 	}
 	if cleanedAvatar != avatarID {
 		t.Fatalf("expected avatar cleanup hook for %s, got %s", avatarID, cleanedAvatar)
+	}
+}
+
+func TestServiceSelfOperationGuards(t *testing.T) {
+	selfID := uuid.New()
+	store := &stubUserStore{}
+	svc := NewService(store)
+
+	assertForbidden := func(label string, err error) {
+		t.Helper()
+		appErr, ok := apperr.As(err)
+		if !ok || appErr.HTTPStatus != http.StatusForbidden || appErr.Code != CodeSelfOperationForbidden {
+			t.Fatalf("%s: expected 403 %s, got %v", label, CodeSelfOperationForbidden, err)
+		}
+	}
+
+	if _, err := svc.Update(context.Background(), selfID, selfID, UpdateRequest{DisplayName: "Self", Status: StatusDisabled}); err == nil {
+		t.Fatal("expected self disable to be rejected")
+	} else {
+		assertForbidden("Update disable self", err)
+	}
+	if err := svc.ResetPassword(context.Background(), selfID, selfID, ResetPasswordRequest{NewPassword: "ResetPass!99"}); err == nil {
+		t.Fatal("expected self password reset to be rejected")
+	} else {
+		assertForbidden("ResetPassword self", err)
+	}
+	if err := svc.RevokeSessions(context.Background(), selfID, selfID); err == nil {
+		t.Fatal("expected self session revoke to be rejected")
+	} else {
+		assertForbidden("RevokeSessions self", err)
+	}
+	if err := svc.Delete(context.Background(), selfID, selfID); err == nil {
+		t.Fatal("expected self delete to be rejected")
+	} else {
+		assertForbidden("Delete self", err)
+	}
+	if err := svc.SetRoles(context.Background(), selfID, selfID, []uuid.UUID{uuid.New()}); err == nil {
+		t.Fatal("expected self role change to be rejected")
+	} else {
+		assertForbidden("SetRoles self", err)
+	}
+	if store.updatedHash != "" || store.deleted {
+		t.Fatal("self-operation guards must short-circuit before persistence")
+	}
+}
+
+func TestServiceListNormalizesSortOrder(t *testing.T) {
+	store := &stubUserStore{}
+	svc := NewService(store)
+
+	if _, err := svc.List(context.Background(), ListQuery{Sort: " EMAIL ", Order: "ASC"}); err != nil {
+		t.Fatalf("List failed: %v", err)
+	}
+	if store.listSort != "email" || store.listOrder != "asc" {
+		t.Fatalf("expected normalized sort/order, got sort=%q order=%q", store.listSort, store.listOrder)
 	}
 }

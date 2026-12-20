@@ -8,6 +8,7 @@ import (
 
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/security"
 )
 
 // Handler serves user HTTP endpoints.
@@ -26,6 +27,15 @@ func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) ht
 		authMW: authMW,
 		permMW: permMW,
 	}
+}
+
+// actorID returns the authenticated principal's user ID for self-operation guards.
+func actorID(r *http.Request) (uuid.UUID, error) {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return uuid.Nil, apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required")
+	}
+	return p.UserID, nil
 }
 
 // List handles GET /api/v1/users.
@@ -67,7 +77,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, err := h.svc.Update(r.Context(), id, req)
+	actor, err := actorID(r)
+	if err != nil {
+		return err
+	}
+	u, err := h.svc.Update(r.Context(), actor, id, req)
 	if err != nil {
 		return err
 	}
@@ -85,7 +99,11 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.ResetPassword(r.Context(), id, req); err != nil {
+	actor, err := actorID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.ResetPassword(r.Context(), actor, id, req); err != nil {
 		return err
 	}
 	httpx.NoContent(w)
@@ -98,7 +116,11 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
-	if err := h.svc.Delete(r.Context(), id); err != nil {
+	actor, err := actorID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Delete(r.Context(), actor, id); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -132,7 +154,11 @@ func (h *Handler) SetRoles(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.SetRoles(r.Context(), id, req.RoleIDs); err != nil {
+	actor, err := actorID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.SetRoles(r.Context(), actor, id, req.RoleIDs); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -145,7 +171,11 @@ func (h *Handler) RevokeSessions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: "id", Tag: "uuid"}})
 	}
-	if err := h.svc.RevokeSessions(r.Context(), id); err != nil {
+	actor, err := actorID(r)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.RevokeSessions(r.Context(), actor, id); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
