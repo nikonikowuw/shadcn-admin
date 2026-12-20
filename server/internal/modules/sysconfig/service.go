@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -236,10 +238,29 @@ type configCache struct {
 	byKey        map[string]cachedConfigEntry
 }
 
+// SiteLogoStream holds an open site logo image stream and its safe metadata.
+type SiteLogoStream struct {
+	FileID       uuid.UUID
+	OriginalName string
+	MIMEType     string
+	SizeBytes    int64
+	SHA256       string
+	Reader       io.ReadCloser
+}
+
+// LogoManager abstracts site logo file persistence without coupling sysconfig to storage internals.
+type LogoManager interface {
+	UploadLogo(ctx context.Context, actorID uuid.UUID, filename string, r io.Reader) (uuid.UUID, error)
+	OpenLogo(ctx context.Context, fileID uuid.UUID) (SiteLogoStream, error)
+	MaxLogoBytes(ctx context.Context) int64
+	SoftDeleteLogo(ctx context.Context, fileID uuid.UUID)
+}
+
 // Service implements validation, system-entry protection, caching,
 // and CRUD for system configs and dictionaries.
 type Service struct {
 	repo     Store
+	logo     LogoManager
 	cacheMu  sync.RWMutex
 	cache    configCache
 	cacheTTL time.Duration
@@ -256,6 +277,20 @@ func NewService(repo Store) *Service {
 		cacheTTL: defaultCacheTTL,
 		now:      time.Now,
 	}
+}
+
+// WithLogoManager attaches an optional site logo storage adapter to Service.
+func (s *Service) WithLogoManager(mgr LogoManager) *Service {
+	s.logo = mgr
+	return s
+}
+
+// MaxLogoBytes returns the maximum allowed logo image size in bytes, or 0 if disabled.
+func (s *Service) MaxLogoBytes(ctx context.Context) int64 {
+	if s.logo == nil {
+		return 0
+	}
+	return s.logo.MaxLogoBytes(ctx)
 }
 
 func (s *Service) invalidateCache() {
@@ -308,6 +343,10 @@ func (s *Service) ListPublicConfigsCached(ctx context.Context) ([]PublicConfigDT
 	if items == nil {
 		items = []PublicConfigDTO{}
 	}
+	items, err = s.attachDerivedPublicConfigs(ctx, items)
+	if err != nil {
+		return nil, "", err
+	}
 	etag := computePublicConfigsETag(items)
 
 	s.cacheMu.Lock()
@@ -333,6 +372,170 @@ func computePublicConfigsETag(items []PublicConfigDTO) string {
 		return ""
 	}
 	return fmt.Sprintf("%q", hex.EncodeToString(h.Sum(nil)[:16]))
+}
+
+// attachDerivedPublicConfigs derives site.logo_url from the internal site.logo_file_id
+// so single-source-of-truth file references never drift from public branding URLs.
+func (s *Service) attachDerivedPublicConfigs(ctx context.Context, items []PublicConfigDTO) ([]PublicConfigDTO, error) {
+	logoCfg, err := s.repo.GetConfigByKey(ctx, KeySiteLogoFileID)
+	if err != nil {
+		if isAppErrCode(err, apperr.CodeNotFound) {
+			return items, nil //nolint:nilerr // missing logo key means built-in default logo
+		}
+		return nil, err
+	}
+	rawID := strings.TrimSpace(logoCfg.Value)
+	if rawID == "" {
+		return items, nil
+	}
+	logoID, parseErr := uuid.Parse(rawID)
+	if parseErr != nil || logoID == uuid.Nil {
+		return items, nil //nolint:nilerr // malformed stored logo file ID falls back to built-in default logo
+	}
+	derived := PublicConfigDTO{
+		Key:       PublicKeySiteLogoURL,
+		Value:     SiteLogoPublicPath(logoID),
+		ValueType: ValueTypeString,
+	}
+	replaced := false
+	for i := range items {
+		if strings.EqualFold(items[i].Key, PublicKeySiteLogoURL) {
+			items[i] = derived
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		items = append(items, derived)
+		slices.SortFunc(items, func(a, b PublicConfigDTO) int {
+			return strings.Compare(strings.ToLower(a.Key), strings.ToLower(b.Key))
+		})
+	}
+	return items, nil
+}
+
+// UploadSiteLogo stores a validated branding image, atomically replaces site.logo_file_id,
+// soft-deletes any genuinely superseded logo file, and invalidates the public config cache.
+func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filename string, r io.Reader) (SiteLogoResponse, error) {
+	if s.logo == nil {
+		return SiteLogoResponse{}, apperr.New(http.StatusServiceUnavailable, apperr.CodeServiceUnavailable, "site logo storage is not configured")
+	}
+
+	newFileID, err := s.logo.UploadLogo(ctx, actorID, filename, r)
+	if err != nil {
+		return SiteLogoResponse{}, err
+	}
+
+	var prevFileID uuid.UUID
+	txErr := s.withConfigLock(ctx, func(store Store) error {
+		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
+		switch {
+		case getErr == nil:
+			if parsed, parseErr := uuid.Parse(strings.TrimSpace(existing.Value)); parseErr == nil {
+				prevFileID = parsed
+			}
+			_, updateErr := store.UpdateConfig(ctx, &sysconfigdb.UpdateConfigParams{
+				ID:          existing.ID,
+				ConfigValue: newFileID.String(),
+				ValueType:   ValueTypeString,
+				GroupName:   existing.GroupName,
+				Description: existing.Description,
+				IsPublic:    false,
+			})
+			return updateErr
+		case isAppErrCode(getErr, apperr.CodeNotFound):
+			id, idErr := uuid.NewV7()
+			if idErr != nil {
+				return apperr.Internal(idErr)
+			}
+			_, createErr := store.CreateConfig(ctx, &sysconfigdb.CreateConfigParams{
+				ID:          id,
+				ConfigKey:   KeySiteLogoFileID,
+				ConfigValue: newFileID.String(),
+				ValueType:   ValueTypeString,
+				GroupName:   "general",
+				Description: "Managed file ID for the custom site logo",
+				IsPublic:    false,
+				IsSystem:    true,
+			})
+			return createErr
+		default:
+			return getErr
+		}
+	})
+	if txErr != nil {
+		s.logo.SoftDeleteLogo(context.WithoutCancel(ctx), newFileID)
+		return SiteLogoResponse{}, txErr
+	}
+	if prevFileID != uuid.Nil && prevFileID != newFileID {
+		s.logo.SoftDeleteLogo(context.WithoutCancel(ctx), prevFileID)
+	}
+	s.invalidateCache()
+	return SiteLogoResponse{LogoURL: SiteLogoPublicPath(newFileID)}, nil
+}
+
+// DeleteSiteLogo clears site.logo_file_id so clients fall back to the built-in default logo,
+// soft-deletes the previously active logo file, and invalidates the public config cache.
+func (s *Service) DeleteSiteLogo(ctx context.Context) (SiteLogoResponse, error) {
+	var prevFileID uuid.UUID
+	txErr := s.withConfigLock(ctx, func(store Store) error {
+		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
+		if getErr != nil {
+			if isAppErrCode(getErr, apperr.CodeNotFound) {
+				return nil
+			}
+			return getErr
+		}
+		if parsed, parseErr := uuid.Parse(strings.TrimSpace(existing.Value)); parseErr == nil {
+			prevFileID = parsed
+		}
+		if strings.TrimSpace(existing.Value) == "" {
+			return nil
+		}
+		_, updateErr := store.UpdateConfig(ctx, &sysconfigdb.UpdateConfigParams{
+			ID:          existing.ID,
+			ConfigValue: "",
+			ValueType:   ValueTypeString,
+			GroupName:   existing.GroupName,
+			Description: existing.Description,
+			IsPublic:    false,
+		})
+		return updateErr
+	})
+	if txErr != nil {
+		return SiteLogoResponse{}, txErr
+	}
+	if prevFileID != uuid.Nil && s.logo != nil {
+		s.logo.SoftDeleteLogo(context.WithoutCancel(ctx), prevFileID)
+	}
+	s.invalidateCache()
+	return SiteLogoResponse{LogoURL: ""}, nil
+}
+
+// OpenSiteLogo opens the currently configured custom site logo stream for public delivery.
+func (s *Service) OpenSiteLogo(ctx context.Context) (SiteLogoStream, error) {
+	if s.logo == nil {
+		return SiteLogoStream{}, errSiteLogoNotFound()
+	}
+	rawID, found, err := s.LookupString(ctx, KeySiteLogoFileID)
+	if err != nil {
+		return SiteLogoStream{}, err
+	}
+	if !found {
+		return SiteLogoStream{}, errSiteLogoNotFound()
+	}
+	fileID, parseErr := uuid.Parse(strings.TrimSpace(rawID))
+	if parseErr != nil || fileID == uuid.Nil {
+		return SiteLogoStream{}, errSiteLogoNotFound()
+	}
+	stream, err := s.logo.OpenLogo(ctx, fileID)
+	if err != nil {
+		if isAppErrCode(err, "FILE_NOT_FOUND") || isAppErrCode(err, apperr.CodeNotFound) {
+			return SiteLogoStream{}, errSiteLogoNotFound()
+		}
+		return SiteLogoStream{}, err
+	}
+	return stream, nil
 }
 
 // LookupConfigKeyByID returns the config key for id when found (used by audit middleware).
@@ -490,6 +693,9 @@ func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (C
 	if !configKeyPattern.MatchString(key) {
 		return ConfigDTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "key", Tag: "pattern"}})
 	}
+	if isManagedLogoKey(strings.ToLower(key)) {
+		return ConfigDTO{}, errConfigSystemImmutable()
+	}
 	if req.IsPublic && isPublicExposureForbidden(key) {
 		return ConfigDTO{}, errConfigSensitivePublic()
 	}
@@ -553,6 +759,9 @@ func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req *UpdateCon
 			return err
 		}
 
+		if isManagedLogoKey(strings.ToLower(strings.TrimSpace(existing.Key))) {
+			return errConfigSystemImmutable()
+		}
 		if req.IsPublic && isPublicExposureForbidden(existing.Key) {
 			return errConfigSensitivePublic()
 		}
@@ -629,6 +838,9 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 			return nil, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "key", Tag: "pattern"}})
 		}
 		normKey := strings.ToLower(key)
+		if isManagedLogoKey(normKey) {
+			return nil, errConfigSystemImmutable()
+		}
 		if _, dup := seenKeys[normKey]; dup {
 			return nil, errConfigValueInvalid(fmt.Sprintf("duplicate config key in batch: %s", key))
 		}
@@ -1112,8 +1324,15 @@ func isPublicFeatureKey(normKey string) bool {
 	return ok
 }
 
+func isManagedLogoKey(normKey string) bool {
+	return normKey == KeySiteLogoFileID || normKey == PublicKeySiteLogoURL
+}
+
 func isPublicExposureForbidden(key string) bool {
 	normKey := strings.ToLower(strings.TrimSpace(key))
+	if normKey == KeySiteLogoFileID {
+		return true
+	}
 	if isPublicPasswordPolicyKey(normKey) || isPublicFeatureKey(normKey) {
 		return false
 	}

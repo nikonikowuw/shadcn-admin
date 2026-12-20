@@ -8,17 +8,21 @@ import (
 
 // Sysconfig module semantic error codes.
 const (
-	CodeConfigNotFound          = "CONFIG_NOT_FOUND"
-	CodeConfigAlreadyExists     = "CONFIG_ALREADY_EXISTS"
-	CodeConfigValueInvalid      = "CONFIG_VALUE_INVALID"
-	CodeConfigSystemImmutable   = "CONFIG_SYSTEM_IMMUTABLE"
-	CodeConfigSensitivePublic   = "CONFIG_SENSITIVE_PUBLIC"
-	CodeDictTypeNotFound        = "DICT_TYPE_NOT_FOUND"
-	CodeDictTypeAlreadyExists   = "DICT_TYPE_ALREADY_EXISTS"
-	CodeDictTypeSystemImmutable = "DICT_TYPE_SYSTEM_IMMUTABLE"
-	CodeDictItemNotFound        = "DICT_ITEM_NOT_FOUND"
-	CodeDictItemAlreadyExists   = "DICT_ITEM_ALREADY_EXISTS"
-	CodeDictItemSystemImmutable = "DICT_ITEM_SYSTEM_IMMUTABLE"
+	CodeConfigNotFound           = "CONFIG_NOT_FOUND"
+	CodeConfigAlreadyExists      = "CONFIG_ALREADY_EXISTS"
+	CodeConfigValueInvalid       = "CONFIG_VALUE_INVALID"
+	CodeConfigSystemImmutable    = "CONFIG_SYSTEM_IMMUTABLE"
+	CodeConfigSensitivePublic    = "CONFIG_SENSITIVE_PUBLIC"
+	CodeSiteLogoNotFound         = "CONFIG_LOGO_NOT_FOUND"
+	CodeSiteLogoMissing          = "CONFIG_LOGO_MISSING"
+	CodeSiteLogoTooLarge         = "CONFIG_LOGO_TOO_LARGE"
+	CodeSiteLogoInvalidMultipart = "CONFIG_LOGO_INVALID_MULTIPART"
+	CodeDictTypeNotFound         = "DICT_TYPE_NOT_FOUND"
+	CodeDictTypeAlreadyExists    = "DICT_TYPE_ALREADY_EXISTS"
+	CodeDictTypeSystemImmutable  = "DICT_TYPE_SYSTEM_IMMUTABLE"
+	CodeDictItemNotFound         = "DICT_ITEM_NOT_FOUND"
+	CodeDictItemAlreadyExists    = "DICT_ITEM_ALREADY_EXISTS"
+	CodeDictItemSystemImmutable  = "DICT_ITEM_SYSTEM_IMMUTABLE"
 )
 
 // Allowed value types and statuses.
@@ -50,6 +54,22 @@ func errConfigSystemImmutable() *apperr.AppError {
 
 func errConfigSensitivePublic() *apperr.AppError {
 	return apperr.BadRequest(CodeConfigSensitivePublic, "sensitive configuration keys cannot be exposed publicly")
+}
+
+func errSiteLogoNotFound() *apperr.AppError {
+	return apperr.NotFound(CodeSiteLogoNotFound, "custom site logo is not configured")
+}
+
+func errSiteLogoMissing() *apperr.AppError {
+	return apperr.BadRequest(CodeSiteLogoMissing, "please select a logo image to upload")
+}
+
+func errSiteLogoTooLarge() *apperr.AppError {
+	return apperr.New(413, CodeSiteLogoTooLarge, "logo image exceeds maximum allowed size")
+}
+
+func errSiteLogoInvalidMultipart(cause error) *apperr.AppError {
+	return apperr.BadRequest(CodeSiteLogoInvalidMultipart, "invalid multipart logo upload").WithCause(cause)
 }
 
 func errDictTypeNotFound() *apperr.AppError {

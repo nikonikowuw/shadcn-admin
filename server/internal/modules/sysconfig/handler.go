@@ -1,7 +1,12 @@
 package sysconfig
 
 import (
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -9,7 +14,10 @@ import (
 
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/security"
 )
+
+const logoMultipartOverheadBytes = 1 << 20
 
 // Handler serves dynamic system parameter and dictionary HTTP endpoints.
 type Handler struct {
@@ -45,6 +53,126 @@ func (h *Handler) ListPublicConfigs(w http.ResponseWriter, r *http.Request) erro
 		items = []PublicConfigDTO{}
 	}
 	httpx.OK(w, PublicConfigListResponse{Items: items})
+	return nil
+}
+
+// GetSiteLogo handles GET /api/v1/configs/public/logo and streams the active custom site logo
+// with strict image-only security headers and immutable caching for versioned URLs.
+func (h *Handler) GetSiteLogo(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	stream, err := h.svc.OpenSiteLogo(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := stream.Reader.Close(); closeErr != nil {
+			slog.Default().DebugContext(ctx, "close site logo stream failed",
+				slog.String("file_id", stream.FileID.String()),
+				slog.Any("error", closeErr),
+			)
+		}
+	}()
+
+	etag := `"` + stream.SHA256 + `"`
+	cacheControl := "public, max-age=60, must-revalidate"
+	if strings.TrimSpace(r.URL.Query().Get("v")) == stream.FileID.String() {
+		cacheControl = "public, max-age=31536000, immutable"
+	}
+
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", cacheControl)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return nil
+	}
+
+	disposition := mime.FormatMediaType("inline", map[string]string{
+		"filename": stream.OriginalName,
+	})
+	if disposition == "" {
+		disposition = "inline"
+	}
+	w.Header().Set("Content-Type", stream.MIMEType)
+	w.Header().Set("Content-Disposition", disposition)
+	if stream.SizeBytes > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(stream.SizeBytes, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	if _, copyErr := io.Copy(w, stream.Reader); copyErr != nil {
+		slog.Default().DebugContext(ctx, "stream site logo interrupted",
+			slog.String("file_id", stream.FileID.String()),
+			slog.Any("error", copyErr),
+		)
+	}
+	return nil
+}
+
+// UploadSiteLogo handles POST /api/v1/configs/site-logo using streaming multipart parsing.
+func (h *Handler) UploadSiteLogo(w http.ResponseWriter, r *http.Request) error {
+	p, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
+	}
+
+	maxLogo := h.svc.MaxLogoBytes(r.Context())
+	if maxLogo <= 0 {
+		maxLogo = 2 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxLogo+logoMultipartOverheadBytes)
+
+	mr, err := r.MultipartReader()
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errSiteLogoTooLarge()
+		}
+		return errSiteLogoInvalidMultipart(err)
+	}
+
+	for {
+		part, nextErr := mr.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(nextErr, &maxErr) {
+				return errSiteLogoTooLarge()
+			}
+			return errSiteLogoInvalidMultipart(nextErr)
+		}
+		if part.FormName() != "file" {
+			if closeErr := part.Close(); closeErr != nil {
+				return errSiteLogoInvalidMultipart(closeErr)
+			}
+			continue
+		}
+		resp, uploadErr := h.svc.UploadSiteLogo(r.Context(), p.UserID, part.FileName(), part)
+		if closeErr := part.Close(); closeErr != nil && uploadErr == nil {
+			return errSiteLogoInvalidMultipart(closeErr)
+		}
+		if uploadErr != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(uploadErr, &maxErr) {
+				return errSiteLogoTooLarge()
+			}
+			return uploadErr
+		}
+		httpx.OK(w, resp)
+		return nil
+	}
+	return errSiteLogoMissing()
+}
+
+// DeleteSiteLogo handles DELETE /api/v1/configs/site-logo and restores the built-in default logo.
+func (h *Handler) DeleteSiteLogo(w http.ResponseWriter, r *http.Request) error {
+	resp, err := h.svc.DeleteSiteLogo(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, resp)
 	return nil
 }
 

@@ -7,6 +7,24 @@ import (
 	"github.com/google/uuid"
 )
 
+// Managed branding configuration keys.
+const (
+	KeySiteName          = "site.name"
+	KeySiteLogoFileID    = "site.logo_file_id"
+	PublicKeySiteLogoURL = "site.logo_url"
+)
+
+// SiteLogoResponse reports the active public URL for the dynamic site logo
+// (empty string when the built-in default logo is active).
+type SiteLogoResponse struct {
+	LogoURL string `json:"logo_url"`
+}
+
+// SiteLogoPublicPath returns the cache-busted public endpoint for a stored logo file ID.
+func SiteLogoPublicPath(fileID uuid.UUID) string {
+	return "/api/v1/configs/public/logo?v=" + fileID.String()
+}
+
 // ConfigDTO represents a dynamic system parameter record.
 type ConfigDTO struct {
 	ID          uuid.UUID `json:"id"`

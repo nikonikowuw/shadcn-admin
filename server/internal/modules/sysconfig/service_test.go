@@ -1,11 +1,14 @@
 package sysconfig
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -904,5 +907,208 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 	svc.invalidateCache()
 	if _, _, sliceErr := svc.LookupStringSlice(ctx, "security.allowed_email_domains"); sliceErr == nil {
 		t.Fatal("expected LookupStringSlice to return an error for malformed JSON")
+	}
+}
+
+type stubLogoManager struct {
+	mu          sync.Mutex
+	files       map[uuid.UUID][]byte
+	softDeleted []uuid.UUID
+	maxBytes    int64
+}
+
+func newStubLogoManager() *stubLogoManager {
+	return &stubLogoManager{
+		files:    make(map[uuid.UUID][]byte),
+		maxBytes: 2 << 20,
+	}
+}
+
+func (m *stubLogoManager) UploadLogo(_ context.Context, _ uuid.UUID, _ string, r io.Reader) (uuid.UUID, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	id := uuid.Must(uuid.NewV7())
+	m.mu.Lock()
+	m.files[id] = data
+	m.mu.Unlock()
+	return id, nil
+}
+
+func (m *stubLogoManager) OpenLogo(_ context.Context, fileID uuid.UUID) (SiteLogoStream, error) {
+	m.mu.Lock()
+	data, ok := m.files[fileID]
+	m.mu.Unlock()
+	if !ok {
+		return SiteLogoStream{}, apperr.NotFound("FILE_NOT_FOUND", "file not found")
+	}
+	sum := sha256.Sum256(data)
+	return SiteLogoStream{
+		FileID:       fileID,
+		OriginalName: "logo.png",
+		MIMEType:     "image/png",
+		SizeBytes:    int64(len(data)),
+		SHA256:       hex.EncodeToString(sum[:]),
+		Reader:       io.NopCloser(bytes.NewReader(data)),
+	}, nil
+}
+
+func (m *stubLogoManager) MaxLogoBytes(_ context.Context) int64 {
+	return m.maxBytes
+}
+
+func (m *stubLogoManager) SoftDeleteLogo(_ context.Context, fileID uuid.UUID) {
+	m.mu.Lock()
+	m.softDeleted = append(m.softDeleted, fileID)
+	delete(m.files, fileID)
+	m.mu.Unlock()
+}
+
+type failingUpdateStore struct {
+	*memoryStore
+	failCreate bool
+}
+
+func (f *failingUpdateStore) CreateConfig(ctx context.Context, arg *sysconfigdb.CreateConfigParams) (ConfigDTO, error) {
+	if f.failCreate {
+		return ConfigDTO{}, errors.New("simulated db failure")
+	}
+	return f.memoryStore.CreateConfig(ctx, arg)
+}
+
+func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryStore()
+	logoMgr := newStubLogoManager()
+	svc := NewService(store).WithLogoManager(logoMgr)
+	actorID := uuid.Must(uuid.NewV7())
+
+	// Seed site.name as public config.
+	siteNameID := uuid.Must(uuid.NewV7())
+	store.configs[siteNameID] = ConfigDTO{
+		ID:        siteNameID,
+		Key:       KeySiteName,
+		Value:     "Tianshu",
+		ValueType: ValueTypeString,
+		GroupName: "general",
+		IsPublic:  true,
+		IsSystem:  true,
+	}
+
+	// Initially no custom logo: OpenSiteLogo returns 404 and public configs omit site.logo_url.
+	if _, err := svc.OpenSiteLogo(ctx); !isAppErrCode(err, CodeSiteLogoNotFound) {
+		t.Fatalf("expected CONFIG_LOGO_NOT_FOUND before upload, got %v", err)
+	}
+	pubBefore, etagBefore, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil {
+		t.Fatalf("ListPublicConfigsCached before upload: %v", err)
+	}
+	if len(pubBefore) != 1 || pubBefore[0].Key != KeySiteName {
+		t.Fatalf("unexpected public configs before upload: %+v", pubBefore)
+	}
+
+	// Upload first logo -> persists site.logo_file_id (private, system) and exposes derived site.logo_url.
+	resp1, err := svc.UploadSiteLogo(ctx, actorID, "logo1.png", bytes.NewReader([]byte("png-1")))
+	if err != nil {
+		t.Fatalf("UploadSiteLogo first: %v", err)
+	}
+	if !strings.HasPrefix(resp1.LogoURL, "/api/v1/configs/public/logo?v=") {
+		t.Fatalf("unexpected LogoURL: %q", resp1.LogoURL)
+	}
+	storedCfg, err := svc.GetConfigByKey(ctx, KeySiteLogoFileID)
+	if err != nil || storedCfg.IsPublic || !storedCfg.IsSystem {
+		t.Fatalf("site.logo_file_id must be private & system-owned: cfg=%+v err=%v", storedCfg, err)
+	}
+	firstFileID := uuid.MustParse(storedCfg.Value)
+
+	pubAfter1, etagAfter1, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil {
+		t.Fatalf("ListPublicConfigsCached after first upload: %v", err)
+	}
+	if etagAfter1 == etagBefore || len(pubAfter1) != 2 {
+		t.Fatalf("expected derived site.logo_url and fresh ETag: items=%+v etag=%s->%s", pubAfter1, etagBefore, etagAfter1)
+	}
+	if pubAfter1[0].Key != PublicKeySiteLogoURL || pubAfter1[0].Value != resp1.LogoURL {
+		t.Fatalf("expected derived site.logo_url=%q, got %+v", resp1.LogoURL, pubAfter1)
+	}
+
+	// OpenSiteLogo streams the uploaded bytes.
+	stream, err := svc.OpenSiteLogo(ctx)
+	if err != nil {
+		t.Fatalf("OpenSiteLogo: %v", err)
+	}
+	body, _ := io.ReadAll(stream.Reader)
+	_ = stream.Reader.Close()
+	if string(body) != "png-1" || stream.FileID != firstFileID {
+		t.Fatalf("OpenSiteLogo mismatch: fileID=%s body=%q", stream.FileID, string(body))
+	}
+
+	// Manual CRUD attempts against managed logo keys must be rejected.
+	if _, createErr := svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       PublicKeySiteLogoURL,
+		Value:     "https://evil.example/logo.png",
+		ValueType: ValueTypeString,
+		IsPublic:  true,
+	}); !isAppErrCode(createErr, CodeConfigSystemImmutable) {
+		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE creating site.logo_url, got %v", createErr)
+	}
+	if _, updateErr := svc.UpdateConfig(ctx, storedCfg.ID, &UpdateConfigRequest{
+		Value:     uuid.Must(uuid.NewV7()).String(),
+		ValueType: ValueTypeString,
+		IsPublic:  false,
+	}); !isAppErrCode(updateErr, CodeConfigSystemImmutable) {
+		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE updating site.logo_file_id, got %v", updateErr)
+	}
+	if _, batchErr := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{Key: KeySiteLogoFileID, Value: "", ValueType: ValueTypeString},
+		},
+	}); !isAppErrCode(batchErr, CodeConfigSystemImmutable) {
+		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE batch-upserting site.logo_file_id, got %v", batchErr)
+	}
+
+	// Upload replacement logo -> soft-deletes the superseded logo file and updates derived URL.
+	resp2, err := svc.UploadSiteLogo(ctx, actorID, "logo2.png", bytes.NewReader([]byte("png-2")))
+	if err != nil {
+		t.Fatalf("UploadSiteLogo second: %v", err)
+	}
+	if resp2.LogoURL == resp1.LogoURL {
+		t.Fatalf("expected new cache-busted LogoURL, got %q", resp2.LogoURL)
+	}
+	if len(logoMgr.softDeleted) != 1 || logoMgr.softDeleted[0] != firstFileID {
+		t.Fatalf("expected first logo %s to be soft-deleted, got %+v", firstFileID, logoMgr.softDeleted)
+	}
+	secondCfg, _ := svc.GetConfigByKey(ctx, KeySiteLogoFileID)
+	secondFileID := uuid.MustParse(secondCfg.Value)
+
+	// DeleteSiteLogo clears site.logo_file_id, soft-deletes active file, and removes site.logo_url from public configs.
+	delResp, err := svc.DeleteSiteLogo(ctx)
+	if err != nil {
+		t.Fatalf("DeleteSiteLogo: %v", err)
+	}
+	if delResp.LogoURL != "" {
+		t.Fatalf("expected empty logo_url after delete, got %q", delResp.LogoURL)
+	}
+	if len(logoMgr.softDeleted) != 2 || logoMgr.softDeleted[1] != secondFileID {
+		t.Fatalf("expected second logo %s to be soft-deleted, got %+v", secondFileID, logoMgr.softDeleted)
+	}
+	pubAfterDel, _, err := svc.ListPublicConfigsCached(ctx)
+	if err != nil {
+		t.Fatalf("ListPublicConfigsCached after delete: %v", err)
+	}
+	if len(pubAfterDel) != 1 || pubAfterDel[0].Key != KeySiteName {
+		t.Fatalf("expected site.logo_url to disappear after delete, got %+v", pubAfterDel)
+	}
+
+	// DB write failure after file upload rolls back by soft-deleting the newly uploaded object.
+	failStore := &failingUpdateStore{memoryStore: newMemoryStore(), failCreate: true}
+	failLogoMgr := newStubLogoManager()
+	failSvc := NewService(failStore).WithLogoManager(failLogoMgr)
+	if _, failErr := failSvc.UploadSiteLogo(ctx, actorID, "orphan.png", bytes.NewReader([]byte("png-3"))); failErr == nil {
+		t.Fatal("expected UploadSiteLogo to propagate DB error")
+	}
+	if len(failLogoMgr.softDeleted) != 1 {
+		t.Fatalf("expected orphaned upload to be soft-deleted on DB failure, got %+v", failLogoMgr.softDeleted)
 	}
 }
