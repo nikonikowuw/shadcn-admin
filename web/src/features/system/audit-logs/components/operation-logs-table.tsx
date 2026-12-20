@@ -31,8 +31,8 @@ import { systemApi, type OperationLogItem } from '../../api'
 import {
   AUDIT_MODULE_KEYS,
   getModuleLabel,
+  httpStatusBadgeClass,
   methodBadgeClass,
-  statusBadgeClass,
 } from '../audit-log-meta'
 import { OperationLogDetailSheet } from './audit-log-detail-sheets'
 
@@ -204,7 +204,7 @@ export function OperationLogsTable({
       cell: ({ row }) => (
         <Badge
           variant='outline'
-          className={`font-mono ${methodBadgeClass(row.original.method)}`}
+          className={`font-mono ${methodBadgeClass()}`}
         >
           {row.original.method}
         </Badge>
@@ -237,7 +237,7 @@ export function OperationLogsTable({
       cell: ({ row }) => (
         <Badge
           variant='outline'
-          className={`font-mono ${statusBadgeClass(row.original.status_code < 400)}`}
+          className={`font-mono ${httpStatusBadgeClass(row.original.status_code)}`}
         >
           {row.original.status_code}
         </Badge>

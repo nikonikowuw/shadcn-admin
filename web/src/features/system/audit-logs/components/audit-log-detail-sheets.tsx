@@ -15,21 +15,22 @@ import {
   getActionLabel,
   getModuleLabel,
   getRoleLabel,
+  httpStatusBadgeClass,
   methodBadgeClass,
-  statusBadgeClass,
 } from '../audit-log-meta'
 import { JsonViewer } from './json-viewer'
 
-function StatusPill({ ok, label }: { ok: boolean; label: string | number }) {
+function StatusPill({
+  statusCode,
+  label,
+}: {
+  statusCode: number
+  label: string | number
+}) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${statusBadgeClass(ok)}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${httpStatusBadgeClass(statusCode)}`}
     >
-      <span
-        className={`h-2 w-2 rounded-full ${
-          ok ? 'bg-emerald-500' : 'bg-rose-500'
-        }`}
-      />
       {label}
     </span>
   )
@@ -146,7 +147,10 @@ export function OperationLogDetailSheet({
               {t('system.auditLogs.detail.operationTitle')}
             </SheetTitle>
             {log && (
-              <StatusPill ok={log.status_code < 400} label={log.status_code} />
+              <StatusPill
+                statusCode={log.status_code}
+                label={log.status_code}
+              />
             )}
           </div>
           {log && (
@@ -162,7 +166,7 @@ export function OperationLogDetailSheet({
             <div className='flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-4 py-3'>
               <div className='flex min-w-0 items-center gap-2.5'>
                 <span
-                  className={`inline-flex shrink-0 items-center rounded border px-2 py-0.5 font-mono text-xs font-semibold ${methodBadgeClass(log.method)}`}
+                  className={`inline-flex shrink-0 items-center rounded border px-2 py-0.5 font-mono text-xs font-semibold ${methodBadgeClass()}`}
                 >
                   {log.method}
                 </span>
