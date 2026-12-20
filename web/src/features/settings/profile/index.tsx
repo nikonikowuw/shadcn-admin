@@ -8,7 +8,7 @@ import { ProfileForm } from './profile-form'
 
 export function SettingsProfile() {
   const { t } = useTranslation()
-  const { passwordMinLength } = usePublicConfigs()
+  const { passwordMinLength, passwordPolicy } = usePublicConfigs()
 
   return (
     <ContentSection
@@ -29,7 +29,10 @@ export function SettingsProfile() {
               {t('settings.security.description')}
             </p>
           </div>
-          <ChangePasswordForm passwordMinLength={passwordMinLength} />
+          <ChangePasswordForm
+            passwordMinLength={passwordMinLength}
+            passwordPolicy={passwordPolicy}
+          />
         </div>
       </div>
     </ContentSection>

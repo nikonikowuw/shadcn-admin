@@ -129,7 +129,7 @@ function SystemUsersContent() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const currentUserId = useAuthStore((state) => state.auth.user?.id)
-  const { passwordMinLength } = usePublicConfigs()
+  const { passwordMinLength, passwordPolicy } = usePublicConfigs()
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
@@ -866,6 +866,7 @@ function SystemUsersContent() {
           onOpenChange={setCreateOpen}
           isPending={createMutation.isPending}
           passwordMinLength={passwordMinLength}
+          passwordPolicy={passwordPolicy}
           onSubmit={(body) => createMutation.mutate(body)}
         />
 
@@ -901,6 +902,7 @@ function SystemUsersContent() {
           onClose={() => setResetUser(null)}
           isPending={resetPasswordMutation.isPending}
           passwordMinLength={passwordMinLength}
+          passwordPolicy={passwordPolicy}
           onSubmit={(id, body) => resetPasswordMutation.mutate({ id, body })}
         />
 

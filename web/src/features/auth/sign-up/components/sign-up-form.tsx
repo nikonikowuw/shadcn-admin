@@ -9,6 +9,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { cn } from '@/lib/utils'
+import {
+  type PasswordPolicyValues,
+  applyPasswordPolicyIssues,
+  resolvePasswordPolicy,
+} from '@/hooks/use-public-configs'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -22,7 +27,11 @@ import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/password-input'
 import { handleAuthFormError } from '../../api'
 
-function createSignUpSchema(t: TFunction, passwordMinLength: number) {
+function createSignUpSchema(
+  t: TFunction,
+  passwordPolicy: PasswordPolicyValues
+) {
+  const passwordMinLength = passwordPolicy.minLength
   return z
     .object({
       email: z.email({
@@ -43,7 +52,15 @@ function createSignUpSchema(t: TFunction, passwordMinLength: number) {
           passwordMinLength,
           t('auth.validation.passwordMin', { min: passwordMinLength })
         )
-        .max(128, t('auth.validation.passwordMax', { max: 128 })),
+        .max(72, t('auth.validation.passwordMax', { max: 72 }))
+        .superRefine((val, ctx) => {
+          applyPasswordPolicyIssues(
+            val,
+            passwordPolicy,
+            (message) => ctx.addIssue({ code: 'custom', message }),
+            t
+          )
+        }),
       confirmPassword: z
         .string()
         .min(1, t('auth.validation.confirmPasswordRequired')),
@@ -58,11 +75,13 @@ type SignUpFormValues = z.infer<ReturnType<typeof createSignUpSchema>>
 
 interface SignUpFormProps extends React.HTMLAttributes<HTMLFormElement> {
   passwordMinLength?: number
+  passwordPolicy?: PasswordPolicyValues
 }
 
 export function SignUpForm({
   className,
   passwordMinLength = 8,
+  passwordPolicy,
   ...props
 }: SignUpFormProps) {
   const { t } = useTranslation()
@@ -70,9 +89,14 @@ export function SignUpForm({
   const navigate = useNavigate()
   const { auth } = useAuthStore()
 
+  const effectivePolicy = useMemo(
+    () => resolvePasswordPolicy(passwordPolicy, passwordMinLength),
+    [passwordMinLength, passwordPolicy]
+  )
+
   const formSchema = useMemo(
-    () => createSignUpSchema(t, passwordMinLength),
-    [t, passwordMinLength]
+    () => createSignUpSchema(t, effectivePolicy),
+    [t, effectivePolicy]
   )
 
   const form = useForm<SignUpFormValues>({

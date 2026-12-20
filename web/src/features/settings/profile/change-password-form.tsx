@@ -9,6 +9,11 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { apiRequest } from '@/lib/api-client'
+import {
+  type PasswordPolicyValues,
+  applyPasswordPolicyIssues,
+  resolvePasswordPolicy,
+} from '@/hooks/use-public-configs'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -20,7 +25,11 @@ import {
 } from '@/components/ui/form'
 import { PasswordInput } from '@/components/password-input'
 
-function createChangePasswordSchema(t: TFunction, passwordMinLength: number) {
+function createChangePasswordSchema(
+  t: TFunction,
+  passwordPolicy: PasswordPolicyValues
+) {
+  const passwordMinLength = passwordPolicy.minLength
   return z
     .object({
       current_password: z
@@ -36,10 +45,15 @@ function createChangePasswordSchema(t: TFunction, passwordMinLength: number) {
             min: passwordMinLength,
           })
         )
-        .max(
-          128,
-          t('settings.security.validation.newPasswordMax', { max: 128 })
-        ),
+        .max(72, t('settings.security.validation.newPasswordMax', { max: 72 }))
+        .superRefine((val, ctx) => {
+          applyPasswordPolicyIssues(
+            val,
+            passwordPolicy,
+            (message) => ctx.addIssue({ code: 'custom', message }),
+            t
+          )
+        }),
       confirm_password: z
         .string()
         .min(1, t('settings.security.validation.confirmPasswordRequired')),
@@ -60,18 +74,25 @@ type ChangePasswordValues = z.infer<
 
 interface ChangePasswordFormProps {
   passwordMinLength?: number
+  passwordPolicy?: PasswordPolicyValues
 }
 
 export function ChangePasswordForm({
   passwordMinLength = 8,
+  passwordPolicy,
 }: ChangePasswordFormProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const resetAuth = useAuthStore((state) => state.auth.reset)
 
+  const effectivePolicy = useMemo(
+    () => resolvePasswordPolicy(passwordPolicy, passwordMinLength),
+    [passwordMinLength, passwordPolicy]
+  )
+
   const formSchema = useMemo(
-    () => createChangePasswordSchema(t, passwordMinLength),
-    [t, passwordMinLength]
+    () => createChangePasswordSchema(t, effectivePolicy),
+    [t, effectivePolicy]
   )
 
   const form = useForm<ChangePasswordValues>({

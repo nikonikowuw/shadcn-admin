@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { parsePublicConfigs } from './use-public-configs'
+import {
+  getPasswordPolicyViolations,
+  parsePublicConfigs,
+} from './use-public-configs'
 
 describe('parsePublicConfigs', () => {
   it('returns safe defaults when response is empty or missing', () => {
@@ -7,6 +10,13 @@ describe('parsePublicConfigs', () => {
       siteName: 'Tianshu',
       registrationEnabled: true,
       passwordMinLength: 8,
+      passwordPolicy: {
+        minLength: 8,
+        requireUppercase: false,
+        requireLowercase: false,
+        requireDigit: false,
+        requireSymbol: false,
+      },
     })
   })
 
@@ -25,6 +35,16 @@ describe('parsePublicConfigs', () => {
             value: '14',
             value_type: 'number',
           },
+          {
+            key: 'security.password_require_uppercase',
+            value: 'true',
+            value_type: 'boolean',
+          },
+          {
+            key: 'security.password_require_digit',
+            value: 'true',
+            value_type: 'boolean',
+          },
         ],
         'Tianshu'
       )
@@ -32,6 +52,13 @@ describe('parsePublicConfigs', () => {
       siteName: 'Acme Console',
       registrationEnabled: false,
       passwordMinLength: 14,
+      passwordPolicy: {
+        minLength: 14,
+        requireUppercase: true,
+        requireLowercase: false,
+        requireDigit: true,
+        requireSymbol: false,
+      },
     })
   })
 
@@ -74,5 +101,27 @@ describe('parsePublicConfigs', () => {
         'Tianshu'
       ).passwordMinLength
     ).toBe(8)
+  })
+
+  it('reports missing password complexity character classes', () => {
+    expect(
+      getPasswordPolicyViolations('abc', {
+        minLength: 8,
+        requireUppercase: true,
+        requireLowercase: true,
+        requireDigit: true,
+        requireSymbol: true,
+      })
+    ).toEqual(['uppercase', 'digit', 'symbol'])
+
+    expect(
+      getPasswordPolicyViolations('Abc1!', {
+        minLength: 8,
+        requireUppercase: true,
+        requireLowercase: true,
+        requireDigit: true,
+        requireSymbol: true,
+      })
+    ).toEqual([])
   })
 })

@@ -8,11 +8,82 @@ import {
 
 export const PUBLIC_CONFIGS_QUERY_KEY = ['public-configs'] as const
 
+export interface PasswordPolicyValues {
+  minLength: number
+  requireUppercase: boolean
+  requireLowercase: boolean
+  requireDigit: boolean
+  requireSymbol: boolean
+}
+
 export interface PublicConfigValues {
   siteName: string
   registrationEnabled: boolean
   passwordMinLength: number
+  passwordPolicy: PasswordPolicyValues
   isLoading: boolean
+}
+
+function parseBool(raw: string | undefined, fallback: boolean): boolean {
+  const norm = raw?.trim().toLowerCase()
+  if (norm === 'true') return true
+  if (norm === 'false') return false
+  return fallback
+}
+
+export type PasswordPolicyRule = 'uppercase' | 'lowercase' | 'digit' | 'symbol'
+
+export const PASSWORD_POLICY_ERROR_KEYS: Record<PasswordPolicyRule, string> = {
+  uppercase: 'auth.validation.passwordUppercase',
+  lowercase: 'auth.validation.passwordLowercase',
+  digit: 'auth.validation.passwordDigit',
+  symbol: 'auth.validation.passwordSymbol',
+}
+
+export function resolvePasswordPolicy(
+  passwordPolicy: PasswordPolicyValues | undefined,
+  passwordMinLength: number
+): PasswordPolicyValues {
+  return (
+    passwordPolicy ?? {
+      minLength: passwordMinLength,
+      requireUppercase: false,
+      requireLowercase: false,
+      requireDigit: false,
+      requireSymbol: false,
+    }
+  )
+}
+
+export function getPasswordPolicyViolations(
+  password: string,
+  policy: PasswordPolicyValues
+): PasswordPolicyRule[] {
+  const missing: PasswordPolicyRule[] = []
+  if (policy.requireUppercase && !/\p{Lu}/u.test(password)) {
+    missing.push('uppercase')
+  }
+  if (policy.requireLowercase && !/\p{Ll}/u.test(password)) {
+    missing.push('lowercase')
+  }
+  if (policy.requireDigit && !/\p{Nd}/u.test(password)) {
+    missing.push('digit')
+  }
+  if (policy.requireSymbol && !/[\p{P}\p{S}]/u.test(password)) {
+    missing.push('symbol')
+  }
+  return missing
+}
+
+export function applyPasswordPolicyIssues(
+  password: string,
+  policy: PasswordPolicyValues,
+  addIssue: (message: string) => void,
+  t: (key: string) => string
+): void {
+  for (const rule of getPasswordPolicyViolations(password, policy)) {
+    addIssue(t(PASSWORD_POLICY_ERROR_KEYS[rule]))
+  }
 }
 
 export function parsePublicConfigs(
@@ -35,10 +106,31 @@ export function parsePublicConfigs(
     ? Math.min(72, Math.max(8, rawMinLen))
     : 8
 
+  const passwordPolicy: PasswordPolicyValues = {
+    minLength: passwordMinLength,
+    requireUppercase: parseBool(
+      byKey.get('security.password_require_uppercase'),
+      false
+    ),
+    requireLowercase: parseBool(
+      byKey.get('security.password_require_lowercase'),
+      false
+    ),
+    requireDigit: parseBool(
+      byKey.get('security.password_require_digit'),
+      false
+    ),
+    requireSymbol: parseBool(
+      byKey.get('security.password_require_symbol'),
+      false
+    ),
+  }
+
   return {
     siteName,
     registrationEnabled,
     passwordMinLength,
+    passwordPolicy,
   }
 }
 

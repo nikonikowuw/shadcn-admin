@@ -44,6 +44,7 @@
       "AUTH_OAUTH_ACCOUNT_EXISTS": "该邮箱已存在本地账号，请使用邮箱和密码登录。",
       "AUTH_OAUTH_NOT_INITIALIZED": "请先完成系统初始化后再使用第三方登录。",
       "AUTH_REGISTRATION_DISABLED": "当前已关闭自助注册。",
+      "AUTH_EMAIL_DOMAIN_NOT_ALLOWED": "当前仅允许使用受信任的邮箱后缀注册。",
       "AUTH_INVALID_CREDENTIALS": "该账号无法登录。"
     }
   },
@@ -55,6 +56,10 @@
     "passwordRequired": "请输入密码。",
     "passwordMin": "密码长度至少为 {{min}} 位。",
     "passwordMax": "密码长度不能超过 {{max}} 位。",
+    "passwordUppercase": "密码必须包含至少一个大写字母。",
+    "passwordLowercase": "密码必须包含至少一个小写字母。",
+    "passwordDigit": "密码必须包含至少一个数字。",
+    "passwordSymbol": "密码必须包含至少一个特殊符号。",
     "confirmPasswordRequired": "请再次确认密码。",
     "passwordMismatch": "两次输入的密码不一致。"
   }

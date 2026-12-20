@@ -6,6 +6,11 @@ import type { TFunction } from 'i18next'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
+import {
+  type PasswordPolicyValues,
+  applyPasswordPolicyIssues,
+  resolvePasswordPolicy,
+} from '@/hooks/use-public-configs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -36,7 +41,8 @@ import {
 import { PasswordInput } from '@/components/password-input'
 import type { RoleItem, UserItem } from '../../api'
 
-function createUserSchema(t: TFunction, passwordMinLength: number) {
+function createUserSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
+  const passwordMinLength = passwordPolicy.minLength
   return z.object({
     email: z
       .string()
@@ -56,7 +62,15 @@ function createUserSchema(t: TFunction, passwordMinLength: number) {
         passwordMinLength,
         t('system.users.validation.passwordMin', { min: passwordMinLength })
       )
-      .max(72, t('system.users.validation.passwordMax', { max: 72 })),
+      .max(72, t('system.users.validation.passwordMax', { max: 72 }))
+      .superRefine((val, ctx) => {
+        applyPasswordPolicyIssues(
+          val,
+          passwordPolicy,
+          (message) => ctx.addIssue({ code: 'custom', message }),
+          t
+        )
+      }),
   })
 }
 
@@ -80,12 +94,14 @@ export function CreateUserDialog({
   onOpenChange,
   isPending,
   passwordMinLength = 8,
+  passwordPolicy,
   onSubmit,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   isPending: boolean
   passwordMinLength?: number
+  passwordPolicy?: PasswordPolicyValues
   onSubmit: (body: {
     email: string
     password: string
@@ -93,9 +109,13 @@ export function CreateUserDialog({
   }) => void
 }) {
   const { t } = useTranslation()
+  const effectivePolicy = useMemo(
+    () => resolvePasswordPolicy(passwordPolicy, passwordMinLength),
+    [passwordMinLength, passwordPolicy]
+  )
   const formSchema = useMemo(
-    () => createUserSchema(t, passwordMinLength),
-    [t, passwordMinLength]
+    () => createUserSchema(t, effectivePolicy),
+    [t, effectivePolicy]
   )
 
   const form = useForm<CreateUserFormValues>({
@@ -509,7 +529,11 @@ export function AssignUserRolesDialog({
   )
 }
 
-function resetPasswordSchema(t: TFunction, passwordMinLength: number) {
+function resetPasswordSchema(
+  t: TFunction,
+  passwordPolicy: PasswordPolicyValues
+) {
+  const passwordMinLength = passwordPolicy.minLength
   return z
     .object({
       new_password: z
@@ -519,7 +543,15 @@ function resetPasswordSchema(t: TFunction, passwordMinLength: number) {
           passwordMinLength,
           t('system.users.validation.passwordMin', { min: passwordMinLength })
         )
-        .max(72, t('system.users.validation.passwordMax', { max: 72 })),
+        .max(72, t('system.users.validation.passwordMax', { max: 72 }))
+        .superRefine((val, ctx) => {
+          applyPasswordPolicyIssues(
+            val,
+            passwordPolicy,
+            (message) => ctx.addIssue({ code: 'custom', message }),
+            t
+          )
+        }),
       confirm_password: z
         .string()
         .min(1, t('system.users.validation.confirmPasswordRequired')),
@@ -537,18 +569,24 @@ export function ResetPasswordDialog({
   onClose,
   isPending,
   passwordMinLength = 8,
+  passwordPolicy,
   onSubmit,
 }: {
   user: UserItem | null
   onClose: () => void
   isPending: boolean
   passwordMinLength?: number
+  passwordPolicy?: PasswordPolicyValues
   onSubmit: (id: string, body: { new_password: string }) => void
 }) {
   const { t } = useTranslation()
+  const effectivePolicy = useMemo(
+    () => resolvePasswordPolicy(passwordPolicy, passwordMinLength),
+    [passwordMinLength, passwordPolicy]
+  )
   const schema = useMemo(
-    () => resetPasswordSchema(t, passwordMinLength),
-    [t, passwordMinLength]
+    () => resetPasswordSchema(t, effectivePolicy),
+    [t, effectivePolicy]
   )
 
   const form = useForm<ResetPasswordFormValues>({

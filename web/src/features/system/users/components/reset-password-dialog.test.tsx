@@ -175,4 +175,39 @@ describe('ResetPasswordDialog', () => {
       .toBeInTheDocument()
     expect(onSubmit).not.toHaveBeenCalled()
   })
+
+  it('enforces dynamic password complexity requirements', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <ResetPasswordDialog
+        user={targetUser}
+        onClose={vi.fn()}
+        isPending={false}
+        passwordPolicy={{
+          minLength: 8,
+          requireUppercase: true,
+          requireLowercase: true,
+          requireDigit: true,
+          requireSymbol: true,
+        }}
+        onSubmit={onSubmit}
+      />
+    )
+
+    await userEvent.fill(screen.getByLabelText(/^New Password$/i), 'weakpass')
+    await userEvent.fill(
+      screen.getByLabelText(/^Confirm Password$/i),
+      'weakpass'
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Reset Password$/i })
+    )
+
+    await expect
+      .element(
+        screen.getByText('Password must contain at least one uppercase letter.')
+      )
+      .toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })

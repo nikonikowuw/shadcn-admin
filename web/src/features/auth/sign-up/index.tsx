@@ -15,7 +15,8 @@ import { SignUpForm } from './components/sign-up-form'
 
 export function SignUp() {
   const { t } = useTranslation()
-  const { registrationEnabled, passwordMinLength } = usePublicConfigs()
+  const { registrationEnabled, passwordMinLength, passwordPolicy } =
+    usePublicConfigs()
 
   useAuthPageGuard({
     redirectWhenInitialized: false,
@@ -49,7 +50,10 @@ export function SignUp() {
         </CardHeader>
         <CardContent>
           {registrationEnabled ? (
-            <SignUpForm passwordMinLength={passwordMinLength} />
+            <SignUpForm
+              passwordMinLength={passwordMinLength}
+              passwordPolicy={passwordPolicy}
+            />
           ) : (
             <Button asChild className='w-full'>
               <Link to='/sign-in'>{t('auth.signInLink')}</Link>

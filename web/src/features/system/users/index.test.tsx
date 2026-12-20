@@ -67,14 +67,26 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-vi.mock('@/hooks/use-public-configs', () => ({
-  usePublicConfigs: () => ({
-    siteName: 'Tianshu',
-    registrationEnabled: true,
-    passwordMinLength: passwordPolicy.passwordMinLength,
-    isLoading: false,
-  }),
-}))
+vi.mock('@/hooks/use-public-configs', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/hooks/use-public-configs')>()
+  return {
+    ...actual,
+    usePublicConfigs: () => ({
+      siteName: 'Tianshu',
+      registrationEnabled: true,
+      passwordMinLength: passwordPolicy.passwordMinLength,
+      passwordPolicy: {
+        minLength: passwordPolicy.passwordMinLength,
+        requireUppercase: false,
+        requireLowercase: false,
+        requireDigit: false,
+        requireSymbol: false,
+      },
+      isLoading: false,
+    }),
+  }
+})
 
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: (

@@ -44,6 +44,7 @@
       "AUTH_OAUTH_ACCOUNT_EXISTS": "An account with this email already exists. Please sign in with your password.",
       "AUTH_OAUTH_NOT_INITIALIZED": "System initialization must be completed before using OAuth sign-in.",
       "AUTH_REGISTRATION_DISABLED": "Self-service registration is currently disabled.",
+      "AUTH_EMAIL_DOMAIN_NOT_ALLOWED": "Registration is restricted to approved email domains.",
       "AUTH_INVALID_CREDENTIALS": "This account cannot sign in."
     }
   },
@@ -55,6 +56,10 @@
     "passwordRequired": "Please enter your password.",
     "passwordMin": "Password must be at least {{min}} characters long.",
     "passwordMax": "Password must be at most {{max}} characters long.",
+    "passwordUppercase": "Password must contain at least one uppercase letter.",
+    "passwordLowercase": "Password must contain at least one lowercase letter.",
+    "passwordDigit": "Password must contain at least one number.",
+    "passwordSymbol": "Password must contain at least one symbol.",
     "confirmPasswordRequired": "Please confirm your password.",
     "passwordMismatch": "Passwords don't match."
   }
