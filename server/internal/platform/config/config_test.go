@@ -158,7 +158,7 @@ func TestValidateStorageConfig(t *testing.T) {
 	s3Valid := cfg
 	s3Valid.Storage.Driver = "s3"
 	s3Valid.Storage.S3 = config.S3Config{
-		Endpoint:        "http://localhost:9000",
+		Endpoint:        "https://s3.example.com",
 		Region:          "us-east-1",
 		Bucket:          "tianshu",
 		AccessKeyID:     "minio",
@@ -167,6 +167,12 @@ func TestValidateStorageConfig(t *testing.T) {
 	}
 	if err := config.Validate(&s3Valid); err != nil {
 		t.Fatalf("expected complete s3 storage config to validate, got %v", err)
+	}
+
+	s3Insecure := s3Valid
+	s3Insecure.Storage.S3.Endpoint = "http://s3.example.com"
+	if err := config.Validate(&s3Insecure); err == nil || !strings.Contains(err.Error(), "storage.s3.endpoint") {
+		t.Fatalf("expected production s3 endpoint without https to fail, got %v", err)
 	}
 }
 

@@ -125,6 +125,9 @@ func ParseEmailDomainsJSON(raw string) ([]string, error) {
 	if trimmed == "" {
 		return []string{}, nil
 	}
+	if !strings.HasPrefix(trimmed, "[") {
+		return nil, errors.New("allowed email domains must be a JSON array of domain strings")
+	}
 	var items []string
 	if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
 		return nil, errors.New("allowed email domains must be a JSON array of domain strings")

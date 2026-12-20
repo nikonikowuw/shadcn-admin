@@ -38,7 +38,7 @@ func TestEmailDomainHelpers(t *testing.T) {
 		t.Fatalf("unexpected normalized domains: %v", domains)
 	}
 
-	for _, bad := range []string{`["*.example.com"]`, `["localhost"]`, `["a/b.com"]`, `"not-an-array"`} {
+	for _, bad := range []string{`["*.example.com"]`, `["localhost"]`, `["a/b.com"]`, `"not-an-array"`, `null`, `{}`} {
 		if _, parseErr := ParseEmailDomainsJSON(bad); parseErr == nil {
 			t.Errorf("expected error for invalid domains JSON %s", bad)
 		}

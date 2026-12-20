@@ -293,6 +293,11 @@ func Validate(cfg *Config) error {
 	if err := validateStorageConfig(&cfg.Storage); err != nil {
 		return err
 	}
+	if cfg.Storage.Driver == "s3" {
+		if err := validateHTTPURL("storage.s3.endpoint", cfg.Storage.S3.Endpoint, cfg.App.Env == "production"); err != nil {
+			return err
+		}
+	}
 	if err := validateOAuthConfig(cfg.Auth.OAuth, cfg.App.Env == "production"); err != nil {
 		return err
 	}
