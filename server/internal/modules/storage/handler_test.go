@@ -134,8 +134,8 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	}
 	repo.mu.Unlock()
 
-	// Only attachment uploads are permitted via POST /files; avatar/import/export are system-managed.
-	for _, rejected := range []string{"avatar", "import", "export"} {
+	// Only attachment uploads are permitted via POST /files; avatar/branding/import/export are system-managed.
+	for _, rejected := range []string{"avatar", "branding", "import", "export"} {
 		badCatReq := httptest.NewRequest(http.MethodPost, "/files?category="+rejected, nil)
 		badCatRec := httptest.NewRecorder()
 		router.ServeHTTP(badCatRec, badCatReq)
@@ -145,7 +145,7 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	}
 
 	// Multipart category field is held to the same restriction even when the query param is omitted or valid.
-	for _, rejected := range []string{"avatar", "import", "export"} {
+	for _, rejected := range []string{"avatar", "branding", "import", "export"} {
 		var formBuf bytes.Buffer
 		formMW := multipart.NewWriter(&formBuf)
 		_ = formMW.WriteField("category", rejected)

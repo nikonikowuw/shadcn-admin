@@ -18,7 +18,7 @@ SET deleted_at = NOW(),
     updated_at = NOW()
 WHERE id = ANY($1::uuid[])
   AND deleted_at IS NULL
-  AND category <> 'avatar'
+  AND category NOT IN ('avatar', 'branding')
   AND ($2::boolean OR uploaded_by = $3::uuid)
 `
 

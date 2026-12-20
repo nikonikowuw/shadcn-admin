@@ -112,7 +112,7 @@ func (s *stubStore) BatchSoftDelete(_ context.Context, ids []uuid.UUID, actorID 
 		}
 		seen[id] = struct{}{}
 		row, ok := s.rows[id]
-		if !ok || row.DeletedAt != nil || row.Category == CategoryAvatar {
+		if !ok || row.DeletedAt != nil || row.Category == CategoryAvatar || row.Category == CategoryBranding {
 			continue
 		}
 		if !canManage && (row.UploadedBy == nil || *row.UploadedBy != actorID) {
@@ -466,5 +466,71 @@ func TestServiceWithDynamicLimits(t *testing.T) {
 	exportPol, ok := svc.PolicyForContext(context.Background(), CategoryExport)
 	if !ok || exportPol.MaxBytes != 8192 || exportPol.DefaultTTL != 48*time.Hour {
 		t.Fatalf("export policy = %+v (ok=%v), want MaxBytes=8192 DefaultTTL=48h", exportPol, ok)
+	}
+	brandingPol, ok := svc.PolicyForContext(context.Background(), CategoryBranding)
+	if !ok || brandingPol.MaxBytes != 2048 {
+		t.Fatalf("branding policy = %+v (ok=%v), want MaxBytes=2048", brandingPol, ok)
+	}
+}
+
+func TestServiceBrandingAssetLifecycleAndIsolation(t *testing.T) {
+	admin := uuid.Must(uuid.NewV7())
+	svc, repo, _, _ := newTestService(t, stubPerms{allow: map[string]bool{PermManage: true}})
+
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde")
+	logoFile, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryBranding,
+		OriginalName: "brand.png",
+		BizType:      "site_logo",
+		BizID:        "default",
+		UploadedBy:   &admin,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("Upload branding logo: %v", err)
+	}
+
+	// SVG branding uploads must be rejected to mitigate stored XSS.
+	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	if _, svgErr := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryBranding,
+		OriginalName: "evil.svg",
+		UploadedBy:   &admin,
+	}, bytes.NewReader(svgBytes)); svgErr == nil {
+		t.Fatal("expected SVG branding upload to be rejected")
+	}
+
+	// OpenBrandingAsset succeeds for active branding images.
+	dl, err := svc.OpenBrandingAsset(context.Background(), logoFile.ID)
+	if err != nil {
+		t.Fatalf("OpenBrandingAsset branding file: %v", err)
+	}
+	gotBytes, _ := io.ReadAll(dl.Reader)
+	_ = dl.Reader.Close()
+	if !bytes.Equal(gotBytes, pngBytes) || !dl.Inline {
+		t.Fatalf("branding stream mismatch: inline=%v len=%d", dl.Inline, len(gotBytes))
+	}
+
+	// OpenBrandingAsset must refuse non-branding categories (private attachments & avatars).
+	privateFile, err := svc.Upload(context.Background(), &UploadParams{
+		Category:     CategoryAttachment,
+		OriginalName: "secret.png",
+		UploadedBy:   &admin,
+	}, bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("Upload attachment: %v", err)
+	}
+	if _, privErr := svc.OpenBrandingAsset(context.Background(), privateFile.ID); privErr == nil {
+		t.Fatal("expected OpenBrandingAsset to reject non-branding attachment")
+	}
+
+	// BatchDelete must skip branding files even for admins holding file:manage.
+	batchRes, err := svc.BatchDelete(context.Background(), admin, &BatchDeleteRequest{
+		IDs: []uuid.UUID{logoFile.ID, privateFile.ID},
+	})
+	if err != nil {
+		t.Fatalf("BatchDelete: %v", err)
+	}
+	if batchRes.Affected != 1 || repo.rows[logoFile.ID].DeletedAt != nil {
+		t.Fatalf("branding file must be excluded from batch delete: affected=%d deletedAt=%v", batchRes.Affected, repo.rows[logoFile.ID].DeletedAt)
 	}
 }

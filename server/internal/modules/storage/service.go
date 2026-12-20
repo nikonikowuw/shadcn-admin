@@ -75,7 +75,7 @@ func (s *Service) effectivePolicy(ctx context.Context, category string) (Categor
 		return p, true
 	}
 	dyn := s.limitsFn(ctx)
-	if cat == CategoryAvatar {
+	if cat == CategoryAvatar || cat == CategoryBranding {
 		if dyn.MaxAvatarBytes > 0 {
 			p.MaxBytes = dyn.MaxAvatarBytes
 		}
@@ -340,6 +340,38 @@ func (s *Service) OpenForDownload(ctx context.Context, actorID, fileID uuid.UUID
 		File:   toFileDTO(&row, now),
 		Reader: rc,
 		Inline: safeInline,
+	}, nil
+}
+
+// OpenBrandingAsset opens a system-managed branding image stream without requiring
+// caller authentication. It strictly enforces CategoryBranding and safe raster MIME
+// types so private or non-image files can never be exposed through public branding endpoints.
+func (s *Service) OpenBrandingAsset(ctx context.Context, fileID uuid.UUID) (DownloadResult, error) {
+	row, err := s.getActiveRow(ctx, fileID)
+	if err != nil {
+		return DownloadResult{}, err
+	}
+	if row.Category != CategoryBranding || !platformstorage.IsSafeInlineImage(row.MimeType) {
+		return DownloadResult{}, errFileNotFound()
+	}
+
+	now := time.Now().UTC()
+	if row.ExpiresAt != nil && !row.ExpiresAt.After(now) {
+		return DownloadResult{}, errFileExpired()
+	}
+
+	rc, err := s.backend.Open(ctx, row.StorageKey)
+	if err != nil {
+		if errors.Is(err, platformstorage.ErrNotFound) {
+			return DownloadResult{}, errFileNotFound()
+		}
+		return DownloadResult{}, apperr.Internal(err)
+	}
+
+	return DownloadResult{
+		File:   toFileDTO(&row, now),
+		Reader: rc,
+		Inline: true,
 	}, nil
 }
 

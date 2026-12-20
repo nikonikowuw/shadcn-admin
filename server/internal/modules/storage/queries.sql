@@ -71,7 +71,7 @@ SET deleted_at = NOW(),
     updated_at = NOW()
 WHERE id = ANY(sqlc.arg('ids')::uuid[])
   AND deleted_at IS NULL
-  AND category <> 'avatar'
+  AND category NOT IN ('avatar', 'branding')
   AND (sqlc.arg('can_manage')::boolean OR uploaded_by = sqlc.arg('actor_id')::uuid);
 
 -- name: ListStoredFilesForGC :many

@@ -33,7 +33,7 @@ type FileDTO struct {
 // ListQuery binds and validates GET /api/v1/files query parameters.
 type ListQuery struct {
 	Scope     string `form:"scope" validate:"omitempty,oneof=mine all"`
-	Category  string `form:"category" validate:"omitempty,oneof=avatar import export attachment"`
+	Category  string `form:"category" validate:"omitempty,oneof=avatar branding import export attachment"`
 	Search    string `form:"search" validate:"omitempty,max=100"`
 	Page      int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	PageSize  int    `form:"page_size" validate:"omitempty,min=1,max=100"`

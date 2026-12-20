@@ -11,6 +11,7 @@ import (
 // Supported file categories stored in stored_files.category.
 const (
 	CategoryAvatar     = "avatar"
+	CategoryBranding   = "branding"
 	CategoryImport     = "import"
 	CategoryExport     = "export"
 	CategoryAttachment = "attachment"
@@ -55,6 +56,16 @@ func BuildPolicies(cfg *config.StorageConfig) map[string]CategoryPolicy {
 
 	return map[string]CategoryPolicy{
 		CategoryAvatar: {
+			MaxBytes: maxAvatar,
+			AllowedMIMEs: platformstorage.NewMIMEAllowlist(
+				"image/jpeg",
+				"image/png",
+				"image/gif",
+				"image/webp",
+			),
+			DefaultVisibility: VisibilityAuthenticated,
+		},
+		CategoryBranding: {
 			MaxBytes: maxAvatar,
 			AllowedMIMEs: platformstorage.NewMIMEAllowlist(
 				"image/jpeg",
