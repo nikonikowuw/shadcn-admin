@@ -6,7 +6,7 @@ export type FileCategory =
   | 'import'
   | 'export'
   | 'attachment'
-export type UploadFileCategory = Exclude<FileCategory, 'avatar' | 'branding'>
+export type UploadFileCategory = 'attachment'
 export type FileVisibility = 'private' | 'authenticated'
 
 export interface StoredFileDTO {
@@ -68,7 +68,8 @@ export function listFiles(
 
 export function uploadFile(
   file: File,
-  category: UploadFileCategory
+  category: UploadFileCategory,
+  options?: { signal?: AbortSignal }
 ): Promise<StoredFileDTO> {
   const form = new FormData()
   form.append('file', file)
@@ -77,6 +78,7 @@ export function uploadFile(
     {
       method: 'POST',
       body: form,
+      signal: options?.signal,
     }
   )
 }
@@ -132,7 +134,8 @@ export function deleteMyAvatar(): Promise<ApiUser> {
 }
 
 export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes)} B`
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${Math.floor(bytes)} B`
   const units = ['KB', 'MB', 'GB']
   let value = bytes / 1024
   let idx = 0
