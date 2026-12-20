@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -51,27 +52,57 @@ import {
 import { type SysConfigItem, sysconfigApi } from '../../sysconfig-api'
 
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/
+const DEFAULT_GITHUB_SCOPES = 'read:user, user:email'
+const DEFAULT_OIDC_SCOPES = 'openid, email, profile'
 
-function fullCallbackUrl(callbackUrl: string): string {
+function defaultScopesForType(type: OAuthProviderType): string {
+  return type === 'github' ? DEFAULT_GITHUB_SCOPES : DEFAULT_OIDC_SCOPES
+}
+
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function fullCallbackUrl(callbackUrl: string, baseUrl?: string): string {
   if (callbackUrl.startsWith('http://') || callbackUrl.startsWith('https://')) {
     return callbackUrl
   }
-  return `${window.location.origin}${callbackUrl}`
+  const normalizedBase = (baseUrl || window.location.origin).replace(/\/+$/, '')
+  return `${normalizedBase}${callbackUrl}`
 }
 
-async function copyToClipboard(text: string, successMessage: string) {
+async function copyToClipboard(
+  text: string,
+  successMessage: string,
+  errorMessage: string
+) {
   try {
     await navigator.clipboard.writeText(text)
     toast.success(successMessage)
   } catch {
-    toast.error(text)
+    toast.error(errorMessage, { description: text })
   }
 }
+
+type ProviderField =
+  | 'providerKey'
+  | 'displayName'
+  | 'sortOrder'
+  | 'clientId'
+  | 'issuerUrl'
+  | 'redirectUrl'
+type ProviderErrors = Partial<Record<ProviderField, string>>
 
 interface ProviderDialogProps {
   open: boolean
   mode: 'create' | 'edit'
   initial?: OAuthProviderAdminItem | null
+  callbackBaseUrl?: string
   isPending: boolean
   onClose: () => void
   onSubmit: (
@@ -95,6 +126,7 @@ function OAuthProviderDialog({
   open,
   mode,
   initial,
+  callbackBaseUrl,
   isPending,
   onClose,
   onSubmit,
@@ -111,42 +143,116 @@ function OAuthProviderDialog({
   const [issuerUrl, setIssuerUrl] = useState(initial?.issuer_url ?? '')
   const [redirectUrl, setRedirectUrl] = useState(initial?.redirect_url ?? '')
   const [scopesText, setScopesText] = useState(
-    (
-      initial?.scopes ??
-      (type === 'github'
-        ? ['read:user', 'user:email']
-        : ['openid', 'email', 'profile'])
-    ).join(', ')
+    initial?.scopes ? initial.scopes.join(', ') : defaultScopesForType(type)
   )
   const [sortOrder, setSortOrder] = useState(String(initial?.sort_order ?? 30))
+  const [touched, setTouched] = useState<
+    Partial<Record<ProviderField, boolean>>
+  >({})
+  const [errors, setErrors] = useState<ProviderErrors>({})
 
   const effectiveKey = isEdit ? initial.id : providerKey.trim().toLowerCase()
   const previewCallback = isEdit
-    ? fullCallbackUrl(initial.callback_url)
+    ? fullCallbackUrl(initial.callback_url, callbackBaseUrl)
     : fullCallbackUrl(
         redirectUrl.trim() ||
-          `/api/v1/auth/oauth/${effectiveKey || '<provider>'}/callback`
+          `/api/v1/auth/oauth/${effectiveKey || '<provider>'}/callback`,
+        callbackBaseUrl
       )
+
+  const validate = (vals: {
+    providerKey: string
+    type: OAuthProviderType
+    displayName: string
+    enabled: boolean
+    clientId: string
+    issuerUrl: string
+    redirectUrl: string
+    sortOrder: string
+  }): ProviderErrors => {
+    const next: ProviderErrors = {}
+    const key = isEdit ? initial.id : vals.providerKey.trim().toLowerCase()
+    if (!KEY_PATTERN.test(key)) {
+      next.providerKey = t('system.oauth.validation.keyInvalid')
+    }
+    if (!vals.displayName.trim()) {
+      next.displayName = t('system.oauth.validation.displayNameRequired')
+    }
+    if (vals.enabled && !vals.clientId.trim()) {
+      next.clientId = t('system.oauth.validation.clientIdRequired')
+    }
+    const trimmedIssuer = vals.issuerUrl.trim()
+    if (vals.type === 'oidc' && !trimmedIssuer && key !== 'google') {
+      next.issuerUrl = t('system.oauth.validation.issuerRequired')
+    } else if (trimmedIssuer && !isValidHttpUrl(trimmedIssuer)) {
+      next.issuerUrl = t('system.oauth.validation.urlInvalid')
+    }
+    const trimmedRedirect = vals.redirectUrl.trim()
+    if (trimmedRedirect && !isValidHttpUrl(trimmedRedirect)) {
+      next.redirectUrl = t('system.oauth.validation.urlInvalid')
+    }
+    const trimmedOrder = vals.sortOrder.trim()
+    if (trimmedOrder && !/^-?\d+$/.test(trimmedOrder)) {
+      next.sortOrder = t('system.oauth.validation.sortOrderInvalid')
+    }
+    return next
+  }
+
+  const currentVals = {
+    providerKey,
+    type,
+    displayName,
+    enabled,
+    clientId,
+    issuerUrl,
+    redirectUrl,
+    sortOrder,
+  }
+
+  const revalidateIfTouched = (
+    field: ProviderField,
+    overrides?: Partial<typeof currentVals>
+  ) => {
+    if (!touched[field]) return
+    const nextErrs = validate({ ...currentVals, ...overrides })
+    setErrors((prev) => ({ ...prev, [field]: nextErrs[field] }))
+  }
+
+  const handleBlur = (field: ProviderField, rawValue: string) => {
+    if (!rawValue.trim()) return
+    setTouched((prev) => ({ ...prev, [field]: true }))
+    const nextErrs = validate(currentVals)
+    setErrors((prev) => ({ ...prev, [field]: nextErrs[field] }))
+  }
+
+  const handleTypeChange = (nextType: OAuthProviderType) => {
+    const prevDefault = defaultScopesForType(type)
+    setType(nextType)
+    if (!isEdit && (!scopesText.trim() || scopesText.trim() === prevDefault)) {
+      setScopesText(defaultScopesForType(nextType))
+    }
+    revalidateIfTouched('issuerUrl', { type: nextType })
+  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    if (!KEY_PATTERN.test(effectiveKey)) {
-      toast.error(t('system.oauth.validation.keyInvalid'))
-      return
-    }
-    if (!displayName.trim()) {
-      toast.error(t('system.oauth.validation.displayNameRequired'))
-      return
-    }
-    if (type === 'oidc' && !issuerUrl.trim() && effectiveKey !== 'google') {
-      toast.error(t('system.oauth.validation.issuerRequired'))
-      return
-    }
+    const nextErrs = validate(currentVals)
+    setTouched({
+      providerKey: true,
+      displayName: true,
+      sortOrder: true,
+      clientId: true,
+      issuerUrl: true,
+      redirectUrl: true,
+    })
+    setErrors(nextErrs)
+    if (Object.values(nextErrs).some(Boolean)) return
+
     const scopes = scopesText
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
-    const parsedOrder = Number.parseInt(sortOrder, 10)
+    const parsedOrder = Number.parseInt(sortOrder.trim(), 10)
 
     onSubmit(effectiveKey, {
       type,
@@ -187,6 +293,7 @@ function OAuthProviderDialog({
 
         <form
           id='oauth-provider-form'
+          noValidate
           onSubmit={handleSave}
           className='flex-1 space-y-4 overflow-y-auto px-4 py-4'
         >
@@ -197,9 +304,29 @@ function OAuthProviderDialog({
                 id='oauth-key'
                 value={providerKey}
                 disabled={isEdit}
-                onChange={(e) => setProviderKey(e.target.value)}
+                maxLength={63}
+                aria-invalid={Boolean(errors.providerKey)}
+                aria-describedby={
+                  errors.providerKey ? 'oauth-key-error' : undefined
+                }
+                onChange={(e) => {
+                  const val = e.target.value
+                  setProviderKey(val)
+                  revalidateIfTouched('providerKey', { providerKey: val })
+                }}
+                onBlur={() => handleBlur('providerKey', providerKey)}
                 placeholder='corp_sso'
+                className='font-mono'
               />
+              {errors.providerKey && (
+                <p
+                  id='oauth-key-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.providerKey}
+                </p>
+              )}
             </div>
 
             <div className='grid gap-2'>
@@ -207,7 +334,9 @@ function OAuthProviderDialog({
               <Select
                 value={type}
                 disabled={isEdit && initial.is_builtin}
-                onValueChange={(val) => setType(val as OAuthProviderType)}
+                onValueChange={(val) =>
+                  handleTypeChange(val as OAuthProviderType)
+                }
               >
                 <SelectTrigger id='oauth-type' className='w-full'>
                   <SelectValue />
@@ -228,9 +357,27 @@ function OAuthProviderDialog({
               <Input
                 id='oauth-name'
                 value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
+                aria-invalid={Boolean(errors.displayName)}
+                aria-describedby={
+                  errors.displayName ? 'oauth-name-error' : undefined
+                }
+                onChange={(e) => {
+                  const val = e.target.value
+                  setDisplayName(val)
+                  revalidateIfTouched('displayName', { displayName: val })
+                }}
+                onBlur={() => handleBlur('displayName', displayName)}
                 placeholder='Corp SSO'
               />
+              {errors.displayName && (
+                <p
+                  id='oauth-name-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.displayName}
+                </p>
+              )}
             </div>
             <div className='grid gap-2'>
               <Label htmlFor='oauth-order'>{t('system.oauth.sortOrder')}</Label>
@@ -238,21 +385,49 @@ function OAuthProviderDialog({
                 id='oauth-order'
                 type='number'
                 value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
+                aria-invalid={Boolean(errors.sortOrder)}
+                aria-describedby={
+                  errors.sortOrder ? 'oauth-order-error' : undefined
+                }
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSortOrder(val)
+                  revalidateIfTouched('sortOrder', { sortOrder: val })
+                }}
+                onBlur={() => handleBlur('sortOrder', sortOrder)}
               />
+              {errors.sortOrder && (
+                <p
+                  id='oauth-order-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.sortOrder}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className='flex items-center justify-between rounded-md border p-3'>
+          <div className='flex items-center justify-between gap-4 rounded-md border p-3'>
             <div>
-              <p className='text-sm font-medium'>
+              <Label
+                htmlFor='oauth-enabled'
+                className='cursor-pointer text-sm font-medium'
+              >
                 {t('system.oauth.enableProvider')}
-              </p>
+              </Label>
               <p className='text-xs text-muted-foreground'>
                 {t('system.oauth.enableProviderDesc')}
               </p>
             </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
+            <Switch
+              id='oauth-enabled'
+              checked={enabled}
+              onCheckedChange={(checked) => {
+                setEnabled(checked)
+                revalidateIfTouched('clientId', { enabled: checked })
+              }}
+            />
           </div>
 
           <div className='grid gap-2'>
@@ -262,9 +437,27 @@ function OAuthProviderDialog({
             <Input
               id='oauth-client-id'
               value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
+              aria-invalid={Boolean(errors.clientId)}
+              aria-describedby={
+                errors.clientId ? 'oauth-client-id-error' : undefined
+              }
+              onChange={(e) => {
+                const val = e.target.value
+                setClientId(val)
+                revalidateIfTouched('clientId', { clientId: val })
+              }}
+              onBlur={() => handleBlur('clientId', clientId)}
               placeholder='Client ID'
             />
+            {errors.clientId && (
+              <p
+                id='oauth-client-id-error'
+                role='alert'
+                className='text-xs text-destructive'
+              >
+                {errors.clientId}
+              </p>
+            )}
           </div>
 
           <div className='grid gap-2'>
@@ -295,9 +488,27 @@ function OAuthProviderDialog({
               <Input
                 id='oauth-issuer'
                 value={issuerUrl}
-                onChange={(e) => setIssuerUrl(e.target.value)}
+                aria-invalid={Boolean(errors.issuerUrl)}
+                aria-describedby={
+                  errors.issuerUrl ? 'oauth-issuer-error' : undefined
+                }
+                onChange={(e) => {
+                  const val = e.target.value
+                  setIssuerUrl(val)
+                  revalidateIfTouched('issuerUrl', { issuerUrl: val })
+                }}
+                onBlur={() => handleBlur('issuerUrl', issuerUrl)}
                 placeholder='https://accounts.google.com'
               />
+              {errors.issuerUrl && (
+                <p
+                  id='oauth-issuer-error'
+                  role='alert'
+                  className='text-xs text-destructive'
+                >
+                  {errors.issuerUrl}
+                </p>
+              )}
             </div>
           )}
 
@@ -308,9 +519,27 @@ function OAuthProviderDialog({
             <Input
               id='oauth-redirect'
               value={redirectUrl}
-              onChange={(e) => setRedirectUrl(e.target.value)}
+              aria-invalid={Boolean(errors.redirectUrl)}
+              aria-describedby={
+                errors.redirectUrl ? 'oauth-redirect-error' : undefined
+              }
+              onChange={(e) => {
+                const val = e.target.value
+                setRedirectUrl(val)
+                revalidateIfTouched('redirectUrl', { redirectUrl: val })
+              }}
+              onBlur={() => handleBlur('redirectUrl', redirectUrl)}
               placeholder={t('system.oauth.redirectUrlPlaceholder')}
             />
+            {errors.redirectUrl && (
+              <p
+                id='oauth-redirect-error'
+                role='alert'
+                className='text-xs text-destructive'
+              >
+                {errors.redirectUrl}
+              </p>
+            )}
             <div className='flex items-center gap-2 rounded-md bg-muted px-2.5 py-1.5 text-xs'>
               <span className='truncate font-mono text-muted-foreground'>
                 {previewCallback}
@@ -319,15 +548,17 @@ function OAuthProviderDialog({
                 type='button'
                 variant='ghost'
                 size='icon'
-                className='ml-auto h-6 w-6 shrink-0'
+                aria-label={t('system.oauth.copyCallbackAria')}
+                className='ms-auto h-6 w-6 shrink-0'
                 onClick={() =>
                   void copyToClipboard(
                     previewCallback,
-                    t('system.oauth.callbackCopied')
+                    t('system.oauth.callbackCopied'),
+                    t('system.oauth.copyFailed')
                   )
                 }
               >
-                <Copy className='h-3.5 w-3.5' />
+                <Copy className='h-3.5 w-3.5' aria-hidden='true' />
               </Button>
             </div>
           </div>
@@ -338,7 +569,7 @@ function OAuthProviderDialog({
               id='oauth-scopes'
               value={scopesText}
               onChange={(e) => setScopesText(e.target.value)}
-              placeholder='openid, email, profile'
+              placeholder={defaultScopesForType(type)}
             />
           </div>
         </form>
@@ -352,8 +583,18 @@ function OAuthProviderDialog({
           >
             {t('system.common.cancel')}
           </Button>
-          <Button type='submit' form='oauth-provider-form' disabled={isPending}>
-            {isPending && <Loader2 className='me-1.5 h-4 w-4 animate-spin' />}
+          <Button
+            type='submit'
+            form='oauth-provider-form'
+            disabled={isPending}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {isPending && (
+              <Loader2
+                className='me-1.5 h-4 w-4 animate-spin'
+                aria-hidden='true'
+              />
+            )}
             {t('system.common.save')}
           </Button>
         </SheetFooter>
@@ -364,12 +605,23 @@ function OAuthProviderDialog({
 
 interface AuthOAuthSettingsProps {
   configs: SysConfigItem[]
+  configsLoading?: boolean
+  configsError?: boolean
+  onRetryConfigs?: () => void
+  queryEnabled?: boolean
 }
 
-export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
+export function AuthOAuthSettings({
+  configs,
+  configsLoading = false,
+  configsError = false,
+  onRetryConfigs,
+  queryEnabled = true,
+}: AuthOAuthSettingsProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const canUpdate = usePermission('config:update')
+  const configsBlocked = configsLoading || configsError
 
   const [createOpen, setCreateOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<OAuthProviderAdminItem | null>(
@@ -381,6 +633,7 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
   const oauthQuery = useQuery({
     queryKey: OAUTH_ADMIN_QUERY_KEY,
     queryFn: oauthAdminApi.listProviders,
+    enabled: queryEnabled,
   })
 
   const regConfig = configs.find(
@@ -469,9 +722,24 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
   })
 
   const providers = oauthQuery.data?.items ?? []
+  const callbackBaseUrl = oauthQuery.data?.callback_base_url
 
   return (
     <div className='grid gap-6'>
+      {configsError && (
+        <div
+          role='alert'
+          className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive'
+        >
+          <span>{t('system.configs.loadError')}</span>
+          {onRetryConfigs && (
+            <Button size='sm' variant='outline' onClick={onRetryConfigs}>
+              {t('system.configs.retry')}
+            </Button>
+          )}
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>{t('system.oauth.accessTitle')}</CardTitle>
@@ -482,16 +750,22 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
         <CardContent className='grid gap-4'>
           <div className='flex items-center justify-between gap-4 rounded-md border p-4'>
             <div className='space-y-0.5'>
-              <p className='text-sm font-medium'>
+              <Label
+                htmlFor='oauth-registration-switch'
+                className='cursor-pointer text-sm font-medium'
+              >
                 {t('system.oauth.registrationSwitch')}
-              </p>
+              </Label>
               <p className='text-xs text-muted-foreground'>
                 {t('system.oauth.registrationSwitchDesc')}
               </p>
             </div>
             <Switch
+              id='oauth-registration-switch'
               checked={registrationEnabled}
-              disabled={!canUpdate || toggleConfigMutation.isPending}
+              disabled={
+                !canUpdate || configsBlocked || toggleConfigMutation.isPending
+              }
               onCheckedChange={(checked) =>
                 toggleConfigMutation.mutate({
                   key: 'feature.registration_enabled',
@@ -505,16 +779,22 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
 
           <div className='flex items-center justify-between gap-4 rounded-md border p-4'>
             <div className='space-y-0.5'>
-              <p className='text-sm font-medium'>
+              <Label
+                htmlFor='oauth-global-switch'
+                className='cursor-pointer text-sm font-medium'
+              >
                 {t('system.oauth.oauthSwitch')}
-              </p>
+              </Label>
               <p className='text-xs text-muted-foreground'>
                 {t('system.oauth.oauthSwitchDesc')}
               </p>
             </div>
             <Switch
+              id='oauth-global-switch'
               checked={oauthEnabled}
-              disabled={!canUpdate || toggleConfigMutation.isPending}
+              disabled={
+                !canUpdate || configsBlocked || toggleConfigMutation.isPending
+              }
               onCheckedChange={(checked) =>
                 toggleConfigMutation.mutate({
                   key: 'feature.oauth_enabled',
@@ -529,7 +809,7 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
 
           {oauthQuery.data && !oauthQuery.data.encryption_configured && (
             <Alert variant='destructive'>
-              <AlertTriangle className='h-4 w-4' />
+              <AlertTriangle className='h-4 w-4' aria-hidden='true' />
               <AlertTitle>
                 {t('system.oauth.encryptionMissingTitle')}
               </AlertTitle>
@@ -542,18 +822,18 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
       </Card>
 
       <Card>
-        <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3'>
-          <div>
-            <CardTitle>{t('system.oauth.providersTitle')}</CardTitle>
-            <CardDescription>
-              {t('system.oauth.providersDescription')}
-            </CardDescription>
-          </div>
+        <CardHeader>
+          <CardTitle>{t('system.oauth.providersTitle')}</CardTitle>
+          <CardDescription>
+            {t('system.oauth.providersDescription')}
+          </CardDescription>
           {canUpdate && (
-            <Button size='sm' onClick={() => setCreateOpen(true)}>
-              <Plus className='mr-1 h-4 w-4' />
-              {t('system.oauth.addProvider')}
-            </Button>
+            <CardAction>
+              <Button size='sm' onClick={() => setCreateOpen(true)}>
+                <Plus className='me-1 h-4 w-4' aria-hidden='true' />
+                {t('system.oauth.addProvider')}
+              </Button>
+            </CardAction>
           )}
         </CardHeader>
         <CardContent className='grid gap-3'>
@@ -561,16 +841,38 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
             <p className='py-6 text-center text-sm text-muted-foreground'>
               {t('system.common.loading')}
             </p>
+          ) : oauthQuery.isError ? (
+            <div className='flex flex-col items-center gap-2 py-6'>
+              <p className='text-sm text-destructive'>
+                {t('system.oauth.loadError')}
+              </p>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => void oauthQuery.refetch()}
+              >
+                {t('system.oauth.retry')}
+              </Button>
+            </div>
           ) : providers.length === 0 ? (
             <p className='py-6 text-center text-sm text-muted-foreground'>
               {t('system.oauth.empty')}
             </p>
           ) : (
             providers.map((item) => {
-              const callback = fullCallbackUrl(item.callback_url)
-              const canQuickToggle =
-                canUpdate &&
-                (item.enabled || (!!item.client_id && item.has_secret))
+              const callback = fullCallbackUrl(
+                item.callback_url,
+                callbackBaseUrl
+              )
+              const hasRequiredIssuer =
+                item.type !== 'oidc' ||
+                item.id === 'google' ||
+                Boolean(item.issuer_url.trim())
+              const isComplete =
+                Boolean(item.client_id.trim()) &&
+                item.has_secret &&
+                hasRequiredIssuer
+              const canQuickToggle = canUpdate && (item.enabled || isComplete)
               return (
                 <div
                   key={item.id}
@@ -601,15 +903,17 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
                         type='button'
                         variant='ghost'
                         size='icon'
-                        className='h-5 w-5 shrink-0'
+                        aria-label={t('system.oauth.copyCallbackAria')}
+                        className='h-6 w-6 shrink-0'
                         onClick={() =>
                           void copyToClipboard(
                             callback,
-                            t('system.oauth.callbackCopied')
+                            t('system.oauth.callbackCopied'),
+                            t('system.oauth.copyFailed')
                           )
                         }
                       >
-                        <Copy className='h-3 w-3' />
+                        <Copy className='h-3 w-3' aria-hidden='true' />
                       </Button>
                     </div>
                   </div>
@@ -617,6 +921,14 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
                   <div className='flex shrink-0 items-center gap-2'>
                     <Switch
                       checked={item.enabled}
+                      aria-label={t('system.oauth.toggleProviderAria', {
+                        name: item.display_name,
+                      })}
+                      title={
+                        !item.enabled && !isComplete
+                          ? t('system.oauth.incompleteProviderHint')
+                          : undefined
+                      }
                       disabled={!canUpdate || upsertProviderMutation.isPending}
                       onCheckedChange={(checked) => {
                         if (!canQuickToggle && checked) {
@@ -642,18 +954,27 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
                       <Button
                         variant='outline'
                         size='icon'
+                        aria-label={t('system.oauth.editProviderAria', {
+                          name: item.display_name,
+                        })}
                         onClick={() => setEditTarget(item)}
                       >
-                        <Pencil className='h-4 w-4' />
+                        <Pencil className='h-4 w-4' aria-hidden='true' />
                       </Button>
                     )}
                     {canUpdate && !item.is_builtin && (
                       <Button
                         variant='outline'
                         size='icon'
+                        aria-label={t('system.oauth.deleteProviderAria', {
+                          name: item.display_name,
+                        })}
                         onClick={() => setDeleteTarget(item)}
                       >
-                        <Trash2 className='h-4 w-4 text-destructive' />
+                        <Trash2
+                          className='h-4 w-4 text-destructive'
+                          aria-hidden='true'
+                        />
                       </Button>
                     )}
                   </div>
@@ -668,6 +989,7 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
         <OAuthProviderDialog
           open
           mode='create'
+          callbackBaseUrl={callbackBaseUrl}
           isPending={upsertProviderMutation.isPending}
           onClose={() => setCreateOpen(false)}
           onSubmit={(providerKey, payload) =>
@@ -682,6 +1004,7 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
           open
           mode='edit'
           initial={editTarget}
+          callbackBaseUrl={callbackBaseUrl}
           isPending={upsertProviderMutation.isPending}
           onClose={() => setEditTarget(null)}
           onSubmit={(providerKey, payload) =>
