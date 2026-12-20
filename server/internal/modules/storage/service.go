@@ -40,6 +40,13 @@ type PermissionChecker interface {
 	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
 }
 
+// DynamicLimits supplies runtime storage limits and export TTL overrides.
+type DynamicLimits struct {
+	MaxUploadBytes   int64
+	MaxAvatarBytes   int64
+	DefaultExportTTL time.Duration
+}
+
 // Service coordinates validated file uploads, ownership/RBAC access control,
 // authenticated streaming downloads, soft deletion, and background GC.
 type Service struct {
@@ -48,7 +55,37 @@ type Service struct {
 	perms    PermissionChecker
 	policies map[string]CategoryPolicy
 	maxBytes int64
+	limitsFn func(ctx context.Context) DynamicLimits
 	log      *slog.Logger
+}
+
+// WithDynamicLimits attaches a runtime override reader for storage sizes and export TTL.
+func (s *Service) WithDynamicLimits(fn func(ctx context.Context) DynamicLimits) *Service {
+	s.limitsFn = fn
+	return s
+}
+
+func (s *Service) effectivePolicy(ctx context.Context, category string) (CategoryPolicy, bool) {
+	cat := normalizeCategory(category)
+	p, ok := s.policies[cat]
+	if !ok {
+		return CategoryPolicy{}, false
+	}
+	if s.limitsFn == nil {
+		return p, true
+	}
+	dyn := s.limitsFn(ctx)
+	if cat == CategoryAvatar {
+		if dyn.MaxAvatarBytes > 0 {
+			p.MaxBytes = dyn.MaxAvatarBytes
+		}
+	} else if dyn.MaxUploadBytes > 0 {
+		p.MaxBytes = dyn.MaxUploadBytes
+	}
+	if cat == CategoryExport && dyn.DefaultExportTTL > 0 {
+		p.DefaultTTL = dyn.DefaultExportTTL
+	}
+	return p, true
 }
 
 // NewService constructs a storage Service.
@@ -79,15 +116,22 @@ func NewService(
 	}
 }
 
-// MaxUploadBytes returns the highest byte limit across all configured categories.
-func (s *Service) MaxUploadBytes() int64 {
+// MaxUploadBytesContext returns the highest byte limit across all configured categories using ctx.
+func (s *Service) MaxUploadBytesContext(ctx context.Context) int64 {
+	if s.limitsFn == nil {
+		return s.maxBytes
+	}
+	dyn := s.limitsFn(ctx)
+	maxBytes := max(dyn.MaxUploadBytes, dyn.MaxAvatarBytes)
+	if maxBytes > 0 {
+		return maxBytes
+	}
 	return s.maxBytes
 }
 
-// PolicyFor returns the upload validation policy for category.
-func (s *Service) PolicyFor(category string) (CategoryPolicy, bool) {
-	p, ok := s.policies[normalizeCategory(category)]
-	return p, ok
+// PolicyForContext returns the upload validation policy for category using ctx.
+func (s *Service) PolicyForContext(ctx context.Context, category string) (CategoryPolicy, bool) {
+	return s.effectivePolicy(ctx, category)
 }
 
 // Upload validates category size and MIME policies, structurally checks OOXML packages,
@@ -97,7 +141,7 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 	if category == "" {
 		category = CategoryAttachment
 	}
-	policy, ok := s.policies[category]
+	policy, ok := s.effectivePolicy(ctx, category)
 	if !ok {
 		return FileDTO{}, errFileInvalidCategory()
 	}

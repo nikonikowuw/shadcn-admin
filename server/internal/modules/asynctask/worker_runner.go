@@ -166,7 +166,7 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 		Result: resultRaw,
 	}
 	if out.Artifact != nil {
-		expiresAt := time.Now().UTC().Add(s.artifactTTL)
+		expiresAt := time.Now().UTC().Add(s.effectiveArtifactTTL(ctx))
 		name := out.Artifact.Name
 		key := out.Artifact.Key
 		mimeType := out.Artifact.Mime

@@ -471,13 +471,37 @@ func (s *Service) BatchDeleteAnnouncements(ctx context.Context, req *BatchAnnoun
 
 // CleanupWorker periodically removes personal notifications older than retention.
 func (s *Service) CleanupWorker(interval, retention time.Duration) func(ctx context.Context) {
-	if interval <= 0 {
-		interval = 24 * time.Hour
-	}
 	if retention <= 0 {
 		retention = DefaultRetentionDays * 24 * time.Hour
 	}
+	return s.CleanupWorkerDynamic(interval, func(context.Context) time.Duration {
+		return retention
+	})
+}
+
+// effectiveNotificationRetention falls back to DefaultRetentionDays for non-positive
+// values and clamps shorter values up to 7 days to prevent accidental mass deletion.
+func effectiveNotificationRetention(retention time.Duration) time.Duration {
+	const minNotificationRetention = 7 * 24 * time.Hour
+	if retention <= 0 {
+		return DefaultRetentionDays * 24 * time.Hour
+	}
+	if retention < minNotificationRetention {
+		return minNotificationRetention
+	}
+	return retention
+}
+
+// CleanupWorkerDynamic periodically removes personal notifications using a dynamically
+// resolved retention duration on each tick. Durations shorter than 7 days are clamped.
+func (s *Service) CleanupWorkerDynamic(interval time.Duration, retentionFn func(ctx context.Context) time.Duration) func(ctx context.Context) {
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
 	return func(ctx context.Context) {
+		if retentionFn == nil {
+			return
+		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -485,6 +509,7 @@ func (s *Service) CleanupWorker(interval, retention time.Duration) func(ctx cont
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				retention := effectiveNotificationRetention(retentionFn(ctx))
 				cutoff := time.Now().UTC().Add(-retention)
 				deleted, err := s.repo.DeleteExpiredNotifications(ctx, cutoff)
 				if err != nil {

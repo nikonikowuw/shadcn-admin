@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,9 +27,18 @@ type seedPerm struct {
 	sortOrder int32
 }
 
+type seedDefaults struct {
+	oauthEnabled bool
+	refreshTTL   time.Duration
+	maxUpload    int64
+	maxAvatar    int64
+	exportTTL    time.Duration
+	artifactTTL  time.Duration
+}
+
 // seedRBAC idempotently initializes the super_admin role, base permissions,
 // and default system parameters/dictionaries.
-func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger, defaultOAuthEnabled bool) error {
+func seedRBAC(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, defaults seedDefaults) error {
 	return database.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := ensureSuperAdminRole(ctx, tx); err != nil {
 			return err
@@ -37,7 +48,7 @@ func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger, defaultOA
 			return permErr
 		}
 
-		if cfgErr := ensureBaseConfigs(ctx, tx, defaultOAuthEnabled); cfgErr != nil {
+		if cfgErr := ensureBaseConfigs(ctx, tx, log, defaults); cfgErr != nil {
 			return cfgErr
 		}
 
@@ -173,18 +184,79 @@ type seedConfig struct {
 	isPublic    bool
 }
 
-func ensureBaseConfigs(ctx context.Context, tx pgx.Tx, defaultOAuthEnabled bool) error {
+// exactTTLHours returns the duration in whole hours only when it fits the sysconfig
+// policy range [1, 720] without truncation or clamping. Sub-hour or >720h startup
+// configs are left unseeded so runtime fallback preserves the operator's exact value.
+func exactTTLHours(d time.Duration) (int, bool) {
+	if d < time.Hour || d > 720*time.Hour || d%time.Hour != 0 {
+		return 0, false
+	}
+	return int(d / time.Hour), true
+}
+
+func buildBaseConfigs(ctx context.Context, log *slog.Logger, defaults seedDefaults) []seedConfig {
 	oauthDefault := "false"
-	if defaultOAuthEnabled {
+	if defaults.oauthEnabled {
 		oauthDefault = "true"
 	}
+	maxUpload := defaults.maxUpload
+	if maxUpload < 1024 {
+		maxUpload = 20 << 20
+	}
+	maxAvatar := defaults.maxAvatar
+	if maxAvatar < 1024 || maxAvatar > maxUpload {
+		maxAvatar = min(int64(2<<20), maxUpload)
+	}
+
 	configs := []seedConfig{
 		{key: "site.name", value: "Tianshu", valueType: "string", groupName: "general", description: "Workspace display name", isPublic: true},
 		{key: "security.password_min_length", value: "8", valueType: "number", groupName: "security", description: "Minimum password length policy", isPublic: true},
-		{key: "security.session_ttl_display", value: "7d", valueType: "string", groupName: "security", description: "Session expiration label shown in console", isPublic: false},
+		{key: "security.password_require_uppercase", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one uppercase letter in passwords", isPublic: true},
+		{key: "security.password_require_lowercase", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one lowercase letter in passwords", isPublic: true},
+		{key: "security.password_require_digit", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one digit in passwords", isPublic: true},
+		{key: "security.password_require_symbol", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one symbol character in passwords", isPublic: true},
+		{key: "security.login_max_attempts", value: "5", valueType: "number", groupName: "security", description: "Consecutive failed login attempts before lockout", isPublic: false},
+		{key: "security.login_lock_base_seconds", value: "30", valueType: "number", groupName: "security", description: "Initial login lockout duration in seconds (exponential backoff)", isPublic: false},
+		{key: "security.login_lock_max_seconds", value: "900", valueType: "number", groupName: "security", description: "Maximum login lockout duration in seconds", isPublic: false},
+		{key: "security.allowed_email_domains", value: "[]", valueType: "json", groupName: "security", description: "Allowed email domains for registration (empty allows all)", isPublic: false},
 		{key: "feature.registration_enabled", value: "true", valueType: "boolean", groupName: "feature", description: "Feature switch for self-service registration", isPublic: true},
 		{key: "feature.oauth_enabled", value: oauthDefault, valueType: "boolean", groupName: "feature", description: "Global switch for third-party OAuth/OIDC sign-in", isPublic: true},
+		{key: "storage.max_upload_bytes", value: strconv.FormatInt(maxUpload, 10), valueType: "number", groupName: "storage", description: "Maximum allowed upload size in bytes", isPublic: false},
+		{key: "storage.max_avatar_bytes", value: strconv.FormatInt(maxAvatar, 10), valueType: "number", groupName: "storage", description: "Maximum allowed avatar image size in bytes", isPublic: false},
+		{key: "retention.audit_log_days", value: "90", valueType: "number", groupName: "retention", description: "Audit log retention period in days", isPublic: false},
+		{key: "retention.notification_days", value: "90", valueType: "number", groupName: "retention", description: "Personal notification retention period in days", isPublic: false},
 	}
+
+	appendTTLConfig := func(key, groupName, description string, d time.Duration) {
+		hours, ok := exactTTLHours(d)
+		if !ok {
+			if log != nil && d > 0 {
+				log.WarnContext(ctx, "skipping default sysconfig seed to preserve non-hour or out-of-range startup TTL",
+					slog.String("key", key),
+					slog.Duration("configured", d),
+				)
+			}
+			return
+		}
+		configs = append(configs, seedConfig{
+			key:         key,
+			value:       strconv.Itoa(hours),
+			valueType:   "number",
+			groupName:   groupName,
+			description: description,
+			isPublic:    false,
+		})
+	}
+
+	appendTTLConfig("auth.refresh_token_ttl_hours", "security", "Refresh token session lifetime in hours", defaults.refreshTTL)
+	appendTTLConfig("storage.default_export_ttl_hours", "storage", "Default retention lifetime for exported files in hours", defaults.exportTTL)
+	appendTTLConfig("task.artifact_ttl_hours", "task", "Retention lifetime for generated task artifacts in hours", defaults.artifactTTL)
+
+	return configs
+}
+
+func ensureBaseConfigs(ctx context.Context, tx pgx.Tx, log *slog.Logger, defaults seedDefaults) error {
+	configs := buildBaseConfigs(ctx, log, defaults)
 
 	for _, cfg := range configs {
 		id, err := uuid.NewV7()

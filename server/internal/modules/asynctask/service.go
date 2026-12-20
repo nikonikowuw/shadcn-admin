@@ -83,12 +83,28 @@ type Service struct {
 	catalog          *i18n.Catalog
 	log              *slog.Logger
 	artifactTTL      time.Duration
+	artifactTTLFn    func(ctx context.Context) time.Duration
 
 	clientMu sync.RWMutex
 	client   *river.Client[pgx.Tx]
 
 	retryMu       sync.RWMutex
 	retryBuilders map[string]RetryBuilder
+}
+
+// WithArtifactTTLReader attaches a dynamic reader for newly generated task artifact TTLs.
+func (s *Service) WithArtifactTTLReader(fn func(ctx context.Context) time.Duration) *Service {
+	s.artifactTTLFn = fn
+	return s
+}
+
+func (s *Service) effectiveArtifactTTL(ctx context.Context) time.Duration {
+	if s.artifactTTLFn != nil {
+		if ttl := s.artifactTTLFn(ctx); ttl > 0 {
+			return ttl
+		}
+	}
+	return s.artifactTTL
 }
 
 // WithTerminalNotifier attaches an optional callback invoked on succeeded/failed task transitions.

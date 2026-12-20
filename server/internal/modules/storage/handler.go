@@ -59,9 +59,11 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	bizType := strings.TrimSpace(r.URL.Query().Get("biz_type"))
 	bizID := strings.TrimSpace(r.URL.Query().Get("biz_id"))
 
-	maxBody := h.svc.MaxUploadBytes() + multipartOverheadBytes
-	if pol, exists := h.svc.PolicyFor(CategoryAttachment); exists {
+	var maxBody int64
+	if pol, exists := h.svc.PolicyForContext(r.Context(), CategoryAttachment); exists {
 		maxBody = pol.MaxBytes + multipartOverheadBytes
+	} else {
+		maxBody = h.svc.MaxUploadBytesContext(r.Context()) + multipartOverheadBytes
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 

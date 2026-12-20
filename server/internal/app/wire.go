@@ -44,8 +44,15 @@ func wire(
 	authMW := auth.Authenticate(jwtMgr, res)
 	originCSRF := middleware.OriginCSRF(cfg.Server.CSRFAllowedOrigins, res)
 
-	defaultOAuthEnabled := cfg.Auth.OAuth != nil && cfg.Auth.OAuth.Enabled
-	if seedErr := seedRBAC(ctx, pool, log, defaultOAuthEnabled); seedErr != nil {
+	defaults := seedDefaults{
+		oauthEnabled: cfg.Auth.OAuth != nil && cfg.Auth.OAuth.Enabled,
+		refreshTTL:   cfg.Auth.RefreshTokenTTL,
+		maxUpload:    cfg.Storage.MaxUploadBytes,
+		maxAvatar:    cfg.Storage.MaxAvatarBytes,
+		exportTTL:    cfg.Storage.DefaultExportTTL,
+		artifactTTL:  cfg.Task.ArtifactTTL,
+	}
+	if seedErr := seedRBAC(ctx, pool, log, defaults); seedErr != nil {
 		return nil, fmt.Errorf("seed rbac: %w", seedErr)
 	}
 
@@ -99,9 +106,11 @@ func wire(
 	sysconfigSvc := sysconfig.NewService(sysconfigRepo)
 	sysconfigHandler := sysconfig.NewHandler(sysconfigSvc, res, authMW, ident.permMW)
 
-	policyAdapter := sysconfigPolicy{svc: sysconfigSvc, log: log}
+	policyAdapter := sysconfigPolicy{svc: sysconfigSvc, cfg: cfg, log: log}
 	ident.authSvc.WithPolicyReader(policyAdapter)
-	ident.userSvc.WithPasswordMinLength(policyAdapter.PasswordMinLength)
+	ident.userSvc.WithPasswordPolicy(policyAdapter.PasswordPolicy)
+	storageSvc.WithDynamicLimits(policyAdapter.StorageLimits)
+	taskSvc.WithArtifactTTLReader(policyAdapter.TaskArtifactTTL)
 
 	oauthMgr, oauthErr := auth.NewOAuthManager(ctx, cfg.Auth.OAuth, oauthp.DefaultRegistry(), nil)
 	if oauthErr != nil {
@@ -162,12 +171,12 @@ func wire(
 		Workers: []Worker{
 			ident.authSvc.CleanupWorker(time.Hour),
 			auditlogRecorder.Worker(),
-			auditlog.NewCleanupWorker(auditlogRepo, log, 24*time.Hour, 90*24*time.Hour),
+			auditlog.NewCleanupWorkerDynamic(auditlogRepo, log, 24*time.Hour, policyAdapter.AuditLogRetention),
 			taskBroker.Worker(),
 			taskSvc.CleanupArtifactsWorker(time.Hour),
 			storageSvc.CleanupWorker(time.Hour),
 			notificationBroker.Worker(),
-			notificationSvc.CleanupWorker(24*time.Hour, notification.DefaultRetentionDays*24*time.Hour),
+			notificationSvc.CleanupWorkerDynamic(24*time.Hour, policyAdapter.NotificationRetention),
 		},
 		IPResolver:  ipResolver,
 		RateLimiter: rateLimiter,

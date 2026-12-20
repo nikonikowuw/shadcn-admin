@@ -343,6 +343,23 @@ func shouldRedactConfigValue(
 		}
 		return cfg.sensitiveKeyFn(body.Key)
 	}
+	if trimmed == "/api/v1/configs/batch" && method == http.MethodPut {
+		var body struct {
+			Items []struct {
+				Key string `json:"key"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(rawBody, &body); err != nil {
+			// Fail closed if a batch config payload cannot be inspected.
+			return true
+		}
+		for _, item := range body.Items {
+			if cfg.sensitiveKeyFn(item.Key) {
+				return true
+			}
+		}
+		return false
+	}
 	if rest, ok := strings.CutPrefix(trimmed, "/api/v1/configs/"); ok && (method == http.MethodPatch || method == http.MethodPut) {
 		if strings.Contains(rest, "/") {
 			return false
@@ -398,13 +415,7 @@ func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
 	if err := json.Unmarshal(trimmed, &payload); err == nil {
 		scrubSensitive(payload)
 		if redactConfigValue {
-			if m, ok := payload.(map[string]any); ok {
-				for k := range m {
-					if strings.EqualFold(k, "value") {
-						m[k] = "[REDACTED]"
-					}
-				}
-			}
+			scrubConfigValues(payload)
 		}
 		if encoded, err := json.Marshal(payload); err == nil {
 			return truncateUTF8(string(encoded), maxStoredRequestBytes)
@@ -413,6 +424,23 @@ func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
 	// Never persist raw unparsable payloads (e.g. form-urlencoded or malformed JSON)
 	// because sensitive fields cannot be reliably scrubbed.
 	return redactedUnparsableBodyText
+}
+
+func scrubConfigValues(v any) {
+	switch node := v.(type) {
+	case map[string]any:
+		for k, val := range node {
+			if strings.EqualFold(k, "value") {
+				node[k] = "[REDACTED]"
+				continue
+			}
+			scrubConfigValues(val)
+		}
+	case []any:
+		for _, item := range node {
+			scrubConfigValues(item)
+		}
+	}
 }
 
 func scrubSensitive(v any) {

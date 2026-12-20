@@ -224,11 +224,26 @@ type RetentionPurger interface {
 // NewCleanupWorker returns a background worker that periodically prunes audit logs
 // older than retention so append-only log tables remain bounded.
 func NewCleanupWorker(purger RetentionPurger, log *slog.Logger, interval, retention time.Duration) func(ctx context.Context) {
+	return NewCleanupWorkerDynamic(purger, log, interval, func(context.Context) time.Duration {
+		return retention
+	})
+}
+
+// NewCleanupWorkerDynamic periodically prunes audit logs using a dynamically resolved
+// retention duration on each tick. Durations shorter than 30 days are clamped to prevent
+// accidental mass deletion through misconfiguration.
+func NewCleanupWorkerDynamic(
+	purger RetentionPurger,
+	log *slog.Logger,
+	interval time.Duration,
+	retentionFn func(ctx context.Context) time.Duration,
+) func(ctx context.Context) {
+	const minAuditRetention = 30 * 24 * time.Hour
 	if log == nil {
 		log = slog.Default()
 	}
 	return func(ctx context.Context) {
-		if purger == nil || interval <= 0 || retention <= 0 {
+		if purger == nil || interval <= 0 || retentionFn == nil {
 			return
 		}
 		ticker := time.NewTicker(interval)
@@ -239,6 +254,13 @@ func NewCleanupWorker(purger RetentionPurger, log *slog.Logger, interval, retent
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				retention := retentionFn(ctx)
+				if retention <= 0 {
+					continue
+				}
+				if retention < minAuditRetention {
+					retention = minAuditRetention
+				}
 				cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 				deleted, err := purger.PurgeBefore(cleanupCtx, time.Now().UTC().Add(-retention))
 				cancel()
