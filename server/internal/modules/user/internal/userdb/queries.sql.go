@@ -37,7 +37,7 @@ RETURNING id, email, display_name, status, created_at, updated_at
 type CreateUserParams struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
-	PasswordHash string    `json:"password_hash"`
+	PasswordHash *string   `json:"password_hash"`
 	DisplayName  string    `json:"display_name"`
 	Status       string    `json:"status"`
 }
@@ -266,7 +266,7 @@ WHERE id = $1
 
 type UpdateUserPasswordParams struct {
 	ID           uuid.UUID `json:"id"`
-	PasswordHash string    `json:"password_hash"`
+	PasswordHash *string   `json:"password_hash"`
 }
 
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {

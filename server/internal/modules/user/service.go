@@ -193,7 +193,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 	u, err := s.repo.Create(ctx, &userdb.CreateUserParams{
 		ID:           id,
 		Email:        strings.ToLower(strings.TrimSpace(req.Email)),
-		PasswordHash: hash,
+		PasswordHash: &hash,
 		DisplayName:  strings.TrimSpace(req.DisplayName),
 		Status:       status,
 	})

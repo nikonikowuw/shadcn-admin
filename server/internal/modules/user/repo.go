@@ -167,7 +167,7 @@ func (r *Repo) Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.
 func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error) {
 	n, err := r.queries.UpdateUserPassword(ctx, userdb.UpdateUserPasswordParams{
 		ID:           id,
-		PasswordHash: passwordHash,
+		PasswordHash: &passwordHash,
 	})
 	if err != nil {
 		return 0, database.MapError(err)

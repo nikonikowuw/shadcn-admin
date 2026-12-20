@@ -93,7 +93,7 @@ RETURNING id, email, password_hash, display_name, created_at, updated_at, status
 type CreateUserParams struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
-	PasswordHash string    `json:"password_hash"`
+	PasswordHash *string   `json:"password_hash"`
 	DisplayName  string    `json:"display_name"`
 }
 
@@ -118,6 +118,41 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const createUserIdentity = `-- name: CreateUserIdentity :one
+INSERT INTO user_identities (id, user_id, provider, provider_user_id, email)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, user_id, provider, provider_user_id, email, created_at, updated_at
+`
+
+type CreateUserIdentityParams struct {
+	ID             uuid.UUID `json:"id"`
+	UserID         uuid.UUID `json:"user_id"`
+	Provider       string    `json:"provider"`
+	ProviderUserID string    `json:"provider_user_id"`
+	Email          string    `json:"email"`
+}
+
+func (q *Queries) CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) (UserIdentity, error) {
+	row := q.db.QueryRow(ctx, createUserIdentity,
+		arg.ID,
+		arg.UserID,
+		arg.Provider,
+		arg.ProviderUserID,
+		arg.Email,
+	)
+	var i UserIdentity
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Provider,
+		&i.ProviderUserID,
+		&i.Email,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteExpiredRefreshTokens = `-- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM refresh_tokens
 WHERE expires_at < NOW() - INTERVAL '7 days'
@@ -126,6 +161,19 @@ WHERE expires_at < NOW() - INTERVAL '7 days'
 
 func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRefreshTokens)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOAuthProvider = `-- name: DeleteOAuthProvider :execrows
+DELETE FROM oauth_providers
+WHERE provider_key = $1
+`
+
+func (q *Queries) DeleteOAuthProvider(ctx context.Context, providerKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOAuthProvider, providerKey)
 	if err != nil {
 		return 0, err
 	}
@@ -151,6 +199,34 @@ func (q *Queries) GetActiveRefreshTokenFamilyByHash(ctx context.Context, arg Get
 	var family_id uuid.UUID
 	err := row.Scan(&family_id)
 	return family_id, err
+}
+
+const getOAuthProviderByKey = `-- name: GetOAuthProviderByKey :one
+SELECT provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+       secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at
+FROM oauth_providers
+WHERE provider_key = $1
+`
+
+func (q *Queries) GetOAuthProviderByKey(ctx context.Context, providerKey string) (OauthProvider, error) {
+	row := q.db.QueryRow(ctx, getOAuthProviderByKey, providerKey)
+	var i OauthProvider
+	err := row.Scan(
+		&i.ProviderKey,
+		&i.Type,
+		&i.DisplayName,
+		&i.Enabled,
+		&i.ClientID,
+		&i.ClientSecretCiphertext,
+		&i.SecretHint,
+		&i.IssuerUrl,
+		&i.RedirectUrl,
+		&i.Scopes,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
@@ -263,6 +339,35 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const getUserByOAuthIdentity = `-- name: GetUserByOAuthIdentity :one
+SELECT u.id, u.email, u.password_hash, u.display_name, u.created_at, u.updated_at, u.status, u.avatar_file_id
+FROM user_identities ui
+INNER JOIN users u ON u.id = ui.user_id
+WHERE ui.provider = $1
+  AND ui.provider_user_id = $2
+`
+
+type GetUserByOAuthIdentityParams struct {
+	Provider       string `json:"provider"`
+	ProviderUserID string `json:"provider_user_id"`
+}
+
+func (q *Queries) GetUserByOAuthIdentity(ctx context.Context, arg GetUserByOAuthIdentityParams) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByOAuthIdentity, arg.Provider, arg.ProviderUserID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.DisplayName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Status,
+		&i.AvatarFileID,
+	)
+	return i, err
+}
+
 const listActiveRefreshTokensByUser = `-- name: ListActiveRefreshTokensByUser :many
 SELECT id, family_id, user_agent, ip_address, expires_at, created_at
 FROM refresh_tokens
@@ -344,6 +449,47 @@ func (q *Queries) ListAllActivePermissions(ctx context.Context) ([]ListAllActive
 			&i.Path,
 			&i.Icon,
 			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOAuthProviders = `-- name: ListOAuthProviders :many
+SELECT provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+       secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at
+FROM oauth_providers
+ORDER BY sort_order ASC, provider_key ASC
+`
+
+func (q *Queries) ListOAuthProviders(ctx context.Context) ([]OauthProvider, error) {
+	rows, err := q.db.Query(ctx, listOAuthProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OauthProvider{}
+	for rows.Next() {
+		var i OauthProvider
+		if err := rows.Scan(
+			&i.ProviderKey,
+			&i.Type,
+			&i.DisplayName,
+			&i.Enabled,
+			&i.ClientID,
+			&i.ClientSecretCiphertext,
+			&i.SecretHint,
+			&i.IssuerUrl,
+			&i.RedirectUrl,
+			&i.Scopes,
+			&i.SortOrder,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -599,10 +745,80 @@ WHERE id = $1
 
 type UpdateUserPasswordParams struct {
 	ID           uuid.UUID `json:"id"`
-	PasswordHash string    `json:"password_hash"`
+	PasswordHash *string   `json:"password_hash"`
 }
 
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.PasswordHash)
 	return err
+}
+
+const upsertOAuthProvider = `-- name: UpsertOAuthProvider :one
+INSERT INTO oauth_providers (
+  provider_key, type, display_name, enabled, client_id,
+  client_secret_ciphertext, secret_hint, issuer_url, redirect_url,
+  scopes, sort_order, updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+ON CONFLICT (provider_key) DO UPDATE SET
+  type = EXCLUDED.type,
+  display_name = EXCLUDED.display_name,
+  enabled = EXCLUDED.enabled,
+  client_id = EXCLUDED.client_id,
+  client_secret_ciphertext = EXCLUDED.client_secret_ciphertext,
+  secret_hint = EXCLUDED.secret_hint,
+  issuer_url = EXCLUDED.issuer_url,
+  redirect_url = EXCLUDED.redirect_url,
+  scopes = EXCLUDED.scopes,
+  sort_order = EXCLUDED.sort_order,
+  updated_at = NOW()
+RETURNING provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+          secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at
+`
+
+type UpsertOAuthProviderParams struct {
+	ProviderKey            string   `json:"provider_key"`
+	Type                   string   `json:"type"`
+	DisplayName            string   `json:"display_name"`
+	Enabled                bool     `json:"enabled"`
+	ClientID               string   `json:"client_id"`
+	ClientSecretCiphertext string   `json:"client_secret_ciphertext"`
+	SecretHint             string   `json:"secret_hint"`
+	IssuerUrl              string   `json:"issuer_url"`
+	RedirectUrl            string   `json:"redirect_url"`
+	Scopes                 []string `json:"scopes"`
+	SortOrder              int32    `json:"sort_order"`
+}
+
+func (q *Queries) UpsertOAuthProvider(ctx context.Context, arg UpsertOAuthProviderParams) (OauthProvider, error) {
+	row := q.db.QueryRow(ctx, upsertOAuthProvider,
+		arg.ProviderKey,
+		arg.Type,
+		arg.DisplayName,
+		arg.Enabled,
+		arg.ClientID,
+		arg.ClientSecretCiphertext,
+		arg.SecretHint,
+		arg.IssuerUrl,
+		arg.RedirectUrl,
+		arg.Scopes,
+		arg.SortOrder,
+	)
+	var i OauthProvider
+	err := row.Scan(
+		&i.ProviderKey,
+		&i.Type,
+		&i.DisplayName,
+		&i.Enabled,
+		&i.ClientID,
+		&i.ClientSecretCiphertext,
+		&i.SecretHint,
+		&i.IssuerUrl,
+		&i.RedirectUrl,
+		&i.Scopes,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

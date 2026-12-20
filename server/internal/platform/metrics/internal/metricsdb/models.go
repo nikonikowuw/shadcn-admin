@@ -173,6 +173,22 @@ type Notification struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type OauthProvider struct {
+	ProviderKey            string             `json:"provider_key"`
+	Type                   string             `json:"type"`
+	DisplayName            string             `json:"display_name"`
+	Enabled                bool               `json:"enabled"`
+	ClientID               string             `json:"client_id"`
+	ClientSecretCiphertext string             `json:"client_secret_ciphertext"`
+	SecretHint             string             `json:"secret_hint"`
+	IssuerUrl              string             `json:"issuer_url"`
+	RedirectUrl            string             `json:"redirect_url"`
+	Scopes                 []string           `json:"scopes"`
+	SortOrder              int32              `json:"sort_order"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
 type OperationLog struct {
 	ID           pgtype.UUID        `json:"id"`
 	RequestID    string             `json:"request_id"`
@@ -328,12 +344,22 @@ type SysConfig struct {
 type User struct {
 	ID           pgtype.UUID        `json:"id"`
 	Email        string             `json:"email"`
-	PasswordHash string             `json:"password_hash"`
+	PasswordHash pgtype.Text        `json:"password_hash"`
 	DisplayName  string             `json:"display_name"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	Status       string             `json:"status"`
 	AvatarFileID pgtype.UUID        `json:"avatar_file_id"`
+}
+
+type UserIdentity struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	Provider       string             `json:"provider"`
+	ProviderUserID string             `json:"provider_user_id"`
+	Email          string             `json:"email"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type UserRole struct {

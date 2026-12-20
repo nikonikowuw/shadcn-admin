@@ -15,16 +15,21 @@ type Querier interface {
 	CountSuperAdminUsers(ctx context.Context) (int64, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) (UserIdentity, error)
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
+	DeleteOAuthProvider(ctx context.Context, providerKey string) (int64, error)
 	GetActiveRefreshTokenFamilyByHash(ctx context.Context, arg GetActiveRefreshTokenFamilyByHashParams) (uuid.UUID, error)
+	GetOAuthProviderByKey(ctx context.Context, providerKey string) (OauthProvider, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
 	GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID, error)
 	GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (uuid.UUID, error)
 	GetUserAvatarForUpdate(ctx context.Context, id uuid.UUID) (*uuid.UUID, error)
 	GetUserByEmailLower(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	GetUserByOAuthIdentity(ctx context.Context, arg GetUserByOAuthIdentityParams) (User, error)
 	ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]ListActiveRefreshTokensByUserRow, error)
 	ListAllActivePermissions(ctx context.Context) ([]ListAllActivePermissionsRow, error)
+	ListOAuthProviders(ctx context.Context) ([]OauthProvider, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]ListUserPermissionsRow, error)
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	RevokeOtherRefreshTokensByUser(ctx context.Context, arg RevokeOtherRefreshTokensByUserParams) error
@@ -36,6 +41,7 @@ type Querier interface {
 	UpdateUserAvatar(ctx context.Context, arg UpdateUserAvatarParams) (User, error)
 	UpdateUserDisplayName(ctx context.Context, arg UpdateUserDisplayNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UpsertOAuthProvider(ctx context.Context, arg UpsertOAuthProviderParams) (OauthProvider, error)
 }
 
 var _ Querier = (*Queries)(nil)
