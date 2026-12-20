@@ -107,6 +107,7 @@ func (m *memoryStore) CreateConfig(_ context.Context, arg *sysconfigdb.CreateCon
 		GroupName:   arg.GroupName,
 		Description: arg.Description,
 		IsPublic:    arg.IsPublic,
+		IsSystem:    arg.IsSystem,
 	}
 	m.configs[dto.ID] = dto
 	return dto, nil
@@ -670,5 +671,210 @@ func TestConfigCacheTTLExpiryAndBounds(t *testing.T) {
 	svc.cacheMu.RUnlock()
 	if size > maxCachedKeyCounts {
 		t.Fatalf("expected byKey cache bounded to %d, got %d", maxCachedKeyCounts, size)
+	}
+}
+
+func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryStore()
+	svc := NewService(store)
+
+	// Email allowlist normalizes and deduplicates domains.
+	domCfg, err := svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "security.allowed_email_domains",
+		Value:     `["@Corp.COM", " sub.corp.com ", "corp.com"]`,
+		ValueType: ValueTypeJSON,
+		GroupName: "security",
+	})
+	if err != nil {
+		t.Fatalf("CreateConfig allowed_email_domains: %v", err)
+	}
+	if domCfg.Value != `["corp.com","sub.corp.com"]` {
+		t.Fatalf("expected normalized domains JSON, got %q", domCfg.Value)
+	}
+	if got, found, lookupErr := svc.LookupStringSlice(ctx, "security.allowed_email_domains"); lookupErr != nil || !found || len(got) != 2 {
+		t.Fatalf("LookupStringSlice: got=%v found=%v err=%v", got, found, lookupErr)
+	}
+
+	// Cross-field storage size constraint: avatar <= upload.
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "storage.max_upload_bytes",
+		Value:     "4096",
+		ValueType: ValueTypeNumber,
+		GroupName: "storage",
+	}); err != nil {
+		t.Fatalf("CreateConfig storage.max_upload_bytes: %v", err)
+	}
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "storage.max_avatar_bytes",
+		Value:     "8192",
+		ValueType: ValueTypeNumber,
+		GroupName: "storage",
+	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+		t.Fatalf("expected cross-field CONFIG_VALUE_INVALID for avatar > upload, got %v", err)
+	}
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "storage.max_avatar_bytes",
+		Value:     "2048",
+		ValueType: ValueTypeNumber,
+		GroupName: "storage",
+	}); err != nil {
+		t.Fatalf("CreateConfig storage.max_avatar_bytes valid: %v", err)
+	}
+
+	// Cross-field login lockout constraint: base <= max.
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "security.login_lock_base_seconds",
+		Value:     "60",
+		ValueType: ValueTypeNumber,
+		GroupName: "security",
+	}); err != nil {
+		t.Fatalf("CreateConfig login_lock_base_seconds: %v", err)
+	}
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "security.login_lock_max_seconds",
+		Value:     "30",
+		ValueType: ValueTypeNumber,
+		GroupName: "security",
+	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+		t.Fatalf("expected cross-field CONFIG_VALUE_INVALID for lock_max < lock_base, got %v", err)
+	}
+
+	// Audit log retention floor blocks dangerous values below 30 days.
+	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
+		Key:       "retention.audit_log_days",
+		Value:     "7",
+		ValueType: ValueTypeNumber,
+		GroupName: "retention",
+	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+		t.Fatalf("expected CONFIG_VALUE_INVALID for audit_log_days=7, got %v", err)
+	}
+
+	// BatchUpsertConfigs allows paired updates in any order and validates post-write state.
+	batchRes, err := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{
+				Key:       "security.login_lock_base_seconds",
+				Value:     "120",
+				ValueType: ValueTypeNumber,
+				GroupName: "security",
+			},
+			{
+				Key:       "security.login_lock_max_seconds",
+				Value:     "300",
+				ValueType: ValueTypeNumber,
+				GroupName: "security",
+			},
+		},
+	})
+	if err != nil || len(batchRes) != 2 {
+		t.Fatalf("BatchUpsertConfigs valid pair: len=%d err=%v", len(batchRes), err)
+	}
+
+	// BatchUpsertConfigs rejects creating unknown keys without config:create.
+	if _, err = svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{
+				Key:       "custom.unknown_key",
+				Value:     "abc",
+				ValueType: ValueTypeString,
+			},
+		},
+	}); err == nil || !isAppErrCode(err, CodeConfigNotFound) {
+		t.Fatalf("expected CONFIG_NOT_FOUND for unknown key in batch upsert, got %v", err)
+	}
+
+	// BatchUpsertConfigs rejects duplicate keys in the same payload.
+	if _, err = svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{Key: "retention.notification_days", Value: "14", ValueType: ValueTypeNumber},
+			{Key: "RETENTION.NOTIFICATION_DAYS", Value: "30", ValueType: ValueTypeNumber},
+		},
+	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+		t.Fatalf("expected CONFIG_VALUE_INVALID for duplicate keys in batch upsert, got %v", err)
+	}
+
+	// Only the 5 public password policy keys are exempt from IsSensitiveKey.
+	// Private policy keys (including auth.refresh_token_ttl_hours) must reject is_public=true.
+	for _, policyKey := range []string{
+		"security.password_min_length",
+		"security.password_require_uppercase",
+		"security.password_require_lowercase",
+		"security.password_require_digit",
+		"security.password_require_symbol",
+	} {
+		if IsSensitiveKey(policyKey) {
+			t.Fatalf("%q must not be classified sensitive", policyKey)
+		}
+	}
+	if !IsSensitiveKey("auth.refresh_token_ttl_hours") {
+		t.Fatal("auth.refresh_token_ttl_hours must remain classified sensitive")
+	}
+
+	boolTrue := true
+	boolFalse := false
+	for _, privateKey := range []string{
+		"security.allowed_email_domains",
+		"security.login_max_attempts",
+		"security.login_lock_base_seconds",
+		"security.login_lock_max_seconds",
+		"auth.refresh_token_ttl_hours",
+		"storage.max_upload_bytes",
+		"retention.audit_log_days",
+	} {
+		val, valType := "100", ValueTypeNumber
+		if privateKey == "security.allowed_email_domains" {
+			val, valType = "[]", ValueTypeJSON
+		}
+		if _, pubErr := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+			Items: []BatchUpsertConfigItem{
+				{Key: privateKey, Value: val, ValueType: valType, IsPublic: &boolTrue},
+			},
+		}); !isAppErrCode(pubErr, CodeConfigSensitivePublic) {
+			t.Fatalf("expected CONFIG_SENSITIVE_PUBLIC for %q with is_public=true, got %v", privateKey, pubErr)
+		}
+	}
+
+	policyBatch, err := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{Key: "security.password_require_uppercase", Value: "true", ValueType: ValueTypeBoolean, GroupName: "security", IsPublic: &boolTrue},
+			{Key: "security.password_require_lowercase", Value: "true", ValueType: ValueTypeBoolean, GroupName: "security", IsPublic: &boolTrue},
+			{Key: "security.password_require_digit", Value: "true", ValueType: ValueTypeBoolean, GroupName: "security", IsPublic: &boolTrue},
+			{Key: "security.password_require_symbol", Value: "true", ValueType: ValueTypeBoolean, GroupName: "security", IsPublic: &boolTrue},
+			{Key: "auth.refresh_token_ttl_hours", Value: "48", ValueType: ValueTypeNumber, GroupName: "security", IsPublic: &boolFalse},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BatchUpsertConfigs security policy keys: %v", err)
+	}
+	for _, item := range policyBatch {
+		if !item.IsSystem {
+			t.Fatalf("expected initialized policy key %q to have is_system=true", item.Key)
+		}
+	}
+
+	// Omitting is_public in BatchUpsertConfigs must preserve existing IsPublic=true.
+	preserved, err := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{Key: "security.password_require_uppercase", Value: "false", ValueType: ValueTypeBoolean},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BatchUpsertConfigs omit is_public: %v", err)
+	}
+	if !preserved[0].IsPublic {
+		t.Fatal("expected omitting is_public to preserve existing IsPublic=true")
+	}
+
+	// Malformed JSON in an existing string-slice key must return an error so allowlists fail closed.
+	corruptRow, err := svc.GetConfigByKey(ctx, "security.allowed_email_domains")
+	if err != nil {
+		t.Fatalf("GetConfigByKey allowed_email_domains: %v", err)
+	}
+	corruptRow.Value = `["corp.com"`
+	store.configs[corruptRow.ID] = corruptRow
+	svc.invalidateCache()
+	if _, _, sliceErr := svc.LookupStringSlice(ctx, "security.allowed_email_domains"); sliceErr == nil {
+		t.Fatal("expected LookupStringSlice to return an error for malformed JSON")
 	}
 }
