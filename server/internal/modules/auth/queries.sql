@@ -159,3 +159,54 @@ FOR UPDATE;
 INSERT INTO user_roles (user_id, role_id)
 VALUES ($1, $2)
 ON CONFLICT (user_id, role_id) DO NOTHING;
+
+-- name: GetUserByOAuthIdentity :one
+SELECT u.id, u.email, u.password_hash, u.display_name, u.created_at, u.updated_at, u.status, u.avatar_file_id
+FROM user_identities ui
+INNER JOIN users u ON u.id = ui.user_id
+WHERE ui.provider = $1
+  AND ui.provider_user_id = $2;
+
+-- name: CreateUserIdentity :one
+INSERT INTO user_identities (id, user_id, provider, provider_user_id, email)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, user_id, provider, provider_user_id, email, created_at, updated_at;
+
+-- name: ListOAuthProviders :many
+SELECT provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+       secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at
+FROM oauth_providers
+ORDER BY sort_order ASC, provider_key ASC;
+
+-- name: GetOAuthProviderByKey :one
+SELECT provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+       secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at
+FROM oauth_providers
+WHERE provider_key = $1;
+
+-- name: UpsertOAuthProvider :one
+INSERT INTO oauth_providers (
+  provider_key, type, display_name, enabled, client_id,
+  client_secret_ciphertext, secret_hint, issuer_url, redirect_url,
+  scopes, sort_order, updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+ON CONFLICT (provider_key) DO UPDATE SET
+  type = EXCLUDED.type,
+  display_name = EXCLUDED.display_name,
+  enabled = EXCLUDED.enabled,
+  client_id = EXCLUDED.client_id,
+  client_secret_ciphertext = EXCLUDED.client_secret_ciphertext,
+  secret_hint = EXCLUDED.secret_hint,
+  issuer_url = EXCLUDED.issuer_url,
+  redirect_url = EXCLUDED.redirect_url,
+  scopes = EXCLUDED.scopes,
+  sort_order = EXCLUDED.sort_order,
+  updated_at = NOW()
+RETURNING provider_key, type, display_name, enabled, client_id, client_secret_ciphertext,
+          secret_hint, issuer_url, redirect_url, scopes, sort_order, created_at, updated_at;
+
+-- name: DeleteOAuthProvider :execrows
+DELETE FROM oauth_providers
+WHERE provider_key = $1;
+

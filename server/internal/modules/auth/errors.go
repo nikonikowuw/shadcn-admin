@@ -20,21 +20,33 @@ const (
 //
 //nolint:gosec // Semantic error code identifiers, not credentials.
 const (
-	CodeEmailAlreadyExists     = "AUTH_EMAIL_ALREADY_EXISTS"
-	CodeInvalidCredentials     = "AUTH_INVALID_CREDENTIALS"
-	CodeTokenInvalid           = "AUTH_TOKEN_INVALID"
-	CodeTokenExpired           = "AUTH_TOKEN_EXPIRED"
-	CodeRefreshInvalid         = "AUTH_REFRESH_INVALID"
-	CodeRefreshReused          = "AUTH_REFRESH_REUSED"
-	CodeRefreshStale           = "AUTH_REFRESH_STALE"
-	CodeForbiddenRole          = "AUTH_FORBIDDEN_ROLE"
-	CodeInvalidCurrentPassword = "AUTH_INVALID_CURRENT_PASSWORD"
-	CodePasswordUnchanged      = "AUTH_PASSWORD_UNCHANGED"
-	CodeSessionNotFound        = "AUTH_SESSION_NOT_FOUND"
-	CodeRegistrationDisabled   = "AUTH_REGISTRATION_DISABLED"
-	CodeAvatarTooLarge         = "AUTH_AVATAR_TOO_LARGE"
-	CodeAvatarInvalidMultipart = "AUTH_AVATAR_INVALID_MULTIPART"
-	CodeAvatarMissing          = "AUTH_AVATAR_MISSING"
+	CodeEmailAlreadyExists        = "AUTH_EMAIL_ALREADY_EXISTS"
+	CodeInvalidCredentials        = "AUTH_INVALID_CREDENTIALS"
+	CodeTokenInvalid              = "AUTH_TOKEN_INVALID"
+	CodeTokenExpired              = "AUTH_TOKEN_EXPIRED"
+	CodeRefreshInvalid            = "AUTH_REFRESH_INVALID"
+	CodeRefreshReused             = "AUTH_REFRESH_REUSED"
+	CodeRefreshStale              = "AUTH_REFRESH_STALE"
+	CodeForbiddenRole             = "AUTH_FORBIDDEN_ROLE"
+	CodeInvalidCurrentPassword    = "AUTH_INVALID_CURRENT_PASSWORD"
+	CodePasswordUnchanged         = "AUTH_PASSWORD_UNCHANGED"
+	CodeSessionNotFound           = "AUTH_SESSION_NOT_FOUND"
+	CodeRegistrationDisabled      = "AUTH_REGISTRATION_DISABLED"
+	CodeAvatarTooLarge            = "AUTH_AVATAR_TOO_LARGE"
+	CodeAvatarInvalidMultipart    = "AUTH_AVATAR_INVALID_MULTIPART"
+	CodeAvatarMissing             = "AUTH_AVATAR_MISSING"
+	CodeOAuthDisabled             = "AUTH_OAUTH_DISABLED"
+	CodeOAuthProviderNotFound     = "AUTH_OAUTH_PROVIDER_NOT_FOUND"
+	CodeOAuthStateInvalid         = "AUTH_OAUTH_STATE_INVALID"
+	CodeOAuthCancelled            = "AUTH_OAUTH_CANCELLED"
+	CodeOAuthFailed               = "AUTH_OAUTH_FAILED"
+	CodeOAuthEmailRequired        = "AUTH_OAUTH_EMAIL_REQUIRED"
+	CodeOAuthEmailUnverified      = "AUTH_OAUTH_EMAIL_UNVERIFIED"
+	CodeOAuthAccountExists        = "AUTH_OAUTH_ACCOUNT_EXISTS"
+	CodeOAuthNotInitialized       = "AUTH_OAUTH_NOT_INITIALIZED"
+	CodeOAuthEncryptionKeyMissing = "AUTH_OAUTH_ENCRYPTION_KEY_MISSING"
+	CodeOAuthBuiltinDelete        = "AUTH_OAUTH_BUILTIN_DELETE"
+	CodeOAuthSecretRequired       = "AUTH_OAUTH_SECRET_REQUIRED"
 )
 
 func errEmailAlreadyExists() *apperr.AppError {
@@ -99,4 +111,44 @@ func errAvatarInvalidMultipart(err error) *apperr.AppError {
 
 func errAvatarMissing() *apperr.AppError {
 	return apperr.BadRequest(CodeAvatarMissing, "multipart file field is required")
+}
+
+func errOAuthDisabled() *apperr.AppError {
+	return apperr.NotFound(CodeOAuthDisabled, "oauth login is not enabled")
+}
+
+func errOAuthProviderNotFound() *apperr.AppError {
+	return apperr.NotFound(CodeOAuthProviderNotFound, "oauth provider is not configured")
+}
+
+func errOAuthFailed(err error) *apperr.AppError {
+	return apperr.New(http.StatusBadGateway, CodeOAuthFailed, "oauth authentication failed").WithCause(err)
+}
+
+func errOAuthEmailRequired() *apperr.AppError {
+	return apperr.BadRequest(CodeOAuthEmailRequired, "oauth provider did not return an email address")
+}
+
+func errOAuthEmailUnverified() *apperr.AppError {
+	return apperr.Forbidden(CodeOAuthEmailUnverified, "oauth email address must be verified")
+}
+
+func errOAuthAccountExists() *apperr.AppError {
+	return apperr.Conflict(CodeOAuthAccountExists, "an account with this email already exists; sign in with your password instead")
+}
+
+func errOAuthNotInitialized() *apperr.AppError {
+	return apperr.Conflict(CodeOAuthNotInitialized, "system must be initialized before using oauth sign-in")
+}
+
+func errOAuthEncryptionKeyMissing() *apperr.AppError {
+	return apperr.BadRequest(CodeOAuthEncryptionKeyMissing, "auth.oauth.encryption_key must be configured in production before saving OAuth client secrets")
+}
+
+func errOAuthBuiltinDelete() *apperr.AppError {
+	return apperr.BadRequest(CodeOAuthBuiltinDelete, "built-in oauth providers cannot be deleted")
+}
+
+func errOAuthSecretRequired() *apperr.AppError {
+	return apperr.BadRequest(CodeOAuthSecretRequired, "client secret is required when enabling an oauth provider")
 }

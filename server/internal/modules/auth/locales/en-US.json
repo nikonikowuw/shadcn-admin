@@ -13,5 +13,17 @@
   "AUTH_REGISTRATION_DISABLED": "Self-service registration is currently disabled",
   "AUTH_AVATAR_TOO_LARGE": "Avatar exceeds the maximum allowed size.",
   "AUTH_AVATAR_INVALID_MULTIPART": "Invalid multipart upload payload.",
-  "AUTH_AVATAR_MISSING": "Please select an avatar image to upload."
+  "AUTH_AVATAR_MISSING": "Please select an avatar image to upload.",
+  "AUTH_OAUTH_DISABLED": "OAuth sign-in is not enabled.",
+  "AUTH_OAUTH_PROVIDER_NOT_FOUND": "The requested OAuth provider is not configured.",
+  "AUTH_OAUTH_STATE_INVALID": "OAuth sign-in session expired or is invalid. Please try again.",
+  "AUTH_OAUTH_CANCELLED": "OAuth sign-in was cancelled.",
+  "AUTH_OAUTH_FAILED": "OAuth sign-in failed. Please try again.",
+  "AUTH_OAUTH_EMAIL_REQUIRED": "The OAuth provider did not return an email address.",
+  "AUTH_OAUTH_EMAIL_UNVERIFIED": "Your email address must be verified with the provider before signing in.",
+  "AUTH_OAUTH_ACCOUNT_EXISTS": "An account with this email already exists. Please sign in with your email and password.",
+  "AUTH_OAUTH_NOT_INITIALIZED": "System initialization must be completed before using OAuth sign-in.",
+  "AUTH_OAUTH_ENCRYPTION_KEY_MISSING": "Please configure auth.oauth.encryption_key on the server before saving OAuth client secrets in production.",
+  "AUTH_OAUTH_BUILTIN_DELETE": "Built-in OAuth providers (GitHub/Google) cannot be deleted; disable them instead.",
+  "AUTH_OAUTH_SECRET_REQUIRED": "Client secret is required when enabling an OAuth provider."
 }

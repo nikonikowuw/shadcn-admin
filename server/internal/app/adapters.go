@@ -93,6 +93,10 @@ func (p sysconfigPolicy) RegistrationEnabled(ctx context.Context) (bool, error) 
 	return enabled, nil
 }
 
+func (p sysconfigPolicy) OAuthEnabled(ctx context.Context) (enabled, found bool, err error) {
+	return p.svc.LookupBool(ctx, "feature.oauth_enabled")
+}
+
 func (p sysconfigPolicy) PasswordMinLength(ctx context.Context) (int, error) {
 	n, found, err := p.svc.LookupInt(ctx, "security.password_min_length")
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
+	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/modules/dashboard"
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/notification"
@@ -43,7 +44,8 @@ func wire(
 	authMW := auth.Authenticate(jwtMgr, res)
 	originCSRF := middleware.OriginCSRF(cfg.Server.CSRFAllowedOrigins, res)
 
-	if seedErr := seedRBAC(ctx, pool, log); seedErr != nil {
+	defaultOAuthEnabled := cfg.Auth.OAuth != nil && cfg.Auth.OAuth.Enabled
+	if seedErr := seedRBAC(ctx, pool, log, defaultOAuthEnabled); seedErr != nil {
 		return nil, fmt.Errorf("seed rbac: %w", seedErr)
 	}
 
@@ -100,6 +102,23 @@ func wire(
 	policyAdapter := sysconfigPolicy{svc: sysconfigSvc, log: log}
 	ident.authSvc.WithPolicyReader(policyAdapter)
 	ident.userSvc.WithPasswordMinLength(policyAdapter.PasswordMinLength)
+
+	oauthMgr, oauthErr := auth.NewOAuthManager(ctx, cfg.Auth.OAuth, oauthp.DefaultRegistry(), nil)
+	if oauthErr != nil {
+		return nil, fmt.Errorf("init oauth manager: %w", oauthErr)
+	}
+	explicitOAuthKey := ""
+	if cfg.Auth.OAuth != nil {
+		explicitOAuthKey = cfg.Auth.OAuth.EncryptionKey
+	}
+	oauthMgr.WithDynamicStore(
+		ident.authRepo,
+		policyAdapter,
+		explicitOAuthKey,
+		cfg.Auth.JWTSecret,
+		cfg.App.Env == "production",
+	)
+	ident.authHandler.WithOAuthManager(oauthMgr)
 
 	mcpHandler := mcp.NewHTTPHandler(mcp.Deps{
 		Users:     ident.userSvc,

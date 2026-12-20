@@ -28,6 +28,89 @@ func NewRepo(pool *pgxpool.Pool) *Repo {
 	}
 }
 
+// ListOAuthProviders returns all configured OAuth/OIDC providers ordered for display.
+func (r *Repo) ListOAuthProviders(ctx context.Context) ([]authdb.OauthProvider, error) {
+	rows, err := r.queries.ListOAuthProviders(ctx)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
+}
+
+// GetOAuthProviderByKey loads a single OAuth/OIDC provider configuration.
+func (r *Repo) GetOAuthProviderByKey(ctx context.Context, key string) (authdb.OauthProvider, error) {
+	row, err := r.queries.GetOAuthProviderByKey(ctx, key)
+	if err != nil {
+		return authdb.OauthProvider{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// UpsertOAuthProvider creates or updates an OAuth/OIDC provider configuration.
+func (r *Repo) UpsertOAuthProvider(ctx context.Context, arg *authdb.UpsertOAuthProviderParams) (authdb.OauthProvider, error) {
+	row, err := r.queries.UpsertOAuthProvider(ctx, *arg)
+	if err != nil {
+		return authdb.OauthProvider{}, database.MapError(err)
+	}
+	return row, nil
+}
+
+// DeleteOAuthProvider deletes a custom OAuth/OIDC provider and returns affected rows.
+func (r *Repo) DeleteOAuthProvider(ctx context.Context, key string) (int64, error) {
+	n, err := r.queries.DeleteOAuthProvider(ctx, key)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return n, nil
+}
+
+// GetUserByOAuthIdentity resolves a user bound to the given (provider, providerUserID) pair.
+func (r *Repo) GetUserByOAuthIdentity(ctx context.Context, provider, providerUserID string) (authdb.User, error) {
+	u, err := r.queries.GetUserByOAuthIdentity(ctx, authdb.GetUserByOAuthIdentityParams{
+		Provider:       provider,
+		ProviderUserID: providerUserID,
+	})
+	if err != nil {
+		return authdb.User{}, database.MapError(err)
+	}
+	return u, nil
+}
+
+// CreateUserWithIdentityAndRefreshToken atomically creates a passwordless user,
+// binds the external OAuth identity, and opens an initial refresh token family.
+func (r *Repo) CreateUserWithIdentityAndRefreshToken(
+	ctx context.Context,
+	userParams *authdb.CreateUserParams,
+	identityParams *authdb.CreateUserIdentityParams,
+	tokenParams *authdb.CreateRefreshTokenParams,
+) (authdb.User, error) {
+	var created authdb.User
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		u, err := q.CreateUser(ctx, *userParams)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return errOAuthAccountExists().WithCause(err)
+			}
+			return database.MapError(err)
+		}
+		if _, err := q.CreateUserIdentity(ctx, *identityParams); err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return errOAuthFailed(err)
+			}
+			return database.MapError(err)
+		}
+		if _, err := q.CreateRefreshToken(ctx, *tokenParams); err != nil {
+			return database.MapError(err)
+		}
+		created = u
+		return nil
+	})
+	return created, err
+}
+
 // CreateUserWithRefreshToken atomically creates a new user and initial refresh token row.
 func (r *Repo) CreateUserWithRefreshToken(
 	ctx context.Context,
@@ -119,7 +202,7 @@ func (r *Repo) UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UU
 		q := r.queries.WithTx(tx)
 		if err := q.UpdateUserPassword(ctx, authdb.UpdateUserPasswordParams{
 			ID:           id,
-			PasswordHash: passwordHash,
+			PasswordHash: &passwordHash,
 		}); err != nil {
 			return database.MapError(err)
 		}

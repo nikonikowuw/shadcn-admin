@@ -31,6 +31,20 @@ type Handler struct {
 	originCSRF      func(http.Handler) http.Handler
 	authRateLimiter func(http.Handler) http.Handler
 	clientIPFn      func(*http.Request) string
+	oauth           *OAuthManager
+	permMW          func(code string) func(http.Handler) http.Handler
+}
+
+// WithOAuthManager attaches an optional OAuth/OIDC manager to the auth handler.
+func (h *Handler) WithOAuthManager(mgr *OAuthManager) *Handler {
+	h.oauth = mgr
+	return h
+}
+
+// WithPermissionMiddleware attaches RBAC permission guards for admin auth settings endpoints.
+func (h *Handler) WithPermissionMiddleware(mw func(code string) func(http.Handler) http.Handler) *Handler {
+	h.permMW = mw
+	return h
 }
 
 // WithAuthRateLimiter attaches a stricter per-IP rate limiter to credential

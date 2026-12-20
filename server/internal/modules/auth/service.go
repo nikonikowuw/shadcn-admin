@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auth/internal/authdb"
+	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/security"
@@ -26,6 +27,13 @@ type Store interface {
 		userParams *authdb.CreateUserParams,
 		tokenParams *authdb.CreateRefreshTokenParams,
 	) (authdb.User, error)
+	CreateUserWithIdentityAndRefreshToken(
+		ctx context.Context,
+		userParams *authdb.CreateUserParams,
+		identityParams *authdb.CreateUserIdentityParams,
+		tokenParams *authdb.CreateRefreshTokenParams,
+	) (authdb.User, error)
+	GetUserByOAuthIdentity(ctx context.Context, provider, providerUserID string) (authdb.User, error)
 	GetUserByEmailLower(ctx context.Context, email string) (authdb.User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (authdb.User, error)
 	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
@@ -202,7 +210,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 		&authdb.CreateUserParams{
 			ID:           userID,
 			Email:        email,
-			PasswordHash: passwordHash,
+			PasswordHash: &passwordHash,
 			DisplayName:  displayName,
 		},
 		&authdb.CreateRefreshTokenParams{
@@ -259,7 +267,15 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		return SessionResult{}, err
 	}
 
-	valid, err := security.VerifyPasswordContext(ctx, req.Password, user.PasswordHash)
+	if user.PasswordHash == nil || *user.PasswordHash == "" {
+		// OAuth-only accounts have no local password; pay for one dummy argon2id check
+		// and record a failure so timing and brute-force lockout match normal accounts.
+		security.VerifyDummyPasswordContext(ctx, req.Password)
+		s.loginGuard.RecordFailure(email, meta.IPAddress)
+		return SessionResult{}, errInvalidCredentials()
+	}
+
+	valid, err := security.VerifyPasswordContext(ctx, req.Password, *user.PasswordHash)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return SessionResult{}, apperr.Internal(err)
@@ -624,7 +640,7 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 	u, err := s.repo.CreateSuperAdmin(ctx, &authdb.CreateUserParams{
 		ID:           id,
 		Email:        strings.ToLower(strings.TrimSpace(req.Email)),
-		PasswordHash: hash,
+		PasswordHash: &hash,
 		DisplayName:  strings.TrimSpace(req.DisplayName),
 	})
 	if err != nil {
@@ -731,7 +747,10 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req Chan
 		return errTokenInvalid()
 	}
 
-	valid, err := security.VerifyPasswordContext(ctx, req.CurrentPassword, user.PasswordHash)
+	if user.PasswordHash == nil || *user.PasswordHash == "" {
+		return errInvalidCurrentPassword()
+	}
+	valid, err := security.VerifyPasswordContext(ctx, req.CurrentPassword, *user.PasswordHash)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return apperr.Internal(err)
@@ -750,6 +769,167 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req Chan
 		return apperr.Internal(err)
 	}
 	return s.repo.UpdateUserPasswordAndRevokeTokens(ctx, userID, hash)
+}
+
+// CompleteOAuthLogin signs in an existing user linked to identity, or creates a new
+// passwordless standard user when registration is enabled and email is verified.
+// Unlinked emails matching an existing local account are rejected to prevent account takeover.
+func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identity, meta SessionMetadata) (SessionResult, error) {
+	provider := strings.ToLower(strings.TrimSpace(identity.Provider))
+	subject := strings.TrimSpace(identity.Subject)
+	if provider == "" || subject == "" {
+		return SessionResult{}, errOAuthFailed(errors.New("oauth identity missing provider or subject"))
+	}
+
+	user, err := s.repo.GetUserByOAuthIdentity(ctx, provider, subject)
+	if err == nil {
+		if user.Status != "active" {
+			return SessionResult{}, errInvalidCredentials()
+		}
+		return s.issueSession(ctx, &user, meta)
+	}
+	if appErr, ok := apperr.As(err); !ok || appErr.Code != apperr.CodeNotFound {
+		return SessionResult{}, err
+	}
+
+	// Reject first-time OAuth account creation before initial super_admin setup completes.
+	adminCount, err := s.repo.CountSuperAdminUsers(ctx)
+	if err != nil {
+		return SessionResult{}, err
+	}
+	if adminCount == 0 {
+		return SessionResult{}, errOAuthNotInitialized()
+	}
+
+	if s.policy != nil {
+		enabled, policyErr := s.policy.RegistrationEnabled(ctx)
+		if policyErr != nil {
+			return SessionResult{}, policyErr
+		}
+		if !enabled {
+			return SessionResult{}, errRegistrationDisabled()
+		}
+	}
+
+	email := oauthp.SanitizeEmail(identity.Email)
+	if email == "" {
+		return SessionResult{}, errOAuthEmailRequired()
+	}
+	if !identity.EmailVerified {
+		return SessionResult{}, errOAuthEmailUnverified()
+	}
+
+	if _, lookupErr := s.repo.GetUserByEmailLower(ctx, email); lookupErr == nil {
+		return SessionResult{}, errOAuthAccountExists()
+	} else if appErr, ok := apperr.As(lookupErr); !ok || appErr.Code != apperr.CodeNotFound {
+		return SessionResult{}, lookupErr
+	}
+
+	displayName := strings.TrimSpace(identity.DisplayName)
+	if displayName == "" {
+		displayName = email
+	}
+	userID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	identityID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	tokenID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	familyID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	rawRefresh, err := security.GenerateRefreshToken()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	now := time.Now().UTC()
+	created, err := s.repo.CreateUserWithIdentityAndRefreshToken(
+		ctx,
+		&authdb.CreateUserParams{
+			ID:           userID,
+			Email:        email,
+			PasswordHash: nil,
+			DisplayName:  displayName,
+		},
+		&authdb.CreateUserIdentityParams{
+			ID:             identityID,
+			UserID:         userID,
+			Provider:       provider,
+			ProviderUserID: subject,
+			Email:          email,
+		},
+		&authdb.CreateRefreshTokenParams{
+			ID:        tokenID,
+			UserID:    userID,
+			FamilyID:  familyID,
+			TokenHash: security.HashToken(rawRefresh),
+			ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+			UserAgent: meta.UserAgent,
+			IpAddress: meta.IPAddress,
+		},
+	)
+	if err != nil {
+		return SessionResult{}, err
+	}
+
+	return s.buildSessionResult(ctx, &created, rawRefresh, now)
+}
+
+func (s *Service) issueSession(ctx context.Context, user *authdb.User, meta SessionMetadata) (SessionResult, error) {
+	tokenID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	familyID, err := security.NewID()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	rawRefresh, err := security.GenerateRefreshToken()
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+
+	now := time.Now().UTC()
+	if createErr := s.repo.CreateRefreshToken(ctx, &authdb.CreateRefreshTokenParams{
+		ID:        tokenID,
+		UserID:    user.ID,
+		FamilyID:  familyID,
+		TokenHash: security.HashToken(rawRefresh),
+		ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+		UserAgent: meta.UserAgent,
+		IpAddress: meta.IPAddress,
+	}); createErr != nil {
+		return SessionResult{}, createErr
+	}
+
+	return s.buildSessionResult(ctx, user, rawRefresh, now)
+}
+
+func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, rawRefresh string, now time.Time) (SessionResult, error) {
+	userResp, err := s.buildUserResponse(ctx, user)
+	if err != nil {
+		return SessionResult{}, err
+	}
+	accessToken, err := s.jwt.IssueAccessToken(user.ID, userResp.Role, now)
+	if err != nil {
+		return SessionResult{}, apperr.Internal(err)
+	}
+	return SessionResult{
+		Response: Response{
+			AccessToken: accessToken,
+			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
+			User:        userResp,
+		},
+		RefreshToken: rawRefresh,
+	}, nil
 }
 
 // CleanupWorker returns a background worker that periodically prunes stale refresh token rows.

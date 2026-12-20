@@ -27,7 +27,7 @@ type seedPerm struct {
 
 // seedRBAC idempotently initializes the super_admin role, base permissions,
 // and default system parameters/dictionaries.
-func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger) error {
+func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger, defaultOAuthEnabled bool) error {
 	return database.WithTx(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := ensureSuperAdminRole(ctx, tx); err != nil {
 			return err
@@ -37,12 +37,16 @@ func seedRBAC(ctx context.Context, pool *pgxpool.Pool, _ *slog.Logger) error {
 			return permErr
 		}
 
-		if cfgErr := ensureBaseConfigs(ctx, tx); cfgErr != nil {
+		if cfgErr := ensureBaseConfigs(ctx, tx, defaultOAuthEnabled); cfgErr != nil {
 			return cfgErr
 		}
 
 		if dictErr := ensureBaseDicts(ctx, tx); dictErr != nil {
 			return dictErr
+		}
+
+		if oauthErr := ensureBaseOAuthProviders(ctx, tx); oauthErr != nil {
+			return oauthErr
 		}
 		return nil
 	})
@@ -169,12 +173,17 @@ type seedConfig struct {
 	isPublic    bool
 }
 
-func ensureBaseConfigs(ctx context.Context, tx pgx.Tx) error {
+func ensureBaseConfigs(ctx context.Context, tx pgx.Tx, defaultOAuthEnabled bool) error {
+	oauthDefault := "false"
+	if defaultOAuthEnabled {
+		oauthDefault = "true"
+	}
 	configs := []seedConfig{
 		{key: "site.name", value: "Tianshu", valueType: "string", groupName: "general", description: "Workspace display name", isPublic: true},
 		{key: "security.password_min_length", value: "8", valueType: "number", groupName: "security", description: "Minimum password length policy", isPublic: true},
 		{key: "security.session_ttl_display", value: "7d", valueType: "string", groupName: "security", description: "Session expiration label shown in console", isPublic: false},
 		{key: "feature.registration_enabled", value: "true", valueType: "boolean", groupName: "feature", description: "Feature switch for self-service registration", isPublic: true},
+		{key: "feature.oauth_enabled", value: oauthDefault, valueType: "boolean", groupName: "feature", description: "Global switch for third-party OAuth/OIDC sign-in", isPublic: true},
 	}
 
 	for _, cfg := range configs {
@@ -189,6 +198,44 @@ func ensureBaseConfigs(ctx context.Context, tx pgx.Tx) error {
 		`, id, cfg.key, cfg.value, cfg.valueType, cfg.groupName, cfg.description, cfg.isPublic)
 		if err != nil {
 			return fmt.Errorf("seed config %s: %w", cfg.key, err)
+		}
+	}
+	return nil
+}
+
+func ensureBaseOAuthProviders(ctx context.Context, tx pgx.Tx) error {
+	defaults := []struct {
+		key         string
+		typ         string
+		displayName string
+		issuerURL   string
+		scopes      []string
+		sortOrder   int32
+	}{
+		{
+			key:         "github",
+			typ:         "github",
+			displayName: "GitHub",
+			scopes:      []string{"read:user", "user:email"},
+			sortOrder:   10,
+		},
+		{
+			key:         "google",
+			typ:         "oidc",
+			displayName: "Google",
+			issuerURL:   "https://accounts.google.com",
+			scopes:      []string{"openid", "email", "profile"},
+			sortOrder:   20,
+		},
+	}
+	for _, p := range defaults {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO oauth_providers (provider_key, type, display_name, enabled, issuer_url, scopes, sort_order)
+			VALUES ($1, $2, $3, FALSE, $4, $5, $6)
+			ON CONFLICT (provider_key) DO NOTHING
+		`, p.key, p.typ, p.displayName, p.issuerURL, p.scopes, p.sortOrder)
+		if err != nil {
+			return fmt.Errorf("seed oauth provider %s: %w", p.key, err)
 		}
 	}
 	return nil

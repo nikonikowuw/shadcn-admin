@@ -19,6 +19,7 @@ import (
 // identity groups the authentication and RBAC slice plus the middlewares other
 // modules reuse (permMW / permAnyMW) and the cross-module hooks between them.
 type identity struct {
+	authRepo          *auth.Repo
 	authSvc           *auth.Service
 	roleSvc           *role.Service
 	userSvc           *user.Service
@@ -50,6 +51,7 @@ func wireIdentity(
 	permMW := func(code string) func(http.Handler) http.Handler {
 		return auth.RequirePermission(authSvc, res, code)
 	}
+	authHandler.WithPermissionMiddleware(permMW)
 	permAnyMW := func(codes ...string) func(http.Handler) http.Handler {
 		return auth.RequireAnyPermission(authSvc, res, codes...)
 	}
@@ -78,6 +80,7 @@ func wireIdentity(
 	userSvc.WithDeleteHooks(authSvc.InvalidateUserPermissions)
 
 	return identity{
+		authRepo:          authRepo,
 		authSvc:           authSvc,
 		roleSvc:           roleSvc,
 		userSvc:           userSvc,
