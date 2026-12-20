@@ -1,13 +1,16 @@
 import { useEffect, useMemo } from 'react'
 import { z } from 'zod'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { TFunction } from 'i18next'
+import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { MENU_ICON_MAP } from '@/lib/menu-icons'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -32,6 +35,8 @@ import {
 import type { PermissionNode } from '../../api'
 
 const ROOT_PARENT_VALUE = '__root__'
+const NO_ICON_VALUE = '__none__'
+const MENU_ICON_NAMES = Object.keys(MENU_ICON_MAP)
 
 interface ParentOption {
   id: string
@@ -129,7 +134,7 @@ function buildDefaults(
     name: editing?.name ?? '',
     type: editing?.type ?? (parentId ? 'button' : 'menu'),
     path: editing?.path ?? '',
-    icon: editing?.icon ?? '',
+    icon: editing?.icon || NO_ICON_VALUE,
     sort_order: String(editing?.sort_order ?? 0),
     status: editing?.status ?? 'active',
   }
@@ -184,10 +189,13 @@ export function PermissionFormDialog({
     () => flattenParentOptions(tree, editing?.id),
     [tree, editing?.id]
   )
-  const parentNode = useMemo(
-    () => findNodeById(tree, parentId),
-    [tree, parentId]
-  )
+  const iconOptions = useMemo(() => {
+    const existingIcon = editing?.icon?.trim()
+    if (existingIcon && !MENU_ICON_MAP[existingIcon]) {
+      return [existingIcon, ...MENU_ICON_NAMES]
+    }
+    return MENU_ICON_NAMES
+  }, [editing?.icon])
 
   const form = useForm<PermissionFormValues>({
     resolver: zodResolver(formSchema),
@@ -200,9 +208,23 @@ export function PermissionFormDialog({
     }
   }, [open, editing, parentId, form])
 
+  const selectedParentId = useWatch({
+    control: form.control,
+    name: 'parent_id',
+  })
+  const selectedParentNode = useMemo(
+    () =>
+      findNodeById(
+        tree,
+        selectedParentId === ROOT_PARENT_VALUE ? null : selectedParentId
+      ),
+    [tree, selectedParentId]
+  )
+
   const handleSave = (values: PermissionFormValues) => {
     const resolvedParentId =
       values.parent_id === ROOT_PARENT_VALUE ? null : values.parent_id
+    const resolvedIcon = values.icon === NO_ICON_VALUE ? '' : values.icon.trim()
     const resolvedSortOrder =
       values.sort_order.trim() === '' ? 0 : Number(values.sort_order.trim())
 
@@ -212,7 +234,7 @@ export function PermissionFormDialog({
         name: values.name.trim(),
         type: values.type,
         path: values.path.trim(),
-        icon: values.icon.trim(),
+        icon: resolvedIcon,
         sort_order: resolvedSortOrder,
         status: editing.is_system ? editing.status : values.status,
       })
@@ -223,7 +245,7 @@ export function PermissionFormDialog({
         name: values.name.trim(),
         type: values.type,
         path: values.path.trim(),
-        icon: values.icon.trim(),
+        icon: resolvedIcon,
         sort_order: resolvedSortOrder,
         status: values.status,
       })
@@ -232,15 +254,28 @@ export function PermissionFormDialog({
 
   const title = editing
     ? t('system.permissions.editTitle', { name: editing.name })
-    : parentNode
-      ? t('system.permissions.createChildTitle', { parent: parentNode.name })
+    : selectedParentNode
+      ? t('system.permissions.createChildTitle', {
+          parent: selectedParentNode.name,
+        })
       : t('system.permissions.createTitle')
 
+  const description = editing
+    ? t('system.permissions.editDesc')
+    : t('system.permissions.createDesc')
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isPending) return
+        onOpenChange(nextOpen)
+      }}
+    >
+      <DialogContent className='max-h-[90dvh] overflow-y-auto'>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
@@ -260,7 +295,7 @@ export function PermissionFormDialog({
                         <SelectValue />
                       </SelectTrigger>
                     </FormControl>
-                    <SelectContent>
+                    <SelectContent className='max-h-72'>
                       <SelectItem value={ROOT_PARENT_VALUE}>
                         {t('system.permissions.rootNode')}
                       </SelectItem>
@@ -276,40 +311,67 @@ export function PermissionFormDialog({
               )}
             />
 
-            {!editing && (
-              <FormField
-                control={form.control}
-                name='code'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('system.permissions.code')}</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={t('system.permissions.codePlaceholder')}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
+            <FormField
+              control={form.control}
+              name='code'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className='gap-1'>
+                    {t('system.permissions.code')}
+                    {!isEditing && (
+                      <span aria-hidden='true' className='text-destructive'>
+                        *
+                      </span>
+                    )}
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete='off'
+                      readOnly={isEditing}
+                      aria-readonly={isEditing || undefined}
+                      placeholder={
+                        isEditing
+                          ? undefined
+                          : t('system.permissions.codePlaceholder')
+                      }
+                      className={
+                        isEditing
+                          ? 'bg-muted/50 font-mono text-muted-foreground'
+                          : 'font-mono'
+                      }
+                      {...field}
+                    />
+                  </FormControl>
+                  {isEditing && (
+                    <FormDescription>
+                      {t('system.permissions.codeReadonlyHint')}
+                    </FormDescription>
+                  )}
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}
               name='name'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('system.permissions.name')}</FormLabel>
+                  <FormLabel className='gap-1'>
+                    {t('system.permissions.name')}
+                    <span aria-hidden='true' className='text-destructive'>
+                      *
+                    </span>
+                  </FormLabel>
                   <FormControl>
-                    <Input {...field} />
+                    <Input autoComplete='off' {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
 
-            <div className='grid grid-cols-2 gap-3'>
+            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               <FormField
                 control={form.control}
                 name='type'
@@ -346,7 +408,13 @@ export function PermissionFormDialog({
                   <FormItem>
                     <FormLabel>{t('system.permissions.sort')}</FormLabel>
                     <FormControl>
-                      <Input type='number' step={1} {...field} />
+                      <Input
+                        type='text'
+                        inputMode='numeric'
+                        autoComplete='off'
+                        className='tabular-nums'
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -362,6 +430,8 @@ export function PermissionFormDialog({
                   <FormLabel>{t('system.permissions.path')}</FormLabel>
                   <FormControl>
                     <Input
+                      autoComplete='off'
+                      className='font-mono'
                       placeholder={t('system.permissions.pathPlaceholder')}
                       {...field}
                     />
@@ -371,19 +441,45 @@ export function PermissionFormDialog({
               )}
             />
 
-            <div className='grid grid-cols-2 gap-3'>
+            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               <FormField
                 control={form.control}
                 name='icon'
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>{t('system.permissions.icon')}</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={t('system.permissions.iconPlaceholder')}
-                        {...field}
-                      />
-                    </FormControl>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue
+                            placeholder={t(
+                              'system.permissions.iconPlaceholder'
+                            )}
+                          />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className='max-h-60'>
+                        <SelectItem value={NO_ICON_VALUE}>
+                          {t('system.permissions.iconNone')}
+                        </SelectItem>
+                        {iconOptions.map((iconName) => {
+                          const IconComp = MENU_ICON_MAP[iconName]
+                          return (
+                            <SelectItem key={iconName} value={iconName}>
+                              <span className='inline-flex items-center gap-2'>
+                                {IconComp && (
+                                  <IconComp
+                                    aria-hidden='true'
+                                    className='h-4 w-4 text-muted-foreground'
+                                  />
+                                )}
+                                <span>{iconName}</span>
+                              </span>
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -429,12 +525,21 @@ export function PermissionFormDialog({
               <Button
                 type='button'
                 variant='outline'
+                disabled={isPending}
                 onClick={() => onOpenChange(false)}
               >
                 {t('system.common.cancel')}
               </Button>
               <Button type='submit' disabled={isPending}>
-                {t('system.common.save')}
+                {isPending && (
+                  <Loader2
+                    aria-hidden='true'
+                    className='h-4 w-4 animate-spin'
+                  />
+                )}
+                {isPending
+                  ? t('system.permissions.saving')
+                  : t('system.common.save')}
               </Button>
             </DialogFooter>
           </form>

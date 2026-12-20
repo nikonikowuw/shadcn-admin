@@ -19,13 +19,15 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { TableCell, TableRow } from '@/components/ui/table'
-import { usePermission } from '@/components/permission-guard'
 import type { PermissionNode } from '../../api'
 
 export function PermissionTreeRows({
   nodes,
   depth = 0,
   expanded,
+  canCreate,
+  canUpdate,
+  canDelete,
   hasRowActions,
   onToggleExpand,
   onAddChild,
@@ -35,6 +37,9 @@ export function PermissionTreeRows({
   nodes: PermissionNode[]
   depth?: number
   expanded: Record<string, boolean>
+  canCreate: boolean
+  canUpdate: boolean
+  canDelete: boolean
   hasRowActions: boolean
   onToggleExpand: (id: string) => void
   onAddChild: (parent: PermissionNode) => void
@@ -42,9 +47,6 @@ export function PermissionTreeRows({
   onDelete: (node: PermissionNode) => void
 }) {
   const { t } = useTranslation()
-  const canCreate = usePermission('permission:create')
-  const canUpdate = usePermission('permission:update')
-  const canDelete = usePermission('permission:delete')
 
   return (
     <>
@@ -54,6 +56,7 @@ export function PermissionTreeRows({
         const showDelete = canDelete && !node.is_system
         const hasNodeActions = canCreate || canUpdate || showDelete
         const NodeIcon = node.icon ? MENU_ICON_MAP[node.icon] : undefined
+        const deleteHintId = `perm-delete-hint-${node.id}`
 
         return (
           <Fragment key={node.id}>
@@ -69,23 +72,33 @@ export function PermissionTreeRows({
                       aria-expanded={isExpanded}
                       aria-label={
                         isExpanded
-                          ? t('system.permissions.collapse')
-                          : t('system.permissions.expand')
+                          ? t('system.permissions.collapseNode', {
+                              name: node.name,
+                            })
+                          : t('system.permissions.expandNode', {
+                              name: node.name,
+                            })
                       }
                       onClick={() => onToggleExpand(node.id)}
-                      className='rounded p-0.5 hover:bg-muted'
+                      className='inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
                     >
                       {isExpanded ? (
-                        <ChevronDown className='h-4 w-4' />
+                        <ChevronDown aria-hidden='true' className='h-4 w-4' />
                       ) : (
-                        <ChevronRight className='h-4 w-4' />
+                        <ChevronRight aria-hidden='true' className='h-4 w-4' />
                       )}
                     </button>
                   ) : (
-                    <span className='inline-block w-5' />
+                    <span
+                      aria-hidden='true'
+                      className='inline-block size-6 shrink-0'
+                    />
                   )}
                   {NodeIcon && (
-                    <NodeIcon className='h-4 w-4 shrink-0 text-muted-foreground' />
+                    <NodeIcon
+                      aria-hidden='true'
+                      className='h-4 w-4 shrink-0 text-muted-foreground'
+                    />
                   )}
                   <span className='font-medium'>{node.name}</span>
                   {node.is_system && (
@@ -95,7 +108,11 @@ export function PermissionTreeRows({
                   )}
                 </div>
               </TableCell>
-              <TableCell className='font-mono text-xs'>{node.code}</TableCell>
+              <TableCell>
+                <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground'>
+                  {node.code}
+                </code>
+              </TableCell>
               <TableCell>
                 <Badge
                   variant='outline'
@@ -112,10 +129,13 @@ export function PermissionTreeRows({
                   })}
                 </Badge>
               </TableCell>
-              <TableCell className='font-mono text-xs text-muted-foreground'>
-                {node.path || '-'}
+              <TableCell
+                className='max-w-[220px] truncate font-mono text-xs text-muted-foreground'
+                title={node.path || undefined}
+              >
+                {node.path || '—'}
               </TableCell>
-              <TableCell>{node.sort_order}</TableCell>
+              <TableCell className='tabular-nums'>{node.sort_order}</TableCell>
               <TableCell>
                 <Badge
                   variant={node.status === 'active' ? 'default' : 'secondary'}
@@ -131,22 +151,27 @@ export function PermissionTreeRows({
                     <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <Button variant='ghost' className='h-8 w-8 p-0'>
-                          <MoreHorizontal className='h-4 w-4' />
+                          <MoreHorizontal
+                            aria-hidden='true'
+                            className='h-4 w-4'
+                          />
                           <span className='sr-only'>
-                            {t('system.common.actions')}
+                            {t('system.permissions.actionsFor', {
+                              name: node.name,
+                            })}
                           </span>
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align='end' className='w-[160px]'>
+                      <DropdownMenuContent align='end' className='w-[190px]'>
                         {canCreate && (
                           <DropdownMenuItem onClick={() => onAddChild(node)}>
-                            <Plus className='mr-2 h-4 w-4' />
+                            <Plus aria-hidden='true' className='h-4 w-4' />
                             {t('system.permissions.addChild')}
                           </DropdownMenuItem>
                         )}
                         {canUpdate && (
                           <DropdownMenuItem onClick={() => onEdit(node)}>
-                            <Pencil className='mr-2 h-4 w-4' />
+                            <Pencil aria-hidden='true' className='h-4 w-4' />
                             {t('system.common.edit')}
                           </DropdownMenuItem>
                         )}
@@ -156,13 +181,24 @@ export function PermissionTreeRows({
                               <DropdownMenuSeparator />
                             )}
                             <DropdownMenuItem
+                              variant='destructive'
                               disabled={hasChildren}
-                              className='text-destructive focus:text-destructive'
+                              aria-describedby={
+                                hasChildren ? deleteHintId : undefined
+                              }
                               onClick={() => onDelete(node)}
                             >
-                              <Trash2 className='mr-2 h-4 w-4' />
+                              <Trash2 aria-hidden='true' className='h-4 w-4' />
                               {t('system.common.delete')}
                             </DropdownMenuItem>
+                            {hasChildren && (
+                              <p
+                                id={deleteHintId}
+                                className='px-2 py-1 text-xs text-muted-foreground'
+                              >
+                                {t('system.permissions.deleteHasChildrenHint')}
+                              </p>
+                            )}
                           </>
                         )}
                       </DropdownMenuContent>
@@ -176,6 +212,9 @@ export function PermissionTreeRows({
                 nodes={node.children}
                 depth={depth + 1}
                 expanded={expanded}
+                canCreate={canCreate}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
                 hasRowActions={hasRowActions}
                 onToggleExpand={onToggleExpand}
                 onAddChild={onAddChild}
