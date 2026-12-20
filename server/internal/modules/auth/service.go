@@ -122,14 +122,28 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 	if log == nil {
 		log = slog.Default()
 	}
+	loginGuard := newLoginGuard()
+	if guardStore, ok := repo.(loginGuardStore); ok {
+		loginGuard.store = guardStore
+	}
 	return &Service{
 		repo:       repo,
 		jwt:        jwtMgr,
 		cfg:        cfg,
 		log:        log,
 		permCache:  newPermissionCache(),
-		loginGuard: newLoginGuard(),
+		loginGuard: loginGuard,
 	}
+}
+
+func (s *Service) systemSetupComplete(ctx context.Context) (bool, error) {
+	if store, ok := s.repo.(interface {
+		IsSystemSetupComplete(context.Context) (bool, error)
+	}); ok {
+		return store.IsSystemSetupComplete(ctx)
+	}
+	count, err := s.repo.CountSuperAdminUsers(ctx)
+	return count > 0, err
 }
 
 // WithPolicyReader attaches a runtime policy source backed by sysconfig.
@@ -281,11 +295,22 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 	}, nil
 }
 
+func (s *Service) recordLoginFailure(ctx context.Context, email, clientIP string) error {
+	if err := s.loginGuard.RecordFailureContext(ctx, email, clientIP); err != nil {
+		return apperr.Internal(err)
+	}
+	return errInvalidCredentials()
+}
+
 // Login validates credentials and issues a new access token plus refresh token family.
 func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetadata) (SessionResult, error) {
 	s.applyLoginGuardPolicy(ctx)
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if !s.loginGuard.Allow(email, meta.IPAddress) {
+	allowed, guardErr := s.loginGuard.AllowContext(ctx, email, meta.IPAddress)
+	if guardErr != nil {
+		return SessionResult{}, apperr.Internal(guardErr)
+	}
+	if !allowed {
 		return SessionResult{}, apperr.RateLimited()
 	}
 
@@ -296,8 +321,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 			// Equalize timing with the existing-account path: unknown emails still
 			// pay for one argon2id verification before returning invalid credentials.
 			security.VerifyDummyPasswordContext(ctx, req.Password)
-			s.loginGuard.RecordFailure(email, meta.IPAddress)
-			return SessionResult{}, errInvalidCredentials()
+			return SessionResult{}, s.recordLoginFailure(ctx, email, meta.IPAddress)
 		}
 		return SessionResult{}, err
 	}
@@ -306,8 +330,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		// OAuth-only accounts have no local password; pay for one dummy argon2id check
 		// and record a failure so timing and brute-force lockout match normal accounts.
 		security.VerifyDummyPasswordContext(ctx, req.Password)
-		s.loginGuard.RecordFailure(email, meta.IPAddress)
-		return SessionResult{}, errInvalidCredentials()
+		return SessionResult{}, s.recordLoginFailure(ctx, email, meta.IPAddress)
 	}
 
 	valid, err := security.VerifyPasswordContext(ctx, req.Password, *user.PasswordHash)
@@ -315,18 +338,17 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return SessionResult{}, apperr.Internal(err)
 		}
-		s.loginGuard.RecordFailure(email, meta.IPAddress)
-		return SessionResult{}, errInvalidCredentials()
+		return SessionResult{}, s.recordLoginFailure(ctx, email, meta.IPAddress)
 	}
 	if !valid {
-		s.loginGuard.RecordFailure(email, meta.IPAddress)
-		return SessionResult{}, errInvalidCredentials()
+		return SessionResult{}, s.recordLoginFailure(ctx, email, meta.IPAddress)
 	}
 	if user.Status != "active" {
-		s.loginGuard.RecordFailure(email, meta.IPAddress)
-		return SessionResult{}, errInvalidCredentials()
+		return SessionResult{}, s.recordLoginFailure(ctx, email, meta.IPAddress)
 	}
-	s.loginGuard.Reset(email, meta.IPAddress)
+	if resetErr := s.loginGuard.ResetContext(ctx, email, meta.IPAddress); resetErr != nil {
+		s.log.WarnContext(ctx, "login failure guard reset failed", slog.Any("error", resetErr))
+	}
 
 	tokenID, err := security.NewID()
 	if err != nil {
@@ -618,11 +640,14 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 	return resp, nil
 }
 
-// HasPermission checks whether userID holds the given permission code (super_admin bypasses).
+// HasPermission checks whether an active user holds the given permission code (super_admin bypasses).
 func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
 	set, err := s.permissionSet(ctx, userID)
 	if err != nil {
 		return false, err
+	}
+	if !set.active {
+		return false, nil
 	}
 	if set.isSuperAdmin {
 		return true, nil
@@ -637,6 +662,9 @@ func (s *Service) ListUserPermissionCodes(ctx context.Context, userID uuid.UUID)
 	if err != nil {
 		return nil, err
 	}
+	if !set.active {
+		return []string{}, nil
+	}
 	if set.isSuperAdmin {
 		return []string{"*"}, nil
 	}
@@ -648,22 +676,22 @@ func (s *Service) ListUserPermissionCodes(ctx context.Context, userID uuid.UUID)
 	return codes, nil
 }
 
-// GetSetupStatus reports whether at least one super_admin user exists.
+// GetSetupStatus reports whether the initial super_admin setup has completed.
 func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatusResponse, error) {
-	n, err := s.repo.CountSuperAdminUsers(ctx)
+	completed, err := s.systemSetupComplete(ctx)
 	if err != nil {
 		return SetupStatusResponse{}, err
 	}
-	return SetupStatusResponse{Initialized: n > 0}, nil
+	return SetupStatusResponse{Initialized: completed}, nil
 }
 
-// Setup creates the initial super_admin account when the system is not yet initialized.
+// Setup creates the initial super_admin account once per database lifetime.
 func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, error) {
-	n, err := s.repo.CountSuperAdminUsers(ctx)
+	completed, err := s.systemSetupComplete(ctx)
 	if err != nil {
 		return UserResponse{}, err
 	}
-	if n > 0 {
+	if completed {
 		return UserResponse{}, apperr.Conflict(apperr.CodeConflict, "system is already initialized")
 	}
 
@@ -832,11 +860,11 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 	}
 
 	// Reject first-time OAuth account creation before initial super_admin setup completes.
-	adminCount, err := s.repo.CountSuperAdminUsers(ctx)
+	completed, err := s.systemSetupComplete(ctx)
 	if err != nil {
 		return SessionResult{}, err
 	}
-	if adminCount == 0 {
+	if !completed {
 		return SessionResult{}, errOAuthNotInitialized()
 	}
 
@@ -977,7 +1005,7 @@ func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, raw
 	}, nil
 }
 
-// CleanupWorker returns a background worker that periodically prunes stale refresh token rows.
+// CleanupWorker returns a background worker that prunes expired refresh tokens and stale login failures.
 func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context) {
 	return func(ctx context.Context) {
 		ticker := time.NewTicker(interval)
@@ -989,14 +1017,18 @@ func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context
 				return
 			case <-ticker.C:
 				cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				deleted, err := s.repo.DeleteExpiredRefreshTokens(cleanupCtx)
+				deleted, refreshErr := s.repo.DeleteExpiredRefreshTokens(cleanupCtx)
+				guardDeleted, guardErr := s.loginGuard.CleanupContext(cleanupCtx)
 				cancel()
-				if err != nil {
-					s.log.WarnContext(ctx, "refresh token cleanup failed", slog.Any("error", err))
-					continue
-				}
-				if deleted > 0 {
+				if refreshErr != nil {
+					s.log.WarnContext(ctx, "refresh token cleanup failed", slog.Any("error", refreshErr))
+				} else if deleted > 0 {
 					s.log.InfoContext(ctx, "pruned expired refresh tokens", slog.Int64("count", deleted))
+				}
+				if guardErr != nil {
+					s.log.WarnContext(ctx, "login failure guard cleanup failed", slog.Any("error", guardErr))
+				} else if guardDeleted > 0 {
+					s.log.InfoContext(ctx, "pruned stale login failure entries", slog.Int64("count", guardDeleted))
 				}
 			}
 		}

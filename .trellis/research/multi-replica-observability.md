@@ -1,6 +1,6 @@
 # 多副本就绪、可观测性与权限查询优化
 
-> 状态：已落地验证（`go test -race ./...`、`go test -p 1 -tags=integration ./...`、`golangci-lint run ./...`、`sqlc vet`/`sqlc diff`、`go mod tidy -diff`、`pnpm --dir web run check` 全部通过）。
+> 状态：既有多副本与可观测性基线已通过 `go test -race ./...`、`go test -p 1 -tags=integration ./...`、`golangci-lint run ./...`、`sqlc vet`/`sqlc diff`、`go mod tidy -diff`、`pnpm --dir web run check`；本轮审计修复新增 PostgreSQL 登录锁定、共享 RBAC 版本、单次初始化标记与缓存上限，已通过 `go build ./...`、`go test ./...`、`auth`/`user` 集成测试与 `golangci-lint --new-from-rev=HEAD ./...`，`-race` 与全量门禁待重跑。
 
 ## 1. 背景
 
@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- |
 | P0-1 | 限流器为进程内内存桶，多副本共享失效 | 新增 PostgreSQL 共享 token bucket 后端 + `server.rate_limit_backend` 开关 | `platform/middleware/ratelimit_pg.go`、`middleware/queries.sql`、`migrations/00019_create_rate_limit_buckets.sql` |
 | P0-1 | 文件与任务产物落本地磁盘，多副本下载 404 | 新增 S3 兼容 `Store`（手写 SigV4，无 SDK），`storage.driver=local\|s3`；`storage.driver=s3` 时任务产物复用同一后端 | `platform/storage/s3.go`、`modules/asynctask/artifact_store.go`（`StoreAdapter`）、`app/adapters.go` |
-| P0-2 | 权限校验每请求 2 条 SQL，`RequireAnyPermission` 放大到 2N 条 | `auth.Service` 增加 30s TTL 权限快照缓存；角色/权限/用户 mutation hook 立即失效 | `modules/auth/permission_cache.go`、`role`/`permission` `WithMutationHooks`、`user.WithRoleChangeHooks` |
+| P0-2 | 权限校验每请求 2 条 SQL，`RequireAnyPermission` 放大到 2N 条 | `auth.Service` 增加 30s TTL 有界权限快照；PostgreSQL 共享版本号传播多副本变更失效 | `modules/auth/permission_cache.go`、`migrations/00026_auth_security_state.sql` |
 | P1-1 | 审计队列满时静默丢弃 | 队列满改为调用方 goroutine 有界同步写入（2s、`context.WithoutCancel`），仅同步兜底也失败才计入 `Dropped()`；新增兜底/失败指标 | `modules/auditlog/recorder.go` |
 | P1-2 | 无可观测性指标端点 | 新增 `platform/metrics`（prometheus client_golang）+ `GET /metrics`，HTTP 计数/延迟/并发、429、审计兜底与失败、SSE 订阅数、River 队列深度 | `platform/metrics/`、`platform/middleware/metrics.go`、`app/routes.go` |
 | P1-3 | `go.mod` 未 tidy（river 直接依赖标成 indirect） | `go mod tidy` 修正并加入新依赖 | `go.mod` / `go.sum` |
@@ -22,8 +22,9 @@
 ## 2. 已确认的核心决策
 
 - **限流共享桶**：`rate_limit_buckets(bucket_key TEXT PRIMARY KEY, tokens DOUBLE PRECISION, updated_at TIMESTAMPTZ)`，`TakeRateLimitToken` 用单条 `INSERT ... ON CONFLICT ... WHERE tokens >= 1 RETURNING` 完成原子扣减（无行返回即 `pgx.ErrNoRows` → 拒绝）；每 5 分钟清理 10 分钟未更新的桶。默认 `memory` 保持单节点零额外 DB 往返；多副本必须配置 `postgres`。**后端错误 fail-open 放行并记录 Warn**，避免限流依赖故障放大为整站不可用。
-- **对象存储 S3 适配器**：不引入 AWS/MinIO SDK，纯标准库实现 SigV4（`host`、`content-type`、全部 `x-amz-*` 头与 payload hash 参与签名），支持 path-style / virtual-hosted 与可选 key prefix；`Put` 先落临时文件计算长度与 SHA-256 再签名上传；对象键沿用 `<namespace>/<uuid>` 校验与 `ErrInvalidKey` 语义；404→`ErrNotFound`、413→`ErrTooLarge`。S3 配置缺字段在 `config.Validate` 启动期 fail-fast（`storage.local_dir` 仅在 `driver=local` 必填）。
-- **权限缓存失效**：缓存快照不可变（`isSuperAdmin` + code 集合），TTL 30s 只作兜底；`role`/`permission` 所有写方法成功后调用全局失效，`user.SetRoles` 调单用户失效，禁用/重置密码 hook 追加单用户失效。`ListUserPermissionCodes` 返回排序后的稳定顺序。
+- **对象存储 S3 适配器**：不引入 AWS/MinIO SDK，纯标准库实现 SigV4（`host`、`content-type`、全部 `x-amz-*` 头与 payload hash 参与签名），支持 path-style / virtual-hosted 与可选 key prefix；`Put` 先落临时文件计算长度与 SHA-256 再签名上传；对象键沿用 `<namespace>/<uuid>` 校验与 `ErrInvalidKey` 语义；404→`ErrNotFound`、413→`ErrTooLarge`。S3 配置缺字段在 `config.Validate` 启动期 fail-fast，生产环境要求 HTTPS（`storage.local_dir` 仅在 `driver=local` 必填）。
+- **权限缓存失效**：缓存快照不可变，单副本容量上限 10,000；30s TTL 兜底，应用内 RBAC 与用户状态变更递增 PostgreSQL 共享版本号，每个鉴权检查读取该版本以使其他副本丢弃旧快照。`role`/`permission` 写操作全局失效；用户变更在当前副本按用户清除并递增共享版本（其他副本清除全量）；`ListUserPermissionCodes` 返回排序后的稳定顺序。
+- **登录失败锁定与首次初始化**：失败计数按 `(email, clientIP)` 的 SHA-256 键保存在 PostgreSQL，锁定策略可动态调整并由清理 Worker 删除过期条目；初始化完成标记持久化于 `system_setup_state`，在首个超级管理员创建事务中加锁并置位，管理员删除不会重新开放公共 Setup。
 - **审计兜底**：不再因队列满丢审计；同步兜底使用 `context.WithoutCancel(ctx)` + 2s 超时，把额外延迟限制在单次请求内；`Dropped()` 语义改为「队列满且同步兜底也失败」的累计数。
 - **指标端点**：`platform/metrics.New()` 每 `App` 一个私有 registry（测试不冲突）；`/metrics` 挂载在 `/api/v1` 之外，跳过限流、审计与 `AccessLog` Info 级（归入 probe 路径），抓取请求自身不计数；`server.metrics_token` 非空时用常量时间比较校验 Bearer。`middleware.Metrics` 包在 `Recover` 外层以记录真实 5xx，路由标签取 chi `RoutePattern`（`unmatched` 兜底）；响应包装实现 `Unwrap()` 保留 SSE `ResponseController` 能力。抓取时动态采集：SSE 订阅数（`tianshu_sse_subscribers{component}`）与 River 非终态任务数（`tianshu_river_jobs{queue,state}`，2s 超时，失败只记日志）。
 - **测试隔离**：`make test-int` 固定 `-p 1` 串行执行包；新增 PG 限流集成测试与 S3 契约测试（httptest 伪 S3 独立复核 SigV4 签名）。

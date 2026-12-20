@@ -73,7 +73,8 @@ func wireIdentity(
 	apikeyHandler := apikey.NewHandler(apikeySvc, authSvc, res, authMW)
 
 	// Hook order matters: credential revocation runs before the permission cache is dropped.
-	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions, authSvc.InvalidateUserPermissions)
+	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
+	userSvc.WithStatusChangeHooks(authSvc.InvalidateUserPermissions)
 	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions, authSvc.InvalidateUserPermissions)
 	userSvc.WithSessionRevokeHooks(authSvc.RevokeUserSessions)
 	userSvc.WithRoleChangeHooks(authSvc.InvalidateUserPermissions)

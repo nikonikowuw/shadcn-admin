@@ -144,6 +144,75 @@ FROM user_roles ur
 INNER JOIN roles r ON r.id = ur.role_id
 WHERE lower(r.code) = 'super_admin';
 
+-- name: GetSystemSetupComplete :one
+SELECT completed
+FROM system_setup_state
+WHERE singleton_id = TRUE;
+
+-- name: GetSystemSetupCompleteForUpdate :one
+SELECT completed
+FROM system_setup_state
+WHERE singleton_id = TRUE
+FOR UPDATE;
+
+-- name: MarkSystemSetupComplete :exec
+UPDATE system_setup_state
+SET completed = TRUE
+WHERE singleton_id = TRUE;
+
+-- name: GetAuthzCacheVersion :one
+SELECT version
+FROM authz_cache_state
+WHERE singleton_id = TRUE;
+
+-- name: IsUserActive :one
+SELECT EXISTS (
+  SELECT 1
+  FROM users
+  WHERE id = $1
+    AND status = 'active'
+) AS active;
+
+-- name: BumpAuthzCacheVersion :exec
+UPDATE authz_cache_state
+SET version = version + 1
+WHERE singleton_id = TRUE;
+
+-- name: IsLoginGuardLocked :one
+SELECT EXISTS (
+  SELECT 1
+  FROM auth_login_guard
+  WHERE key_hash = $1
+    AND locked_until > NOW()
+) AS locked;
+
+-- name: EnsureLoginGuardEntry :exec
+INSERT INTO auth_login_guard (key_hash, failure_count, last_seen_at)
+VALUES ($1, 0, NOW())
+ON CONFLICT (key_hash) DO NOTHING;
+
+-- name: GetLoginGuardEntryForUpdate :one
+SELECT failure_count, locked_until, last_seen_at, NOW()::timestamptz AS database_now
+FROM auth_login_guard
+WHERE key_hash = $1
+FOR UPDATE;
+
+-- name: UpdateLoginGuardEntry :exec
+UPDATE auth_login_guard
+SET failure_count = $2,
+    locked_until = $3,
+    last_seen_at = NOW()
+WHERE key_hash = $1;
+
+-- name: ResetLoginGuardFailures :exec
+DELETE FROM auth_login_guard
+WHERE key_hash = $1;
+
+-- name: DeleteStaleLoginGuardFailures :execrows
+DELETE FROM auth_login_guard
+WHERE last_seen_at < $1
+  AND (locked_until IS NULL OR locked_until <= NOW());
+
 -- name: GetRoleIDByCode :one
 SELECT id
 FROM roles

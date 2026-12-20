@@ -124,6 +124,18 @@ type AsyncTask struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
+type AuthLoginGuard struct {
+	KeyHash      string     `json:"key_hash"`
+	FailureCount int32      `json:"failure_count"`
+	LockedUntil  *time.Time `json:"locked_until"`
+	LastSeenAt   time.Time  `json:"last_seen_at"`
+}
+
+type AuthzCacheState struct {
+	SingletonID bool  `json:"singleton_id"`
+	Version     int64 `json:"version"`
+}
+
 type DictItem struct {
 	ID        uuid.UUID `json:"id"`
 	TypeID    uuid.UUID `json:"type_id"`
@@ -341,6 +353,11 @@ type SysConfig struct {
 	IsSystem    bool      `json:"is_system"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type SystemSetupState struct {
+	SingletonID bool `json:"singleton_id"`
+	Completed   bool `json:"completed"`
 }
 
 type User struct {

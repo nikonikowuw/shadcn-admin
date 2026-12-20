@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"strings"
 	"sync"
@@ -28,6 +31,13 @@ type LoginGuardPolicy struct {
 	MaxDelay    time.Duration
 }
 
+type loginGuardStore interface {
+	IsLoginGuardLocked(context.Context, string) (bool, error)
+	RecordLoginGuardFailure(context.Context, string, LoginGuardPolicy, time.Duration) error
+	ResetLoginGuardFailures(context.Context, string) error
+	DeleteStaleLoginGuardFailures(context.Context, time.Time) (int64, error)
+}
+
 // loginGuard tracks consecutive failed logins per (email, clientIP) pair and applies
 // exponential backoff once the threshold is reached. Keying by email+IP prevents an
 // attacker from locking a legitimate user out from a different IP while blunting
@@ -41,6 +51,7 @@ type loginGuard struct {
 	maxDelay   time.Duration
 	staleTTL   time.Duration
 	maxEntries int
+	store      loginGuardStore
 }
 
 func newLoginGuard() *loginGuard {
@@ -159,6 +170,51 @@ func (g *loginGuard) Reset(email, clientIP string) {
 	g.mu.Unlock()
 }
 
+func (g *loginGuard) AllowContext(ctx context.Context, email, clientIP string) (bool, error) {
+	if g == nil || g.store == nil {
+		return g.Allow(email, clientIP), nil
+	}
+	locked, err := g.store.IsLoginGuardLocked(ctx, hashLoginGuardKey(email, clientIP))
+	return !locked, err
+}
+
+func (g *loginGuard) RecordFailureContext(ctx context.Context, email, clientIP string) error {
+	if g == nil || g.store == nil {
+		g.RecordFailure(email, clientIP)
+		return nil
+	}
+	g.mu.RLock()
+	policy := LoginGuardPolicy{
+		MaxAttempts: g.threshold,
+		BaseDelay:   g.baseDelay,
+		MaxDelay:    g.maxDelay,
+	}
+	staleTTL := g.staleTTL
+	g.mu.RUnlock()
+	return g.store.RecordLoginGuardFailure(ctx, hashLoginGuardKey(email, clientIP), policy, staleTTL)
+}
+
+func (g *loginGuard) ResetContext(ctx context.Context, email, clientIP string) error {
+	if g == nil || g.store == nil {
+		g.Reset(email, clientIP)
+		return nil
+	}
+	return g.store.ResetLoginGuardFailures(ctx, hashLoginGuardKey(email, clientIP))
+}
+
+func (g *loginGuard) CleanupContext(ctx context.Context) (int64, error) {
+	if g == nil || g.store == nil {
+		return 0, nil
+	}
+	return g.store.DeleteStaleLoginGuardFailures(ctx, time.Now().UTC().Add(-g.staleTTL))
+}
+
+func hashLoginGuardKey(email, clientIP string) string {
+	sum := sha256.Sum256([]byte(loginGuardKey(email, clientIP)))
+	return hex.EncodeToString(sum[:])
+}
+
+// evictLocked removes stale entries and one oldest entry when local fallback storage is full.
 func (g *loginGuard) evictLocked(now time.Time) {
 	for k, v := range g.entries {
 		if now.Sub(v.lastSeen) >= g.staleTTL && now.After(v.lockedUntil) {

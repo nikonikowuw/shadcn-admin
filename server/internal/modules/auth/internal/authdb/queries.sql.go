@@ -28,6 +28,17 @@ func (q *Queries) AssignUserRole(ctx context.Context, arg AssignUserRoleParams) 
 	return err
 }
 
+const bumpAuthzCacheVersion = `-- name: BumpAuthzCacheVersion :exec
+UPDATE authz_cache_state
+SET version = version + 1
+WHERE singleton_id = TRUE
+`
+
+func (q *Queries) BumpAuthzCacheVersion(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, bumpAuthzCacheVersion)
+	return err
+}
+
 const countSuperAdminUsers = `-- name: CountSuperAdminUsers :one
 SELECT COUNT(*) AS count
 FROM user_roles ur
@@ -180,6 +191,31 @@ func (q *Queries) DeleteOAuthProvider(ctx context.Context, providerKey string) (
 	return result.RowsAffected(), nil
 }
 
+const deleteStaleLoginGuardFailures = `-- name: DeleteStaleLoginGuardFailures :execrows
+DELETE FROM auth_login_guard
+WHERE last_seen_at < $1
+  AND (locked_until IS NULL OR locked_until <= NOW())
+`
+
+func (q *Queries) DeleteStaleLoginGuardFailures(ctx context.Context, lastSeenAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleLoginGuardFailures, lastSeenAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const ensureLoginGuardEntry = `-- name: EnsureLoginGuardEntry :exec
+INSERT INTO auth_login_guard (key_hash, failure_count, last_seen_at)
+VALUES ($1, 0, NOW())
+ON CONFLICT (key_hash) DO NOTHING
+`
+
+func (q *Queries) EnsureLoginGuardEntry(ctx context.Context, keyHash string) error {
+	_, err := q.db.Exec(ctx, ensureLoginGuardEntry, keyHash)
+	return err
+}
+
 const getActiveRefreshTokenFamilyByHash = `-- name: GetActiveRefreshTokenFamilyByHash :one
 SELECT family_id
 FROM refresh_tokens
@@ -199,6 +235,45 @@ func (q *Queries) GetActiveRefreshTokenFamilyByHash(ctx context.Context, arg Get
 	var family_id uuid.UUID
 	err := row.Scan(&family_id)
 	return family_id, err
+}
+
+const getAuthzCacheVersion = `-- name: GetAuthzCacheVersion :one
+SELECT version
+FROM authz_cache_state
+WHERE singleton_id = TRUE
+`
+
+func (q *Queries) GetAuthzCacheVersion(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getAuthzCacheVersion)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
+const getLoginGuardEntryForUpdate = `-- name: GetLoginGuardEntryForUpdate :one
+SELECT failure_count, locked_until, last_seen_at, NOW()::timestamptz AS database_now
+FROM auth_login_guard
+WHERE key_hash = $1
+FOR UPDATE
+`
+
+type GetLoginGuardEntryForUpdateRow struct {
+	FailureCount int32      `json:"failure_count"`
+	LockedUntil  *time.Time `json:"locked_until"`
+	LastSeenAt   time.Time  `json:"last_seen_at"`
+	DatabaseNow  time.Time  `json:"database_now"`
+}
+
+func (q *Queries) GetLoginGuardEntryForUpdate(ctx context.Context, keyHash string) (GetLoginGuardEntryForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getLoginGuardEntryForUpdate, keyHash)
+	var i GetLoginGuardEntryForUpdateRow
+	err := row.Scan(
+		&i.FailureCount,
+		&i.LockedUntil,
+		&i.LastSeenAt,
+		&i.DatabaseNow,
+	)
+	return i, err
 }
 
 const getOAuthProviderByKey = `-- name: GetOAuthProviderByKey :one
@@ -279,6 +354,33 @@ func (q *Queries) GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (u
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getSystemSetupComplete = `-- name: GetSystemSetupComplete :one
+SELECT completed
+FROM system_setup_state
+WHERE singleton_id = TRUE
+`
+
+func (q *Queries) GetSystemSetupComplete(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, getSystemSetupComplete)
+	var completed bool
+	err := row.Scan(&completed)
+	return completed, err
+}
+
+const getSystemSetupCompleteForUpdate = `-- name: GetSystemSetupCompleteForUpdate :one
+SELECT completed
+FROM system_setup_state
+WHERE singleton_id = TRUE
+FOR UPDATE
+`
+
+func (q *Queries) GetSystemSetupCompleteForUpdate(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, getSystemSetupCompleteForUpdate)
+	var completed bool
+	err := row.Scan(&completed)
+	return completed, err
 }
 
 const getUserAvatarForUpdate = `-- name: GetUserAvatarForUpdate :one
@@ -366,6 +468,38 @@ func (q *Queries) GetUserByOAuthIdentity(ctx context.Context, arg GetUserByOAuth
 		&i.AvatarFileID,
 	)
 	return i, err
+}
+
+const isLoginGuardLocked = `-- name: IsLoginGuardLocked :one
+SELECT EXISTS (
+  SELECT 1
+  FROM auth_login_guard
+  WHERE key_hash = $1
+    AND locked_until > NOW()
+) AS locked
+`
+
+func (q *Queries) IsLoginGuardLocked(ctx context.Context, keyHash string) (bool, error) {
+	row := q.db.QueryRow(ctx, isLoginGuardLocked, keyHash)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const isUserActive = `-- name: IsUserActive :one
+SELECT EXISTS (
+  SELECT 1
+  FROM users
+  WHERE id = $1
+    AND status = 'active'
+) AS active
+`
+
+func (q *Queries) IsUserActive(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isUserActive, id)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
 }
 
 const listActiveRefreshTokensByUser = `-- name: ListActiveRefreshTokensByUser :many
@@ -585,6 +719,27 @@ func (q *Queries) ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]st
 	return items, nil
 }
 
+const markSystemSetupComplete = `-- name: MarkSystemSetupComplete :exec
+UPDATE system_setup_state
+SET completed = TRUE
+WHERE singleton_id = TRUE
+`
+
+func (q *Queries) MarkSystemSetupComplete(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, markSystemSetupComplete)
+	return err
+}
+
+const resetLoginGuardFailures = `-- name: ResetLoginGuardFailures :exec
+DELETE FROM auth_login_guard
+WHERE key_hash = $1
+`
+
+func (q *Queries) ResetLoginGuardFailures(ctx context.Context, keyHash string) error {
+	_, err := q.db.Exec(ctx, resetLoginGuardFailures, keyHash)
+	return err
+}
+
 const revokeOtherRefreshTokensByUser = `-- name: RevokeOtherRefreshTokensByUser :exec
 UPDATE refresh_tokens
 SET revoked_at = NOW()
@@ -675,6 +830,25 @@ WHERE user_id = $1
 
 func (q *Queries) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshTokensByUser, userID)
+	return err
+}
+
+const updateLoginGuardEntry = `-- name: UpdateLoginGuardEntry :exec
+UPDATE auth_login_guard
+SET failure_count = $2,
+    locked_until = $3,
+    last_seen_at = NOW()
+WHERE key_hash = $1
+`
+
+type UpdateLoginGuardEntryParams struct {
+	KeyHash      string     `json:"key_hash"`
+	FailureCount int32      `json:"failure_count"`
+	LockedUntil  *time.Time `json:"locked_until"`
+}
+
+func (q *Queries) UpdateLoginGuardEntry(ctx context.Context, arg UpdateLoginGuardEntryParams) error {
+	_, err := q.db.Exec(ctx, updateLoginGuardEntry, arg.KeyHash, arg.FailureCount, arg.LockedUntil)
 	return err
 }
 

@@ -433,6 +433,101 @@ func (r *Repo) CountSuperAdminUsers(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+// IsSystemSetupComplete reports whether the one-time super_admin setup flag is set.
+func (r *Repo) IsSystemSetupComplete(ctx context.Context) (bool, error) {
+	completed, err := r.queries.GetSystemSetupComplete(ctx)
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	return completed, nil
+}
+
+// GetAuthzCacheVersion reads the shared RBAC cache version used to invalidate snapshots across replicas.
+func (r *Repo) GetAuthzCacheVersion(ctx context.Context) (int64, error) {
+	version, err := r.queries.GetAuthzCacheVersion(ctx)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return version, nil
+}
+
+// IsUserActive reports whether the user still exists with an active status.
+func (r *Repo) IsUserActive(ctx context.Context, userID uuid.UUID) (bool, error) {
+	active, err := r.queries.IsUserActive(ctx, userID)
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	return active, nil
+}
+
+// BumpAuthzCacheVersion increments the shared RBAC cache version after a permission mutation.
+func (r *Repo) BumpAuthzCacheVersion(ctx context.Context) error {
+	return database.MapError(r.queries.BumpAuthzCacheVersion(ctx))
+}
+
+// IsLoginGuardLocked reports whether the hashed login-guard key is currently locked.
+func (r *Repo) IsLoginGuardLocked(ctx context.Context, keyHash string) (bool, error) {
+	locked, err := r.queries.IsLoginGuardLocked(ctx, keyHash)
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	return locked, nil
+}
+
+// RecordLoginGuardFailure increments the hashed key's failure count and applies exponential backoff.
+func (r *Repo) RecordLoginGuardFailure(ctx context.Context, keyHash string, policy LoginGuardPolicy, staleTTL time.Duration) error {
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if err := q.EnsureLoginGuardEntry(ctx, keyHash); err != nil {
+			return database.MapError(err)
+		}
+		entry, err := q.GetLoginGuardEntryForUpdate(ctx, keyHash)
+		if err != nil {
+			return database.MapError(err)
+		}
+
+		failures := int(entry.FailureCount)
+		lockedUntil := entry.LockedUntil
+		now := entry.DatabaseNow
+		if now.Sub(entry.LastSeenAt) >= staleTTL && (lockedUntil == nil || !now.Before(*lockedUntil)) {
+			failures = 0
+			lockedUntil = nil
+		}
+		failures++
+		if failures >= policy.MaxAttempts {
+			delay := policy.BaseDelay
+			for range failures - policy.MaxAttempts {
+				delay *= 2
+				if delay >= policy.MaxDelay {
+					delay = policy.MaxDelay
+					break
+				}
+			}
+			until := now.Add(delay)
+			lockedUntil = &until
+		}
+		return database.MapError(q.UpdateLoginGuardEntry(ctx, authdb.UpdateLoginGuardEntryParams{
+			KeyHash:      keyHash,
+			FailureCount: int32(failures),
+			LockedUntil:  lockedUntil,
+		}))
+	})
+}
+
+// ResetLoginGuardFailures clears the hashed key's failure count and lock.
+func (r *Repo) ResetLoginGuardFailures(ctx context.Context, keyHash string) error {
+	return database.MapError(r.queries.ResetLoginGuardFailures(ctx, keyHash))
+}
+
+// DeleteStaleLoginGuardFailures removes entries not seen since cutoff and returns the count.
+func (r *Repo) DeleteStaleLoginGuardFailures(ctx context.Context, cutoff time.Time) (int64, error) {
+	count, err := r.queries.DeleteStaleLoginGuardFailures(ctx, cutoff)
+	if err != nil {
+		return 0, database.MapError(err)
+	}
+	return count, nil
+}
+
 var errSystemAlreadyInitialized = errors.New("system is already initialized")
 
 // CreateSuperAdmin atomically creates the initial super_admin user and assigns the super_admin role.
@@ -440,16 +535,16 @@ func (r *Repo) CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUs
 	var created authdb.User
 	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		q := r.queries.WithTx(tx)
+		completed, err := q.GetSystemSetupCompleteForUpdate(ctx)
+		if err != nil {
+			return database.MapError(err)
+		}
+		if completed {
+			return errSystemAlreadyInitialized
+		}
 		roleID, err := q.GetRoleIDByCodeForUpdate(ctx, "super_admin")
 		if err != nil {
 			return database.MapError(err)
-		}
-		n, err := q.CountSuperAdminUsers(ctx)
-		if err != nil {
-			return database.MapError(err)
-		}
-		if n > 0 {
-			return errSystemAlreadyInitialized
 		}
 		u, err := q.CreateUser(ctx, *userParams)
 		if err != nil {
@@ -459,6 +554,9 @@ func (r *Repo) CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUs
 			UserID: u.ID,
 			RoleID: roleID,
 		}); err != nil {
+			return database.MapError(err)
+		}
+		if err := q.MarkSystemSetupComplete(ctx); err != nil {
 			return database.MapError(err)
 		}
 		created = u

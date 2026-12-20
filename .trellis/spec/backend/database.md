@@ -1,6 +1,6 @@
 # 数据库与持久化规范
 
-> 状态：数据库基建已落地；迁移文件为 `00001–00021`，`sqlc` 按模块/平台包强类型生成，动态查询使用 `pgx.NamedArgs`。
+> 状态：数据库基建已落地；迁移文件为 `00001–00026`，`sqlc` 按模块/平台包强类型生成，动态查询使用 `pgx.NamedArgs`。
 
 ## 1. 数据库引擎与迁移
 
@@ -37,7 +37,7 @@
 
 ## 6. PostgreSQL 主键、索引与分页/时间规范
 
-- **主键 ID 统一 `UUIDv7`**：业务表主键统一使用 PostgreSQL 原生 `UUID` 列（16 字节），由 Go 应用层统一通过 `google/uuid` 的 `uuid.NewV7()` 生成（时间有序防 B-Tree 页分裂、防枚举泄露、前端字符串零精度丢失）；不混用随机 UUIDv4 或自增整型主键。运维/瞬态表例外：`rate_limit_buckets` 以 `bucket_key`（客户端 IP 字符串）为主键，`river_migration` 为 River 库自有复合主键。
+- **主键 ID 统一 `UUIDv7`**：业务表主键统一使用 PostgreSQL 原生 `UUID` 列（16 字节），由 Go 应用层统一通过 `google/uuid` 的 `uuid.NewV7()` 生成（时间有序防 B-Tree 页分裂、防枚举泄露、前端字符串零精度丢失）；不混用随机 UUIDv4 或自增整型主键。运维/瞬态表例外：`rate_limit_buckets` 以 `bucket_key` 为主键，`river_migration` 为 River 库自有复合主键，`system_setup_state`/`authz_cache_state` 使用布尔单例键，`auth_login_guard` 使用 `(email, clientIP)` 的 SHA-256 十六进制摘要作为键。
 - **River Schema 版本锁定**：`00014_create_river_tables.sql` 是 River 对应版本的 Schema 唯一真相源；`server/migrations/river_schema_test.go` 会对比库内 `river_migration` 版本列表与 `rivermigrate.AllVersions()`，升级 `riverqueue/river` 时必须同步重新导出该迁移，否则单测失败。
 - **外键列必建索引**：PostgreSQL 不会自动为外键建索引，所有 `REFERENCES` 外键列必须显式建立 B-Tree 索引。
 - **组合索引顺序**：遵循“**等值条件列在前、范围/排序列在后**”（例如 `WHERE user_id = $1 AND status = $2 ORDER BY created_at DESC` 建 `(user_id, status, created_at DESC)` 以消除额外 `Sort`）。

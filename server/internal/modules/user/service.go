@@ -32,6 +32,9 @@ type RoleChangeHook func(ctx context.Context, userID uuid.UUID) error
 // (permissions) can be invalidated immediately.
 type DeleteHook func(ctx context.Context, userID uuid.UUID) error
 
+// StatusChangeHook is invoked after a user's active/disabled status changes.
+type StatusChangeHook func(ctx context.Context, userID uuid.UUID) error
+
 // AvatarDeleteHook is invoked best-effort after deleting a user who had an avatar file
 // so the orphaned stored_files row is marked for garbage collection.
 type AvatarDeleteHook func(ctx context.Context, fileID uuid.UUID)
@@ -52,6 +55,7 @@ type Store interface {
 type Service struct {
 	repo               Store
 	disableHooks       []DisableHook
+	statusChangeHooks  []StatusChangeHook
 	passwordResetHooks []PasswordResetHook
 	sessionRevokeHooks []SessionRevokeHook
 	roleChangeHooks    []RoleChangeHook
@@ -91,6 +95,16 @@ func (s *Service) WithDisableHooks(hooks ...DisableHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.disableHooks = append(s.disableHooks, h)
+		}
+	}
+	return s
+}
+
+// WithStatusChangeHooks registers hooks called after a user's status changes.
+func (s *Service) WithStatusChangeHooks(hooks ...StatusChangeHook) *Service {
+	for _, h := range hooks {
+		if h != nil {
+			s.statusChangeHooks = append(s.statusChangeHooks, h)
 		}
 	}
 	return s
@@ -206,7 +220,8 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 	if actorID != uuid.Nil && actorID == id && req.Status == StatusDisabled {
 		return DTO{}, errSelfOperation()
 	}
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
@@ -221,12 +236,23 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 	if err != nil {
 		return DTO{}, err
 	}
-	if req.Status == StatusDisabled {
+	var hookErr error
+	if req.Status == StatusDisabled && existing.Status != StatusDisabled {
 		for _, hook := range s.disableHooks {
-			if hookErr := hook(ctx, id); hookErr != nil {
-				return DTO{}, hookErr
+			if err := hook(ctx, id); err != nil && hookErr == nil {
+				hookErr = err
 			}
 		}
+	}
+	if existing.Status != req.Status {
+		for _, hook := range s.statusChangeHooks {
+			if err := hook(ctx, id); err != nil && hookErr == nil {
+				hookErr = err
+			}
+		}
+	}
+	if hookErr != nil {
+		return DTO{}, hookErr
 	}
 	return toUpdateDTO(&u), nil
 }

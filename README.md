@@ -28,7 +28,7 @@ Tianshu 采用 **「垂直业务切片 + 独立 sqlc + 嵌入 goose 迁移 + 单
 - 🔐 **双 Token 安全认证闭环**：内存态短生命周期 Access JWT + `HttpOnly; SameSite=Lax` Refresh Token（`FOR UPDATE` 轮换、重放家族吊销、并发宽限期 `AUTH_REFRESH_STALE`）+ 前端 Single-Flight 跨标签页刷新锁与 Origin CSRF 防护。
 - 🤖 **个人 API Key 与 MCP 协议端点**：支持签发带作用域（`scopes`）与过期时间的 `sk_` 密钥（SHA-256 哈希存储）；内置无状态 Streamable HTTP `/mcp` 端点，按 `API Key Scope ∩ RBAC 权限` 暴露只读系统 Tool。
 - 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），队列饱和时自动切换有界同步兜底写入（不静默丢审计），内置 90 天过期日志清理 Worker。
-- 📈 **可观测性与多副本扩展**：内置 Prometheus `GET /metrics`（HTTP 延迟/状态/路由、429、审计兜底与失败、SSE 订阅数、River 队列深度，可选 Bearer Token 保护）；`server.rate_limit_backend=postgres` 共享限流桶 + `storage.driver=s3`（S3 兼容对象存储，手写 SigV4 无 SDK）支撑多副本部署。
+- 📈 **可观测性与多副本扩展**：内置 Prometheus `GET /metrics`（HTTP 延迟/状态/路由、429、审计兜底与失败、SSE 订阅数、River 队列深度，可选 Bearer Token 保护）；`server.rate_limit_backend=postgres` 共享限流桶、PostgreSQL 共享登录失败锁定与 RBAC 版本失效 + `storage.driver=s3`（S3 兼容对象存储，手写 SigV4 无 SDK）支撑多副本部署。
 - 🎛️ **双轨配置与动态安全策略**：`koanf/v2`（默认值 → YAML → `TIANSHU_*`）承载启动期基础设施与密钥并 fail-fast 校验；`sysconfig` 管理动态运行参数、枚举字典及结构化「安全与运行策略」面板（密码长度/复杂度、连续登录失败锁定、注册/OAuth 邮箱域名白名单、上传与头像上限、导出/任务产物 TTL、审计与通知保留期），内置范围与跨字段校验、敏感键禁公开与审计脱敏。
 - 🌐 **全链路双语与浏览器时区**：前后端 `en-US` / `zh-CN` 字典 100% 键对称（CI 强校验）；后端统一存储 UTC `TIMESTAMPTZ`，前端通过 `Intl` 自动按浏览器时区与当前语言格式化。
 - 🚦 **全套工程门禁与单二进制交付**：`sqlc diff`、`golangci-lint`（含 `depguard` 依赖边界守卫）、`govulncheck`、真实 PG 17 集成测试、Vitest 浏览器模式（Playwright Chromium）与多阶段 Docker 镜像一站齐备。
@@ -226,7 +226,7 @@ make migrate-up
 make dev
 ```
 
-启动后访问前端 <http://localhost:5173>（首次启动系统未初始化时会自动引导至 `/setup` 创建初始超级管理员账号）；后端健康检查位于 <http://127.0.0.1:8080/healthz>。
+启动后访问前端 <http://localhost:5173>（首次启动系统未初始化时会自动引导至 `/setup` 创建初始超级管理员；初始化标记只增不减，若所有超级管理员都被移除，公开 Setup 不会重开，需由运维恢复访问）；后端健康检查位于 <http://127.0.0.1:8080/healthz>。
 
 > ⚠️ **注意**：`make dev` **不会**自动启动数据库或执行迁移，请先确保已执行 `make db-up && make migrate-up`。若尚未生成根目录 `.env`，可执行 `make init` 或手动配置 `TIANSHU_DATABASE__DSN` 与 `TIANSHU_AUTH__JWT_SECRET`。
 
@@ -286,7 +286,7 @@ make init NAME=acme-console MODULE=github.com/acme/console TITLE="Acme Console"
 | `TIANSHU_SERVER__RATE_LIMIT_BACKEND` | `memory` | 限流后端：`memory`（单节点进程内）/ `postgres`（多副本共享桶，fail-open） |
 | `TIANSHU_SERVER__METRICS_ENABLED` / `METRICS_TOKEN` | `true` / 空 | 是否挂载 `/metrics`；token 非空时要求 `Authorization: Bearer <token>` |
 | `TIANSHU_STORAGE__DRIVER` | `local` | 对象存储驱动：`local`（`local_dir`）/ `s3`（多副本共享，需配置 `storage.s3.*`） |
-| `TIANSHU_STORAGE__S3__ENDPOINT` / `BUCKET` / `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` | 空 | S3 兼容存储连接与凭据（`driver=s3` 时启动期必填） |
+| `TIANSHU_STORAGE__S3__ENDPOINT` / `BUCKET` / `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` | 空 | S3 兼容存储连接与凭据（`driver=s3` 时启动期必填；生产环境 endpoint 必须使用 HTTPS） |
 | `TIANSHU_LOG__LEVEL` / `FORMAT` | `info` / `json` | 日志级别（`debug`/`info`/`warn`/`error`）与格式（`text`/`json`） |
 
 ---
@@ -380,7 +380,7 @@ docker run -d --name tianshu \
 - **5 层错误处理**：`apperr` 领域错误 → `service` → `handler` → 中间件（统一 JSON、405/413、Recover/AccessLog、限流）→ 前端 `api-client` 错误码字典与本地化提示。
 - **架构边界**：`server/internal/platform/` 禁止反向依赖 `server/internal/modules/*`（由 `.golangci.yml` 的 `depguard` 强制拦截）。
 - **配置分层与动态策略**：`database.*`、`server.*` 拓扑/监听、`storage.driver`/`s3.*`、`auth.jwt_secret`/`cookie_secure` 等基础设施与密钥必须留在 YAML/环境变量并启动期 `Validate()`；运行期业务策略（密码策略、登录失败锁定、邮箱域名白名单、会话 TTL、上传上限、产物/导出 TTL、审计与通知保留天数）存入 `sys_configs` 并支持控制台热更新，读取失败或未配置时回退至 `config.Config` 默认值（注册与密码策略按 fail-closed 处理）。
-- **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；权限快照缓存 30s 并由角色/权限/用户 mutation hook 立即失效。
+- **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；权限快照缓存最多 10,000 个条目，30s TTL 作兜底，数据库共享版本号传播 RBAC 与用户状态变更；登录失败计数也保存在 PostgreSQL 中供副本共享。
 
 ---
 
