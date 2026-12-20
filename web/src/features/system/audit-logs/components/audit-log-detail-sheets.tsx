@@ -17,21 +17,24 @@ import {
   getRoleLabel,
   httpStatusBadgeClass,
   methodBadgeClass,
+  statusBadgeClass,
 } from '../audit-log-meta'
 import { JsonViewer } from './json-viewer'
 
-function StatusPill({
-  statusCode,
-  label,
-}: {
-  statusCode: number
-  label: string | number
-}) {
+type StatusPillProps =
+  | { statusCode: number; ok?: never; label: string | number }
+  | { ok: boolean; statusCode?: never; label: string | number }
+
+function StatusPill(props: StatusPillProps) {
+  const tone =
+    typeof props.statusCode === 'number'
+      ? httpStatusBadgeClass(props.statusCode)
+      : statusBadgeClass(props.ok)
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${httpStatusBadgeClass(statusCode)}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium ${tone}`}
     >
-      {label}
+      {props.label}
     </span>
   )
 }
