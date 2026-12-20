@@ -6,10 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -67,13 +65,17 @@ type Store interface {
 type PolicyReader interface {
 	RegistrationEnabled(ctx context.Context) (bool, error)
 	PasswordMinLength(ctx context.Context) (int, error)
+	PasswordPolicy(ctx context.Context) (security.PasswordPolicy, error)
+	AllowedEmailDomains(ctx context.Context) ([]string, error)
+	LoginGuardPolicy(ctx context.Context) LoginGuardPolicy
+	RefreshTokenTTL(ctx context.Context) time.Duration
 	SessionTTLDisplay(ctx context.Context) string
 }
 
 // AvatarManager abstracts avatar file persistence without coupling auth to storage internals.
 type AvatarManager interface {
 	UploadAvatar(ctx context.Context, userID uuid.UUID, filename string, r io.Reader) (uuid.UUID, error)
-	MaxAvatarBytes() int64
+	MaxAvatarBytes(ctx context.Context) int64
 	SoftDeleteAvatar(ctx context.Context, fileID uuid.UUID)
 }
 
@@ -108,11 +110,11 @@ func (s *Service) WithAvatarManager(mgr AvatarManager) *Service {
 }
 
 // MaxAvatarBytes returns the maximum allowed avatar file size, or 0 if avatar uploads are disabled.
-func (s *Service) MaxAvatarBytes() int64 {
+func (s *Service) MaxAvatarBytes(ctx context.Context) int64 {
 	if s.avatar == nil {
 		return 0
 	}
-	return s.avatar.MaxAvatarBytes()
+	return s.avatar.MaxAvatarBytes(ctx)
 }
 
 // NewService constructs an auth Service.
@@ -136,30 +138,57 @@ func (s *Service) WithPolicyReader(policy PolicyReader) *Service {
 	return s
 }
 
-func (s *Service) passwordMinLength(ctx context.Context) (int, error) {
+func (s *Service) passwordPolicy(ctx context.Context) (security.PasswordPolicy, error) {
 	if s.policy == nil {
-		return security.MinPasswordLength, nil
+		return security.PasswordPolicy{MinLength: security.MinPasswordLength}, nil
 	}
-	n, err := s.policy.PasswordMinLength(ctx)
+	pol, err := s.policy.PasswordPolicy(ctx)
 	if err != nil {
-		return 0, err
+		return security.PasswordPolicy{}, err
 	}
-	return security.ClampPasswordMinLength(n), nil
+	pol.MinLength = security.ClampPasswordMinLength(pol.MinLength)
+	return pol, nil
 }
 
 func (s *Service) validatePasswordMinLength(ctx context.Context, field, password string) error {
-	minLen, err := s.passwordMinLength(ctx)
+	pol, err := s.passwordPolicy(ctx)
 	if err != nil {
 		return err
 	}
-	if utf8.RuneCountInString(password) < minLen {
-		return apperr.ValidationFailed([]apperr.FieldDetail{{
-			Field: field,
-			Tag:   "min",
-			Param: strconv.Itoa(minLen),
-		}})
+	if appErr := security.PasswordPolicyError(field, password, pol); appErr != nil {
+		return appErr
 	}
 	return nil
+}
+
+func (s *Service) validateAllowedEmailDomain(ctx context.Context, email string) error {
+	if s.policy == nil {
+		return nil
+	}
+	domains, err := s.policy.AllowedEmailDomains(ctx)
+	if err != nil {
+		return err
+	}
+	if !security.IsEmailDomainAllowed(email, domains) {
+		return errEmailDomainNotAllowed()
+	}
+	return nil
+}
+
+func (s *Service) applyLoginGuardPolicy(ctx context.Context) {
+	if s.policy == nil {
+		return
+	}
+	s.loginGuard.ApplyPolicy(s.policy.LoginGuardPolicy(ctx))
+}
+
+func (s *Service) effectiveRefreshTokenTTL(ctx context.Context) time.Duration {
+	if s.policy != nil {
+		if ttl := s.policy.RefreshTokenTTL(ctx); ttl > 0 {
+			return ttl
+		}
+	}
+	return s.cfg.RefreshTokenTTL
 }
 
 // Register creates a standard user account and opens an authenticated session.
@@ -177,6 +206,9 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 		return SessionResult{}, err
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if err := s.validateAllowedEmailDomain(ctx, email); err != nil {
+		return SessionResult{}, err
+	}
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
 		return SessionResult{}, errDisplayNameRequired()
@@ -205,6 +237,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 	}
 
 	now := time.Now().UTC()
+	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
 	user, err := s.repo.CreateUserWithRefreshToken(
 		ctx,
 		&authdb.CreateUserParams{
@@ -218,7 +251,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 			UserID:    userID,
 			FamilyID:  familyID,
 			TokenHash: security.HashToken(rawRefresh),
-			ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+			ExpiresAt: now.Add(refreshTTL),
 			UserAgent: meta.UserAgent,
 			IpAddress: meta.IPAddress,
 		},
@@ -244,11 +277,13 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 			User:        userResp,
 		},
 		RefreshToken: rawRefresh,
+		RefreshTTL:   refreshTTL,
 	}, nil
 }
 
 // Login validates credentials and issues a new access token plus refresh token family.
 func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetadata) (SessionResult, error) {
+	s.applyLoginGuardPolicy(ctx)
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if !s.loginGuard.Allow(email, meta.IPAddress) {
 		return SessionResult{}, apperr.RateLimited()
@@ -307,12 +342,13 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 	}
 
 	now := time.Now().UTC()
+	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
 	if createErr := s.repo.CreateRefreshToken(ctx, &authdb.CreateRefreshTokenParams{
 		ID:        tokenID,
 		UserID:    user.ID,
 		FamilyID:  familyID,
 		TokenHash: security.HashToken(rawRefresh),
-		ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+		ExpiresAt: now.Add(refreshTTL),
 		UserAgent: meta.UserAgent,
 		IpAddress: meta.IPAddress,
 	}); createErr != nil {
@@ -336,6 +372,7 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 			User:        userResp,
 		},
 		RefreshToken: rawRefresh,
+		RefreshTTL:   refreshTTL,
 	}, nil
 }
 
@@ -355,12 +392,13 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 	}
 
 	now := time.Now().UTC()
+	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
 	outcome, err := s.repo.RotateRefreshToken(
 		ctx,
 		security.HashToken(rawRefresh),
 		newTokenID,
 		security.HashToken(newRawRefresh),
-		now.Add(s.cfg.RefreshTokenTTL),
+		now.Add(refreshTTL),
 		meta,
 		now,
 	)
@@ -401,6 +439,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 			User:        userResp,
 		},
 		RefreshToken: newRawRefresh,
+		RefreshTTL:   refreshTTL,
 	}, nil
 }
 
@@ -824,6 +863,9 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 	} else if appErr, ok := apperr.As(lookupErr); !ok || appErr.Code != apperr.CodeNotFound {
 		return SessionResult{}, lookupErr
 	}
+	if domainErr := s.validateAllowedEmailDomain(ctx, email); domainErr != nil {
+		return SessionResult{}, domainErr
+	}
 
 	displayName := strings.TrimSpace(identity.DisplayName)
 	if displayName == "" {
@@ -851,6 +893,7 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 	}
 
 	now := time.Now().UTC()
+	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
 	created, err := s.repo.CreateUserWithIdentityAndRefreshToken(
 		ctx,
 		&authdb.CreateUserParams{
@@ -871,7 +914,7 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 			UserID:    userID,
 			FamilyID:  familyID,
 			TokenHash: security.HashToken(rawRefresh),
-			ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+			ExpiresAt: now.Add(refreshTTL),
 			UserAgent: meta.UserAgent,
 			IpAddress: meta.IPAddress,
 		},
@@ -880,7 +923,7 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 		return SessionResult{}, err
 	}
 
-	return s.buildSessionResult(ctx, &created, rawRefresh, now)
+	return s.buildSessionResult(ctx, &created, rawRefresh, now, refreshTTL)
 }
 
 func (s *Service) issueSession(ctx context.Context, user *authdb.User, meta SessionMetadata) (SessionResult, error) {
@@ -898,22 +941,23 @@ func (s *Service) issueSession(ctx context.Context, user *authdb.User, meta Sess
 	}
 
 	now := time.Now().UTC()
+	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
 	if createErr := s.repo.CreateRefreshToken(ctx, &authdb.CreateRefreshTokenParams{
 		ID:        tokenID,
 		UserID:    user.ID,
 		FamilyID:  familyID,
 		TokenHash: security.HashToken(rawRefresh),
-		ExpiresAt: now.Add(s.cfg.RefreshTokenTTL),
+		ExpiresAt: now.Add(refreshTTL),
 		UserAgent: meta.UserAgent,
 		IpAddress: meta.IPAddress,
 	}); createErr != nil {
 		return SessionResult{}, createErr
 	}
 
-	return s.buildSessionResult(ctx, user, rawRefresh, now)
+	return s.buildSessionResult(ctx, user, rawRefresh, now, refreshTTL)
 }
 
-func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, rawRefresh string, now time.Time) (SessionResult, error) {
+func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, rawRefresh string, now time.Time, refreshTTL time.Duration) (SessionResult, error) {
 	userResp, err := s.buildUserResponse(ctx, user)
 	if err != nil {
 		return SessionResult{}, err
@@ -929,6 +973,7 @@ func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, raw
 			User:        userResp,
 		},
 		RefreshToken: rawRefresh,
+		RefreshTTL:   refreshTTL,
 	}, nil
 }
 

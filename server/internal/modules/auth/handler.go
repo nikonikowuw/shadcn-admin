@@ -90,7 +90,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.setRefreshCookie(w, result.RefreshToken)
+	h.setRefreshCookie(w, result.RefreshToken, result.RefreshTTL)
 	httpx.Created(w, result.Response)
 	return nil
 }
@@ -107,7 +107,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.setRefreshCookie(w, result.RefreshToken)
+	h.setRefreshCookie(w, result.RefreshToken, result.RefreshTTL)
 	httpx.OK(w, result.Response)
 	return nil
 }
@@ -131,7 +131,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	h.setRefreshCookie(w, result.RefreshToken)
+	h.setRefreshCookie(w, result.RefreshToken, result.RefreshTTL)
 	httpx.OK(w, result.Response)
 	return nil
 }
@@ -282,7 +282,7 @@ func (h *Handler) UploadAvatar(w http.ResponseWriter, r *http.Request) error {
 		return errTokenInvalid()
 	}
 
-	maxBytes := h.svc.MaxAvatarBytes()
+	maxBytes := h.svc.MaxAvatarBytes(r.Context())
 	if maxBytes <= 0 {
 		maxBytes = 2 << 20
 	}
@@ -378,13 +378,16 @@ func readRefreshCookie(r *http.Request) string {
 	return cookie.Value
 }
 
-func (h *Handler) setRefreshCookie(w http.ResponseWriter, rawToken string) {
+func (h *Handler) setRefreshCookie(w http.ResponseWriter, rawToken string, ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = h.authCfg.RefreshTokenTTL
+	}
 	// #nosec G124 -- CookieSecure is validated true in production via config.Validate.
 	http.SetCookie(w, &http.Cookie{
 		Name:     RefreshCookieName,
 		Value:    rawToken,
 		Path:     refreshCookiePath,
-		MaxAge:   int(h.authCfg.RefreshTokenTTL.Seconds()),
+		MaxAge:   int(ttl.Seconds()),
 		HttpOnly: true,
 		Secure:   h.authCfg.CookieSecure,
 		SameSite: http.SameSiteLaxMode,

@@ -11,6 +11,7 @@
   "AUTH_PASSWORD_UNCHANGED": "New password must be different from the current password",
   "AUTH_SESSION_NOT_FOUND": "Session not found or already revoked",
   "AUTH_REGISTRATION_DISABLED": "Self-service registration is currently disabled",
+  "AUTH_EMAIL_DOMAIN_NOT_ALLOWED": "Registration is restricted to approved email domains",
   "AUTH_AVATAR_TOO_LARGE": "Avatar exceeds the maximum allowed size.",
   "AUTH_AVATAR_INVALID_MULTIPART": "Invalid multipart upload payload.",
   "AUTH_AVATAR_MISSING": "Please select an avatar image to upload.",

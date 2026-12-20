@@ -155,7 +155,7 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) error {
 		return redirectErr(CodeOAuthFailed)
 	}
 
-	h.setRefreshCookie(w, result.RefreshToken)
+	h.setRefreshCookie(w, result.RefreshToken, result.RefreshTTL)
 	http.Redirect(w, r, h.oauth.FrontendURL(payload.Redirect), http.StatusFound)
 	return nil
 }

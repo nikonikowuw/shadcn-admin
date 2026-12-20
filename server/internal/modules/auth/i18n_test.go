@@ -28,6 +28,7 @@ func TestLocaleBundlesCoverAuthErrorCodes(t *testing.T) {
 		auth.CodePasswordUnchanged,
 		auth.CodeSessionNotFound,
 		auth.CodeRegistrationDisabled,
+		auth.CodeEmailDomainNotAllowed,
 		auth.CodeAvatarTooLarge,
 		auth.CodeAvatarInvalidMultipart,
 		auth.CodeAvatarMissing,

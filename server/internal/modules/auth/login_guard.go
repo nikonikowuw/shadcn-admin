@@ -21,12 +21,19 @@ type loginFailureEntry struct {
 	lastSeen    time.Time
 }
 
+// LoginGuardPolicy configures consecutive-failure lockout thresholds dynamically.
+type LoginGuardPolicy struct {
+	MaxAttempts int
+	BaseDelay   time.Duration
+	MaxDelay    time.Duration
+}
+
 // loginGuard tracks consecutive failed logins per (email, clientIP) pair and applies
 // exponential backoff once the threshold is reached. Keying by email+IP prevents an
 // attacker from locking a legitimate user out from a different IP while blunting
 // slow credential-guessing against the same target account.
 type loginGuard struct {
-	mu         sync.Mutex
+	mu         sync.RWMutex
 	entries    map[string]*loginFailureEntry
 	nowFn      func() time.Time
 	threshold  int
@@ -46,6 +53,36 @@ func newLoginGuard() *loginGuard {
 		staleTTL:   loginGuardStaleTTL,
 		maxEntries: loginGuardMaxEntries,
 	}
+}
+
+// ApplyPolicy updates lockout thresholds at runtime while preserving active backoff entries.
+func (g *loginGuard) ApplyPolicy(p LoginGuardPolicy) {
+	if g == nil {
+		return
+	}
+	threshold := p.MaxAttempts
+	if threshold < 3 {
+		threshold = loginGuardThreshold
+	}
+	baseDelay := p.BaseDelay
+	if baseDelay <= 0 {
+		baseDelay = loginGuardBaseDelay
+	}
+	maxDelay := p.MaxDelay
+	if maxDelay < baseDelay {
+		maxDelay = baseDelay
+	}
+	g.mu.RLock()
+	unchanged := g.threshold == threshold && g.baseDelay == baseDelay && g.maxDelay == maxDelay
+	g.mu.RUnlock()
+	if unchanged {
+		return
+	}
+	g.mu.Lock()
+	g.threshold = threshold
+	g.baseDelay = baseDelay
+	g.maxDelay = maxDelay
+	g.mu.Unlock()
 }
 
 // Allow reports whether a login attempt for (email, clientIP) is currently permitted.

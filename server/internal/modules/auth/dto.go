@@ -11,7 +11,7 @@ import (
 // RegisterRequest validates account registration input.
 type RegisterRequest struct {
 	Email       string `json:"email" validate:"required,email,max=254"`
-	Password    string `json:"password" validate:"required,min=8,max=128"`
+	Password    string `json:"password" validate:"required,min=8,max=72"`
 	DisplayName string `json:"display_name" validate:"required,min=1,max=80"`
 }
 
@@ -29,7 +29,7 @@ type UpdateMeRequest struct {
 // ChangePasswordRequest validates self-service password change input.
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"current_password" validate:"required,min=1,max=128"`
-	NewPassword     string `json:"new_password" validate:"required,min=8,max=128"`
+	NewPassword     string `json:"new_password" validate:"required,min=8,max=72"`
 }
 
 // UserResponse is the public API representation of a user with UTC timestamps.
@@ -90,6 +90,7 @@ type SessionMetadata struct {
 type SessionResult struct {
 	Response     Response
 	RefreshToken string
+	RefreshTTL   time.Duration
 }
 
 // ActiveSessionResponse represents an active login session for the current user.

@@ -32,6 +32,7 @@ const (
 	CodePasswordUnchanged         = "AUTH_PASSWORD_UNCHANGED"
 	CodeSessionNotFound           = "AUTH_SESSION_NOT_FOUND"
 	CodeRegistrationDisabled      = "AUTH_REGISTRATION_DISABLED"
+	CodeEmailDomainNotAllowed     = "AUTH_EMAIL_DOMAIN_NOT_ALLOWED"
 	CodeAvatarTooLarge            = "AUTH_AVATAR_TOO_LARGE"
 	CodeAvatarInvalidMultipart    = "AUTH_AVATAR_INVALID_MULTIPART"
 	CodeAvatarMissing             = "AUTH_AVATAR_MISSING"
@@ -99,6 +100,10 @@ func errSessionNotFound() *apperr.AppError {
 
 func errRegistrationDisabled() *apperr.AppError {
 	return apperr.Forbidden(CodeRegistrationDisabled, "self-service registration is currently disabled")
+}
+
+func errEmailDomainNotAllowed() *apperr.AppError {
+	return apperr.Forbidden(CodeEmailDomainNotAllowed, "registration is restricted to approved email domains")
 }
 
 func errAvatarTooLarge() *apperr.AppError {

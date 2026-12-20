@@ -2,9 +2,7 @@ package user
 
 import (
 	"context"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -52,14 +50,14 @@ type Store interface {
 
 // Service implements user management business logic.
 type Service struct {
-	repo                Store
-	disableHooks        []DisableHook
-	passwordResetHooks  []PasswordResetHook
-	sessionRevokeHooks  []SessionRevokeHook
-	roleChangeHooks     []RoleChangeHook
-	deleteHooks         []DeleteHook
-	avatarDeleteHook    AvatarDeleteHook
-	passwordMinLengthFn func(ctx context.Context) (int, error)
+	repo               Store
+	disableHooks       []DisableHook
+	passwordResetHooks []PasswordResetHook
+	sessionRevokeHooks []SessionRevokeHook
+	roleChangeHooks    []RoleChangeHook
+	deleteHooks        []DeleteHook
+	avatarDeleteHook   AvatarDeleteHook
+	passwordPolicyFn   func(ctx context.Context) (security.PasswordPolicy, error)
 }
 
 // NewService constructs a user service.
@@ -67,27 +65,23 @@ func NewService(repo Store) *Service {
 	return &Service{repo: repo}
 }
 
-// WithPasswordMinLength attaches a dynamic minimum password length policy.
-func (s *Service) WithPasswordMinLength(fn func(ctx context.Context) (int, error)) *Service {
-	s.passwordMinLengthFn = fn
+// WithPasswordPolicy attaches a full dynamic password policy reader (length + complexity).
+func (s *Service) WithPasswordPolicy(fn func(ctx context.Context) (security.PasswordPolicy, error)) *Service {
+	s.passwordPolicyFn = fn
 	return s
 }
 
 func (s *Service) validatePasswordMinLength(ctx context.Context, field, password string) error {
-	minLen := security.MinPasswordLength
-	if s.passwordMinLengthFn != nil {
-		configured, err := s.passwordMinLengthFn(ctx)
+	pol := security.PasswordPolicy{MinLength: security.MinPasswordLength}
+	if s.passwordPolicyFn != nil {
+		configured, err := s.passwordPolicyFn(ctx)
 		if err != nil {
 			return err
 		}
-		minLen = security.ClampPasswordMinLength(configured)
+		pol = configured
 	}
-	if utf8.RuneCountInString(password) < minLen {
-		return apperr.ValidationFailed([]apperr.FieldDetail{{
-			Field: field,
-			Tag:   "min",
-			Param: strconv.Itoa(minLen),
-		}})
+	if appErr := security.PasswordPolicyError(field, password, pol); appErr != nil {
+		return appErr
 	}
 	return nil
 }

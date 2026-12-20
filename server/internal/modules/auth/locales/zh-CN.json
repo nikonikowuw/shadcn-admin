@@ -11,6 +11,7 @@
   "AUTH_PASSWORD_UNCHANGED": "新密码不能与当前密码相同",
   "AUTH_SESSION_NOT_FOUND": "会话不存在或已失效",
   "AUTH_REGISTRATION_DISABLED": "当前已关闭自助注册",
+  "AUTH_EMAIL_DOMAIN_NOT_ALLOWED": "当前仅允许使用受信任的邮箱后缀注册",
   "AUTH_AVATAR_TOO_LARGE": "头像文件大小超过允许上限。",
   "AUTH_AVATAR_INVALID_MULTIPART": "无效的头像上传请求。",
   "AUTH_AVATAR_MISSING": "请选择要上传的头像图片。",
