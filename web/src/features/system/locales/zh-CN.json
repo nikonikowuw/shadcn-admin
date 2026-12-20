@@ -184,8 +184,9 @@
     "description": "查看后台写操作记录与用户认证登录事件。",
     "exportCsv": "导出 CSV",
     "exportQueued": "导出任务已提交，可在异步任务中心实时查看进度。",
-    "exportFailed": "提交导出任务失败。",
     "viewTasks": "查看任务",
+    "loadError": "加载审计日志失败。",
+    "retry": "重试",
     "tabs": {
       "operations": "操作日志",
       "logins": "登录日志"
@@ -193,10 +194,6 @@
     "filters": {
       "searchOperations": "搜索路径、IP、请求 ID...",
       "searchLogins": "搜索邮箱、IP、请求 ID...",
-      "allModules": "全部模块",
-      "allMethods": "全部方法",
-      "allEvents": "全部事件",
-      "allStatus": "全部状态",
       "success": "成功",
       "failed": "失败",
       "timeRange": "时间范围",
@@ -208,11 +205,14 @@
       "presetLast30Days": "近 30 天",
       "startTime": "开始时间",
       "endTime": "结束时间",
+      "invalidTimeFormat": "请输入 HH:mm 或 HH:mm:ss 格式的时间（00:00:00–23:59:59）。",
       "invalidTimeRange": "开始时间不能晚于结束时间。",
+      "selectDateFirst": "请先选择日期，再应用自定义时间段。",
       "clearTimeRange": "清空"
     },
     "columns": {
       "time": "时间",
+      "actor": "操作人",
       "module": "模块",
       "action": "操作",
       "method": "方法",
@@ -222,8 +222,7 @@
       "clientIp": "客户端 IP",
       "email": "邮箱",
       "event": "事件",
-      "failReason": "失败原因",
-      "detail": "详情"
+      "failReason": "失败原因"
     },
     "detail": {
       "operationTitle": "操作日志详情",
@@ -232,7 +231,6 @@
       "userId": "用户 ID",
       "actorEmail": "操作人邮箱",
       "userRole": "角色",
-      "query": "查询参数",
       "userAgent": "User-Agent",
       "requestBody": "请求体（已脱敏）",
       "errorMessage": "错误信息",
@@ -241,6 +239,7 @@
     "empty": "暂无审计日志。",
     "view": "查看",
     "copy": "复制",
+    "copied": "已复制",
     "copyFailed": "复制失败，请检查剪贴板权限。",
     "pretty": "格式化",
     "raw": "原文",
@@ -256,8 +255,7 @@
       "tasks": "异步任务",
       "audit-logs": "审计日志",
       "notifications": "通知消息",
-      "announcements": "系统公告",
-      "dashboard": "仪表盘"
+      "announcements": "系统公告"
     },
     "actions": {
       "create": "创建",

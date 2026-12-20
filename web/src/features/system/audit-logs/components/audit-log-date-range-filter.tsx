@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { CalendarIcon, ClockIcon } from 'lucide-react'
 import { type DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
@@ -101,9 +101,13 @@ export function AuditLogDateRangeFilter({
   onChange: (range: AuditLogTimeRange | undefined) => void
 }) {
   const { t } = useTranslation()
+  const errorId = useId()
   const [open, setOpen] = useState(false)
   const [activePreset, setActivePreset] = useState<PresetKey | null>(null)
-  // Keep draft inputs only while editing an incomplete or invalid time string;
+  // Track whether times came from manual edits so selecting a new calendar day
+  // after a relative preset resets cleanly to full local calendar days.
+  const [hasManualTime, setHasManualTime] = useState(false)
+  // Keep draft inputs only while editing an incomplete, invalid, or date-less time string;
   // otherwise derive values directly from the controlled `value` prop.
   const [draftTimes, setDraftTimes] = useState<{
     start: string
@@ -114,6 +118,7 @@ export function AuditLogDateRangeFilter({
     start: boolean
     end: boolean
   }>({ start: false, end: false })
+  const [needsDateHint, setNeedsDateHint] = useState(false)
 
   const derivedStartTime =
     value?.from && value.exact
@@ -131,6 +136,7 @@ export function AuditLogDateRangeFilter({
     setDraftTimes(null)
     setRangeInvalid(false)
     setFormatInvalid({ start: false, end: false })
+    setNeedsDateHint(false)
   }
 
   const emitRange = (
@@ -141,6 +147,7 @@ export function AuditLogDateRangeFilter({
   ) => {
     if (!dateRange?.from) {
       setActivePreset(null)
+      setHasManualTime(false)
       clearDraft()
       onChange(undefined)
       return
@@ -156,6 +163,7 @@ export function AuditLogDateRangeFilter({
     if (!fromWithTime || !toWithTime) {
       setDraftTimes({ start: nextStartTime, end: nextEndTime })
       setRangeInvalid(false)
+      setNeedsDateHint(false)
       setFormatInvalid({
         start: !fromWithTime,
         end: !toWithTime,
@@ -163,6 +171,7 @@ export function AuditLogDateRangeFilter({
       return
     }
     setFormatInvalid({ start: false, end: false })
+    setNeedsDateHint(false)
     if (fromWithTime.getTime() > toWithTime.getTime()) {
       setDraftTimes({ start: nextStartTime, end: nextEndTime })
       setRangeInvalid(true)
@@ -174,18 +183,39 @@ export function AuditLogDateRangeFilter({
 
   const handleCalendarSelect = (next: DateRange | undefined) => {
     setActivePreset(null)
-    const hasCustomTime =
-      startTimeInput !== DEFAULT_START_TIME || endTimeInput !== DEFAULT_END_TIME
-    emitRange(next, startTimeInput, endTimeInput, hasCustomTime)
+    const keepManualTime =
+      hasManualTime &&
+      (startTimeInput !== DEFAULT_START_TIME ||
+        endTimeInput !== DEFAULT_END_TIME)
+    if (!keepManualTime) {
+      setHasManualTime(false)
+    }
+    emitRange(next, startTimeInput, endTimeInput, keepManualTime)
   }
 
   const handleTimeChange = (which: 'start' | 'end', nextTime: string) => {
     setActivePreset(null)
     const updatedStart = which === 'start' ? nextTime : startTimeInput
     const updatedEnd = which === 'end' ? nextTime : endTimeInput
-    const baseFrom = value?.from ?? new Date()
-    const baseTo = value?.to ?? value?.from ?? baseFrom
-    emitRange({ from: baseFrom, to: baseTo }, updatedStart, updatedEnd, true)
+    const startValid = parseTimeInput(updatedStart) !== null
+    const endValid = parseTimeInput(updatedEnd) !== null
+
+    if (!value?.from) {
+      setHasManualTime(true)
+      setDraftTimes({ start: updatedStart, end: updatedEnd })
+      setFormatInvalid({ start: !startValid, end: !endValid })
+      setRangeInvalid(false)
+      setNeedsDateHint(startValid && endValid)
+      return
+    }
+
+    setHasManualTime(true)
+    emitRange(
+      { from: value.from, to: value.to ?? value.from },
+      updatedStart,
+      updatedEnd,
+      true
+    )
   }
 
   const handleTimeBlur = (which: 'start' | 'end') => {
@@ -200,10 +230,20 @@ export function AuditLogDateRangeFilter({
 
   const applyPreset = (key: PresetKey, range: AuditLogTimeRange) => {
     setActivePreset(key)
+    setHasManualTime(false)
     clearDraft()
     onChange(range)
     setOpen(false)
   }
+
+  const hasFormatError = formatInvalid.start || formatInvalid.end
+  const errorMessage = hasFormatError
+    ? t('system.auditLogs.filters.invalidTimeFormat')
+    : rangeInvalid
+      ? t('system.auditLogs.filters.invalidTimeRange')
+      : needsDateHint
+        ? t('system.auditLogs.filters.selectDateFirst')
+        : null
 
   const relativePresets: { key: PresetKey; label: string; minutes: number }[] =
     [
@@ -247,7 +287,7 @@ export function AuditLogDateRangeFilter({
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
-        if (!nextOpen) {
+        if (!nextOpen && value?.from) {
           clearDraft()
         }
       }}
@@ -337,12 +377,16 @@ export function AuditLogDateRangeFilter({
                   placeholder={DEFAULT_START_TIME}
                   aria-label={t('system.auditLogs.filters.startTime')}
                   aria-invalid={rangeInvalid || formatInvalid.start}
+                  aria-describedby={errorMessage ? errorId : undefined}
                   value={startTimeInput}
                   onChange={(e) => handleTimeChange('start', e.target.value)}
                   onBlur={() => handleTimeBlur('start')}
                   className='h-8 w-[112px] pe-7 font-mono text-xs tabular-nums'
                 />
-                <ClockIcon className='pointer-events-none absolute end-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70' />
+                <ClockIcon
+                  aria-hidden='true'
+                  className='pointer-events-none absolute end-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70'
+                />
               </div>
             </label>
 
@@ -358,16 +402,20 @@ export function AuditLogDateRangeFilter({
                   placeholder={DEFAULT_END_TIME}
                   aria-label={t('system.auditLogs.filters.endTime')}
                   aria-invalid={rangeInvalid || formatInvalid.end}
+                  aria-describedby={errorMessage ? errorId : undefined}
                   value={endTimeInput}
                   onChange={(e) => handleTimeChange('end', e.target.value)}
                   onBlur={() => handleTimeBlur('end')}
                   className='h-8 w-[112px] pe-7 font-mono text-xs tabular-nums'
                 />
-                <ClockIcon className='pointer-events-none absolute end-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70' />
+                <ClockIcon
+                  aria-hidden='true'
+                  className='pointer-events-none absolute end-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70'
+                />
               </div>
             </label>
 
-            {value?.from ? (
+            {value?.from || draftTimes ? (
               <Button
                 type='button'
                 variant='ghost'
@@ -375,6 +423,7 @@ export function AuditLogDateRangeFilter({
                 className='ms-auto h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground'
                 onClick={() => {
                   setActivePreset(null)
+                  setHasManualTime(false)
                   clearDraft()
                   onChange(undefined)
                   setOpen(false)
@@ -385,9 +434,16 @@ export function AuditLogDateRangeFilter({
             ) : null}
           </div>
 
-          {rangeInvalid ? (
-            <p className='text-xs text-destructive'>
-              {t('system.auditLogs.filters.invalidTimeRange')}
+          {errorMessage ? (
+            <p
+              id={errorId}
+              role={needsDateHint ? 'status' : 'alert'}
+              className={cn(
+                'text-xs',
+                needsDateHint ? 'text-muted-foreground' : 'text-destructive'
+              )}
+            >
+              {errorMessage}
             </p>
           ) : null}
         </div>

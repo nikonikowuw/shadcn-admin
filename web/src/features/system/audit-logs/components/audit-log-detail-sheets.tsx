@@ -10,6 +10,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import type { LoginLogItem, OperationLogItem } from '../../api'
 import {
   getActionLabel,
@@ -42,7 +47,13 @@ function StatusPill(props: StatusPillProps) {
 function InlineCopy({ value, label }: { value: string; label: string }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const [prevValue, setPrevValue] = useState(value)
   const timerRef = useRef<number | null>(null)
+
+  if (value !== prevValue) {
+    setPrevValue(value)
+    setCopied(false)
+  }
 
   useEffect(() => {
     return () => {
@@ -70,19 +81,31 @@ function InlineCopy({ value, label }: { value: string; label: string }) {
     }
   }
 
+  const activeLabel = copied ? t('system.auditLogs.copied') : label
+
   return (
-    <button
-      type='button'
-      onClick={() => void handleCopy()}
-      className='inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
-      aria-label={label}
-    >
-      {copied ? (
-        <Check className='h-3.5 w-3.5 text-emerald-500' />
-      ) : (
-        <Copy className='h-3.5 w-3.5' />
-      )}
-    </button>
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type='button'
+            onClick={() => void handleCopy()}
+            className='inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+            aria-label={activeLabel}
+          >
+            {copied ? (
+              <Check className='h-3.5 w-3.5 text-emerald-500' />
+            ) : (
+              <Copy className='h-3.5 w-3.5' />
+            )}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{activeLabel}</TooltipContent>
+      </Tooltip>
+      <span className='sr-only' aria-live='polite'>
+        {copied ? t('system.auditLogs.copied') : ''}
+      </span>
+    </>
   )
 }
 
@@ -100,6 +123,9 @@ function InfoRow({
   copyLabel?: string
 }) {
   const { t } = useTranslation()
+  const displayValue =
+    value === null || value === undefined || value === '' ? '-' : value
+
   return (
     <div className='grid grid-cols-[112px_1fr] items-baseline gap-4 py-2 text-sm'>
       <dt className='text-muted-foreground'>{label}</dt>
@@ -111,7 +137,7 @@ function InfoRow({
               : 'leading-6 break-all'
           }
         >
-          {value || '-'}
+          {displayValue}
         </span>
         {copyable ? (
           <InlineCopy
@@ -143,9 +169,18 @@ export function OperationLogDetailSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className='flex flex-col gap-0 p-0 sm:max-w-2xl'>
+      <SheetContent
+        tabIndex={-1}
+        onOpenAutoFocus={(e) => {
+          // Keep initial focus inside the sheet container so an inner copy button tooltip
+          // does not open immediately and swallow the first Escape keypress.
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement).focus()
+        }}
+        className='flex flex-col gap-0 p-0 sm:max-w-2xl'
+      >
         <SheetHeader className='shrink-0 space-y-2 border-b px-6 py-5'>
-          <div className='flex items-center gap-3 pr-8'>
+          <div className='flex items-center gap-3 pe-8'>
             <SheetTitle className='text-lg font-semibold'>
               {t('system.auditLogs.detail.operationTitle')}
             </SheetTitle>
@@ -157,7 +192,7 @@ export function OperationLogDetailSheet({
             )}
           </div>
           {log && (
-            <SheetDescription className='text-sm'>
+            <SheetDescription className='text-sm tabular-nums'>
               {formatDateTime(log.created_at)} · {log.latency_ms} ms
             </SheetDescription>
           )}
@@ -274,9 +309,16 @@ export function LoginLogDetailSheet({
         if (!open) onClose()
       }}
     >
-      <SheetContent className='flex flex-col gap-0 p-0 sm:max-w-xl'>
+      <SheetContent
+        tabIndex={-1}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement).focus()
+        }}
+        className='flex flex-col gap-0 p-0 sm:max-w-xl'
+      >
         <SheetHeader className='shrink-0 space-y-2 border-b px-6 py-5'>
-          <div className='flex items-center gap-3 pr-8'>
+          <div className='flex items-center gap-3 pe-8'>
             <SheetTitle className='text-lg font-semibold'>
               {t('system.auditLogs.detail.loginTitle')}
             </SheetTitle>
@@ -290,7 +332,7 @@ export function LoginLogDetailSheet({
             )}
           </div>
           {log && (
-            <SheetDescription className='text-sm'>
+            <SheetDescription className='text-sm tabular-nums'>
               {formatDateTime(log.created_at)}
             </SheetDescription>
           )}

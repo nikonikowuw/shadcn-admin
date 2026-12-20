@@ -184,8 +184,9 @@
     "description": "Inspect administrative write operations and authentication events.",
     "exportCsv": "Export CSV",
     "exportQueued": "Export task queued. Progress updates in real time under Async Tasks.",
-    "exportFailed": "Failed to queue export task.",
     "viewTasks": "View Tasks",
+    "loadError": "Failed to load audit logs.",
+    "retry": "Retry",
     "tabs": {
       "operations": "Operation Logs",
       "logins": "Login Logs"
@@ -193,10 +194,6 @@
     "filters": {
       "searchOperations": "Search path, IP, request ID...",
       "searchLogins": "Search email, IP, request ID...",
-      "allModules": "All Modules",
-      "allMethods": "All Methods",
-      "allEvents": "All Events",
-      "allStatus": "All Status",
       "success": "Success",
       "failed": "Failed",
       "timeRange": "Time Range",
@@ -208,11 +205,14 @@
       "presetLast30Days": "Last 30 days",
       "startTime": "Start time",
       "endTime": "End time",
+      "invalidTimeFormat": "Enter time in HH:mm or HH:mm:ss format (00:00:00–23:59:59).",
       "invalidTimeRange": "Start time must be earlier than or equal to end time.",
+      "selectDateFirst": "Select a date before applying a custom time window.",
       "clearTimeRange": "Clear"
     },
     "columns": {
       "time": "Time",
+      "actor": "Actor",
       "module": "Module",
       "action": "Action",
       "method": "Method",
@@ -222,8 +222,7 @@
       "clientIp": "Client IP",
       "email": "Email",
       "event": "Event",
-      "failReason": "Reason",
-      "detail": "Detail"
+      "failReason": "Reason"
     },
     "detail": {
       "operationTitle": "Operation Log Detail",
@@ -232,7 +231,6 @@
       "userId": "User ID",
       "actorEmail": "Actor Email",
       "userRole": "Role",
-      "query": "Query",
       "userAgent": "User Agent",
       "requestBody": "Request Body (Sanitized)",
       "errorMessage": "Error Message",
@@ -241,6 +239,7 @@
     "empty": "No audit logs found.",
     "view": "View",
     "copy": "Copy",
+    "copied": "Copied",
     "copyFailed": "Failed to copy to clipboard.",
     "pretty": "Pretty",
     "raw": "Raw",
@@ -256,8 +255,7 @@
       "tasks": "Async Tasks",
       "audit-logs": "Audit Logs",
       "notifications": "Notifications",
-      "announcements": "Announcements",
-      "dashboard": "Dashboard"
+      "announcements": "Announcements"
     },
     "actions": {
       "create": "Create",

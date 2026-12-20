@@ -14,6 +14,7 @@ type DataTableToolbarProps<TData> = {
   filters?: {
     columnId: string
     title: string
+    selectionMode?: 'multiple' | 'single'
     options: {
       label: string
       value: string
@@ -76,6 +77,7 @@ export function DataTableToolbar<TData>({
                 key={filter.columnId}
                 column={column}
                 title={filter.title}
+                selectionMode={filter.selectionMode}
                 options={filter.options}
               />
             )

@@ -24,6 +24,7 @@ import { Separator } from '@/components/ui/separator'
 type DataTableFacetedFilterProps<TData, TValue> = {
   column?: Column<TData, TValue>
   title?: string
+  selectionMode?: 'multiple' | 'single'
   options: {
     label: string
     value: string
@@ -34,11 +35,13 @@ type DataTableFacetedFilterProps<TData, TValue> = {
 export function DataTableFacetedFilter<TData, TValue>({
   column,
   title,
+  selectionMode = 'multiple',
   options,
 }: DataTableFacetedFilterProps<TData, TValue>) {
   const { t } = useTranslation()
   const facets = column?.getFacetedUniqueValues()
   const selectedValues = new Set(column?.getFilterValue() as string[])
+  const isSingle = selectionMode === 'single'
 
   return (
     <Popover>
@@ -92,7 +95,14 @@ export function DataTableFacetedFilter<TData, TValue>({
                 return (
                   <CommandItem
                     key={option.value}
+                    aria-selected={isSelected}
                     onSelect={() => {
+                      if (isSingle) {
+                        column?.setFilterValue(
+                          isSelected ? undefined : [option.value]
+                        )
+                        return
+                      }
                       if (isSelected) {
                         selectedValues.delete(option.value)
                       } else {
@@ -106,13 +116,23 @@ export function DataTableFacetedFilter<TData, TValue>({
                   >
                     <div
                       className={cn(
-                        'flex size-4 items-center justify-center rounded-sm border border-primary',
+                        'flex size-4 items-center justify-center border border-primary',
+                        isSingle ? 'rounded-full' : 'rounded-sm',
                         isSelected
                           ? 'bg-primary text-primary-foreground'
                           : 'opacity-50 [&_svg]:invisible'
                       )}
                     >
-                      <CheckIcon className={cn('h-4 w-4 text-background')} />
+                      {isSingle ? (
+                        <span
+                          className={cn(
+                            'size-1.5 rounded-full bg-background',
+                            !isSelected && 'invisible'
+                          )}
+                        />
+                      ) : (
+                        <CheckIcon className={cn('h-4 w-4 text-background')} />
+                      )}
                     </div>
                     {option.icon && (
                       <option.icon className='size-4 text-muted-foreground' />
