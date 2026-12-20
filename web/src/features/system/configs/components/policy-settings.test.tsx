@@ -6,8 +6,18 @@ import { userEvent } from 'vitest/browser'
 import type { SysConfigItem } from '../../sysconfig-api'
 import { PolicySettings } from './policy-settings'
 
-const { batchUpsertMock } = vi.hoisted(() => ({
+const { batchUpsertMock, toastSuccessMock, toastInfoMock } = vi.hoisted(() => ({
   batchUpsertMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastInfoMock: vi.fn(),
+}))
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: (...args: unknown[]) => toastSuccessMock(...args),
+    info: (...args: unknown[]) => toastInfoMock(...args),
+    error: vi.fn(),
+  },
 }))
 
 vi.mock('../../sysconfig-api', async (importOriginal) => {
@@ -291,5 +301,86 @@ describe('PolicySettings', () => {
         value: String(30 * 1024 * 1024),
       }),
     ])
+  })
+
+  it('does not show saved toast or invalidate when reverting a draft back to its baseline value', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const configs: SysConfigItem[] = [
+      makeConfig('retention.audit_log_days', '90', 'number', 'retention'),
+      makeConfig('retention.notification_days', '90', 'number', 'retention'),
+    ]
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <PolicySettings configs={configs} />
+      </QueryClientProvider>
+    )
+
+    const auditInput = screen.getByLabelText(
+      'Audit Log Retention (days, min 30)'
+    )
+    await userEvent.clear(auditInput)
+    await userEvent.type(auditInput, '120')
+    await userEvent.clear(auditInput)
+    await userEvent.type(auditInput, '90')
+
+    await screen.getByRole('button', { name: 'Save Changes' }).nth(2).click()
+
+    await expect.poll(() => toastInfoMock.mock.calls.length).toBe(1)
+    expect(batchUpsertMock).not.toHaveBeenCalled()
+    expect(toastSuccessMock).not.toHaveBeenCalled()
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
+
+  it('renders inline validation error, corrupt JSON notice, and localized domain remove label', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const configs: SysConfigItem[] = [
+      makeConfig('security.password_min_length', '8', 'number', 'security'),
+      makeConfig(
+        'security.allowed_email_domains',
+        '{not-json',
+        'json',
+        'security'
+      ),
+    ]
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <PolicySettings configs={configs} />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText(/Stored domain allowlist JSON is invalid/))
+      .toBeVisible()
+
+    const pwMinInput = screen.getByLabelText('Password Min Length (8-72)')
+    await userEvent.clear(pwMinInput)
+    await userEvent.type(pwMinInput, '4')
+    await screen.getByRole('button', { name: 'Save Changes' }).nth(0).click()
+
+    await expect.element(pwMinInput).toHaveAttribute('aria-invalid', 'true')
+    await expect
+      .element(
+        screen.getByText(
+          'Password minimum length must be an integer between 8 and 72.'
+        )
+      )
+      .toBeVisible()
+    expect(batchUpsertMock).not.toHaveBeenCalled()
+
+    const domainInput = screen.getByLabelText(
+      'Allowed Registration Email Domains'
+    )
+    await userEvent.fill(domainInput, 'corp.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await expect
+      .element(screen.getByRole('button', { name: 'Remove domain corp.com' }))
+      .toBeVisible()
   })
 })

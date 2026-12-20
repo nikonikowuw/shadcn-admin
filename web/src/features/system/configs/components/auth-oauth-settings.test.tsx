@@ -154,9 +154,9 @@ describe('AuthOAuthSettings', () => {
     await expect.element(screen.getByText('GitHub')).toBeVisible()
     await expect.element(screen.getByText(/••••1234/)).toBeVisible()
 
-    const switches = screen.getByRole('switch').all()
-    // [0] registration, [1] global OAuth, [2] GitHub provider
-    await userEvent.click(switches[1])
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Enable OAuth / OIDC sign-in' })
+    )
 
     expect(updateConfigMock).toHaveBeenCalledWith('cfg-oauth', {
       value: 'true',
@@ -178,11 +178,83 @@ describe('AuthOAuthSettings', () => {
       <AuthOAuthSettings configs={sampleConfigs} />
     )
 
-    const switches = screen.getByRole('switch').all()
-    // [0] registration, [1] global OAuth, [2] GitHub provider
-    await userEvent.click(switches[0])
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Allow user self-registration' })
+    )
 
     await vi.waitFor(() => expect(toastErrorMock).toHaveBeenCalled())
     expect(toastErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows error state with retry button when loading providers fails', async () => {
+    listProvidersMock.mockRejectedValueOnce(new Error('network down'))
+    const screen = await renderWithQuery(
+      <AuthOAuthSettings configs={sampleConfigs} />
+    )
+
+    await expect
+      .element(screen.getByText('Failed to load OAuth providers.'))
+      .toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await expect
+      .element(screen.getByText('GitHub', { exact: true }))
+      .toBeVisible()
+  })
+
+  it('syncs default scopes when switching adapter type in create mode', async () => {
+    const screen = await renderWithQuery(
+      <AuthOAuthSettings configs={sampleConfigs} />
+    )
+
+    await expect.element(screen.getByText('GitHub')).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Add OIDC Provider' })
+    )
+
+    const scopesInput = screen.getByLabelText('Scopes (comma-separated)')
+    await expect.element(scopesInput).toHaveValue('openid, email, profile')
+
+    await userEvent.click(
+      screen.getByRole('combobox', { name: 'Adapter Type' })
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'GitHub' }))
+    await expect.element(scopesInput).toHaveValue('read:user, user:email')
+  })
+
+  it('opens edit sheet instead of submitting when enabling an OIDC provider without issuer URL', async () => {
+    listProvidersMock.mockResolvedValue({
+      oauth_enabled: true,
+      callback_base_url: 'http://localhost:5173',
+      encryption_configured: false,
+      items: [
+        {
+          id: 'corp_sso',
+          type: 'oidc',
+          display_name: 'Corp SSO',
+          enabled: false,
+          client_id: 'corp-id',
+          has_secret: true,
+          secret_hint: '••••9999',
+          issuer_url: '',
+          redirect_url: '',
+          callback_url: '/api/v1/auth/oauth/corp_sso/callback',
+          scopes: ['openid', 'email', 'profile'],
+          sort_order: 20,
+          is_builtin: false,
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    })
+    const screen = await renderWithQuery(
+      <AuthOAuthSettings configs={sampleConfigs} />
+    )
+
+    await expect
+      .element(screen.getByText('Server encryption key not configured'))
+      .toBeVisible()
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Enable Corp SSO' })
+    )
+    await expect.element(screen.getByText('Configure Corp SSO')).toBeVisible()
   })
 })

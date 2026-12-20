@@ -174,10 +174,56 @@ describe('BrandingSettings', () => {
 
     await expect.element(screen.getByText('自定义')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: '恢复默认' }))
+    await expect.element(screen.getByText('恢复默认站点 Logo？')).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('alertdialog').getByRole('button', { name: '恢复默认' })
+    )
 
     await vi.waitFor(() => {
       expect(deleteSiteLogoMock).toHaveBeenCalledOnce()
     })
+  })
+
+  it('rejects unsupported logo file types before uploading', async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <BrandingSettings configs={sampleConfigs} />
+      </QueryClientProvider>
+    )
+
+    const fileInput = screen.container.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement
+    const svgFile = new File(['<svg></svg>'], 'evil.svg', {
+      type: 'image/svg+xml',
+    })
+    await userEvent.upload(fileInput, svgFile)
+
+    expect(uploadSiteLogoMock).not.toHaveBeenCalled()
+  })
+
+  it('disables write actions when parent configs failed to load', async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <BrandingSettings configs={[]} configsError />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('加载系统参数失败。')).toBeVisible()
+    await expect
+      .element(screen.getByRole('button', { name: '上传 Logo' }).last())
+      .toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: '保存' }))
+      .toBeDisabled()
   })
 
   it('hides upload and save controls for read-only users', async () => {

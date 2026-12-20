@@ -10,16 +10,22 @@ import {
 } from '../sysconfig-api'
 import { SystemConfigsPage } from './index'
 
-const { listConfigsMock, listConfigGroupsMock, createConfigMock, authState } =
-  vi.hoisted(() => ({
-    listConfigsMock: vi.fn(),
-    listConfigGroupsMock: vi.fn(),
-    createConfigMock: vi.fn(),
-    authState: {
-      roles: ['super_admin'] as string[],
-      permissions: [] as string[],
-    },
-  }))
+const {
+  listConfigsMock,
+  listConfigGroupsMock,
+  createConfigMock,
+  listPublicConfigsMock,
+  authState,
+} = vi.hoisted(() => ({
+  listConfigsMock: vi.fn(),
+  listConfigGroupsMock: vi.fn(),
+  createConfigMock: vi.fn(),
+  listPublicConfigsMock: vi.fn(),
+  authState: {
+    roles: ['super_admin'] as string[],
+    permissions: [] as string[],
+  },
+}))
 
 vi.mock('../sysconfig-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../sysconfig-api')>()
@@ -28,6 +34,7 @@ vi.mock('../sysconfig-api', async (importOriginal) => {
     sysconfigApi: {
       listConfigs: (...args: unknown[]) => listConfigsMock(...args),
       listConfigGroups: (...args: unknown[]) => listConfigGroupsMock(...args),
+      listPublicConfigs: (...args: unknown[]) => listPublicConfigsMock(...args),
       createConfig: (...args: unknown[]) => createConfigMock(...args),
       updateConfig: vi.fn(),
       deleteConfig: vi.fn(),
@@ -105,6 +112,8 @@ describe('SystemConfigsPage', () => {
     listConfigsMock.mockReset()
     listConfigGroupsMock.mockReset()
     createConfigMock.mockReset()
+    listPublicConfigsMock.mockReset()
+    listPublicConfigsMock.mockResolvedValue([])
     authState.roles = ['super_admin']
     authState.permissions = []
     listConfigGroupsMock.mockResolvedValue(['feature', 'general'])
@@ -296,5 +305,93 @@ describe('SystemConfigsPage', () => {
       .element(screen.getByText('密码最小长度须为 8 至 72 之间的整数。'))
       .toBeVisible()
     expect(createConfigMock).not.toHaveBeenCalled()
+  })
+
+  it('shows error state with retry button when loading configs fails', async () => {
+    listConfigsMock.mockRejectedValueOnce(new Error('boom'))
+    listConfigsMock.mockResolvedValueOnce(sampleConfigs)
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemConfigsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('加载系统参数失败。')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '重试' }))
+    await expect.element(screen.getByText('site.name')).toBeVisible()
+  })
+
+  it('masks sensitive config values in the parameters table', async () => {
+    listConfigsMock.mockResolvedValue([
+      ...sampleConfigs,
+      {
+        id: 'c-secret',
+        key: 'smtp.password',
+        value: 'super-secret-value',
+        value_type: 'string',
+        group_name: 'mail',
+        description: 'SMTP password',
+        is_public: false,
+        is_system: false,
+        created_at: '2026-04-01T00:00:00Z',
+        updated_at: '2026-04-01T00:00:00Z',
+      },
+    ])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemConfigsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('smtp.password')).toBeVisible()
+    await expect.element(screen.getByText('••••••••')).toBeVisible()
+    expect(document.body.textContent).not.toContain('super-secret-value')
+  })
+
+  it('preserves unsaved policy edits when switching tabs', async () => {
+    listConfigsMock.mockResolvedValue([
+      ...sampleConfigs,
+      {
+        id: 'c-pw-min',
+        key: 'security.password_min_length',
+        value: '8',
+        value_type: 'number',
+        group_name: 'security',
+        description: 'Minimum password length policy',
+        is_public: true,
+        is_system: true,
+        created_at: '2026-04-01T00:00:00Z',
+        updated_at: '2026-04-01T00:00:00Z',
+      },
+    ])
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <SystemConfigsPage />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(screen.getByRole('tab', { name: '安全与运行策略' }))
+    const pwMinInput = screen.getByLabelText('密码最小长度（8-72）')
+    await userEvent.clear(pwMinInput)
+    await userEvent.fill(pwMinInput, '14')
+
+    await userEvent.click(screen.getByRole('tab', { name: '系统参数' }))
+    await userEvent.click(screen.getByRole('tab', { name: '安全与运行策略' }))
+
+    await expect
+      .element(screen.getByLabelText('密码最小长度（8-72）'))
+      .toHaveValue(14)
   })
 })
