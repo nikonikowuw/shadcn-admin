@@ -275,6 +275,7 @@
     "description": "维护动态 KV 运行参数、功能开关与公开站点配置。",
     "tabs": {
       "parameters": "系统参数",
+      "policies": "安全与运行策略",
       "auth": "登录与 OAuth"
     },
     "newConfig": "新增参数",
@@ -318,6 +319,57 @@
       "numberInvalid": "请输入合法的有限十进制数字。",
       "passwordMinLengthRange": "密码最小长度须为 8 至 72 之间的整数。",
       "jsonInvalid": "请输入合法的 JSON。"
+    }
+  },
+  "policies": {
+    "save": "保存更改",
+    "saved": "策略配置已保存",
+    "security": {
+      "title": "安全策略",
+      "description": "集中配置密码强度规则、连续登录失败锁定阈值、注册邮箱域名白名单及会话有效期。",
+      "passwordMinLength": "密码最小长度（8-72）",
+      "loginMaxAttempts": "连续失败锁定次数（3-20）",
+      "refreshTTLHours": "会话有效期（小时）",
+      "loginLockBaseSeconds": "首次锁定时长（秒）",
+      "loginLockMaxSeconds": "最大锁定时长（秒）",
+      "complexityTitle": "密码复杂度要求",
+      "requireUppercase": "包含大写字母",
+      "requireLowercase": "包含小写字母",
+      "requireDigit": "包含数字",
+      "requireSymbol": "包含特殊符号",
+      "allowedEmailDomains": "允许注册的邮箱后缀白名单",
+      "allowedEmailDomainsDesc": "同时对账密注册和 OAuth 首次登录自动建号生效，留空表示不限制。",
+      "allowedEmailDomainsPlaceholder": "例如 corp.com",
+      "addDomain": "添加",
+      "allDomainsAllowed": "当前不限制邮箱后缀。"
+    },
+    "storage": {
+      "title": "存储与异步任务策略",
+      "description": "在线调整上传大小上限及导出文件/任务产物的自动过期时间，无需重启服务。",
+      "maxUploadMiB": "最大上传大小（MiB）",
+      "maxAvatarMiB": "最大头像大小（MiB）",
+      "exportTTLHours": "导出文件保留（小时）",
+      "artifactTTLHours": "任务产物保留（小时）"
+    },
+    "retention": {
+      "title": "数据保留策略",
+      "description": "控制后台清理任务保留审计日志和个人通知的天数。",
+      "auditLogDays": "审计日志保留（天，至少 30）",
+      "notificationDays": "个人通知保留（天，至少 7）"
+    },
+    "validation": {
+      "domainInvalid": "请输入明确的合法域名（如 example.com），不支持通配符。",
+      "loginMaxAttemptsRange": "连续失败次数须为 3 至 20 之间的整数。",
+      "loginLockBaseRange": "首次锁定时长须为 10 至 600 秒之间的整数。",
+      "loginLockMaxRange": "最大锁定时长须为 10 至 86400 秒之间的整数。",
+      "loginLockOrder": "最大锁定时长不能小于首次锁定时长。",
+      "refreshTTLRange": "会话有效期须为 1 至 720 小时之间的整数。",
+      "uploadSizeRange": "最大上传大小须在 1 KiB 至 1024 MiB 之间。",
+      "avatarSizeRange": "最大头像大小须在 1 KiB 至 1024 MiB 之间。",
+      "avatarExceedsUpload": "最大头像大小不能超过最大上传大小。",
+      "ttlHoursRange": "保留时长须为 1 至 720 小时之间的整数。",
+      "auditDaysRange": "审计日志保留天数须为 30 至 3650 之间的整数。",
+      "notificationDaysRange": "个人通知保留天数须为 7 至 365 之间的整数。"
     }
   },
   "oauth": {

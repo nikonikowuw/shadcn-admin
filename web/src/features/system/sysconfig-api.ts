@@ -229,6 +229,20 @@ export const sysconfigApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  batchUpsertConfigs: (
+    items: Array<{
+      key: string
+      value: string
+      value_type: ConfigValueType
+      group_name?: string
+      description?: string
+      is_public?: boolean
+    }>
+  ) =>
+    apiRequest<{ items: SysConfigItem[] }>('/configs/batch', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    }).then((res) => res.items),
   deleteConfig: (id: string) =>
     apiRequest<void>(`/configs/${id}`, { method: 'DELETE' }),
 

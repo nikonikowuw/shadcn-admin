@@ -275,6 +275,7 @@
     "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
     "tabs": {
       "parameters": "Parameters",
+      "policies": "Policies",
       "auth": "Auth & OAuth"
     },
     "newConfig": "New Parameter",
@@ -318,6 +319,57 @@
       "numberInvalid": "Please enter a valid finite decimal number.",
       "passwordMinLengthRange": "Password minimum length must be an integer between 8 and 72.",
       "jsonInvalid": "Please enter valid JSON."
+    }
+  },
+  "policies": {
+    "save": "Save Changes",
+    "saved": "Policy settings saved",
+    "security": {
+      "title": "Security Policy",
+      "description": "Configure password strength rules, login failure lockout thresholds, email domain allowlist, and session lifetime.",
+      "passwordMinLength": "Password Min Length (8-72)",
+      "loginMaxAttempts": "Max Failed Logins (3-20)",
+      "refreshTTLHours": "Refresh Session TTL (hours)",
+      "loginLockBaseSeconds": "Initial Lockout (seconds)",
+      "loginLockMaxSeconds": "Max Lockout (seconds)",
+      "complexityTitle": "Password Complexity Requirements",
+      "requireUppercase": "Uppercase letter",
+      "requireLowercase": "Lowercase letter",
+      "requireDigit": "Number",
+      "requireSymbol": "Symbol",
+      "allowedEmailDomains": "Allowed Registration Email Domains",
+      "allowedEmailDomainsDesc": "Applies to both password sign-up and OAuth first-time registration. Leave empty to allow all domains.",
+      "allowedEmailDomainsPlaceholder": "e.g. corp.com",
+      "addDomain": "Add",
+      "allDomainsAllowed": "All email domains are currently allowed."
+    },
+    "storage": {
+      "title": "Storage & Async Task Policy",
+      "description": "Adjust upload size limits and expiration windows for exported files and task artifacts without restarting.",
+      "maxUploadMiB": "Max Upload Size (MiB)",
+      "maxAvatarMiB": "Max Avatar Size (MiB)",
+      "exportTTLHours": "Export File TTL (hours)",
+      "artifactTTLHours": "Task Artifact TTL (hours)"
+    },
+    "retention": {
+      "title": "Data Retention Policy",
+      "description": "Control how long append-only audit logs and personal notifications are kept by background cleanup workers.",
+      "auditLogDays": "Audit Log Retention (days, min 30)",
+      "notificationDays": "Notification Retention (days, min 7)"
+    },
+    "validation": {
+      "domainInvalid": "Enter an explicit valid domain (e.g. example.com), no wildcards.",
+      "loginMaxAttemptsRange": "Max failed logins must be an integer between 3 and 20.",
+      "loginLockBaseRange": "Initial lockout must be an integer between 10 and 600 seconds.",
+      "loginLockMaxRange": "Max lockout must be an integer between 10 and 86400 seconds.",
+      "loginLockOrder": "Max lockout duration must be greater than or equal to initial lockout.",
+      "refreshTTLRange": "Refresh session TTL must be an integer between 1 and 720 hours.",
+      "uploadSizeRange": "Max upload size must be between 1 KiB and 1024 MiB.",
+      "avatarSizeRange": "Max avatar size must be between 1 KiB and 1024 MiB.",
+      "avatarExceedsUpload": "Max avatar size must not exceed max upload size.",
+      "ttlHoursRange": "Retention TTL must be an integer between 1 and 720 hours.",
+      "auditDaysRange": "Audit log retention must be an integer between 30 and 3650 days.",
+      "notificationDaysRange": "Notification retention must be an integer between 7 and 365 days."
     }
   },
   "oauth": {

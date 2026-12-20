@@ -51,6 +51,7 @@ import { ForbiddenError } from '@/features/errors/forbidden'
 import { type SysConfigItem, sysconfigApi } from '../sysconfig-api'
 import { AuthOAuthSettings } from './components/auth-oauth-settings'
 import { ConfigDialog } from './components/config-dialog'
+import { PolicySettings } from './components/policy-settings'
 import {
   SYSTEM_BADGE_CLASS,
   configTypeBadgeClass,
@@ -66,9 +67,9 @@ export function SystemConfigsPage() {
   const canUpdate = usePermission('config:update')
   const canDelete = usePermission('config:delete')
 
-  const [activeTab, setActiveTab] = useState<'parameters' | 'auth'>(
-    'parameters'
-  )
+  const [activeTab, setActiveTab] = useState<
+    'parameters' | 'policies' | 'auth'
+  >('parameters')
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [sorting, setSorting] = useState<SortingState>([])
@@ -368,12 +369,17 @@ export function SystemConfigsPage() {
 
         <Tabs
           value={activeTab}
-          onValueChange={(val) => setActiveTab(val as 'parameters' | 'auth')}
+          onValueChange={(val) =>
+            setActiveTab(val as 'parameters' | 'policies' | 'auth')
+          }
           className='flex flex-1 flex-col gap-4'
         >
           <TabsList className='w-fit'>
             <TabsTrigger value='parameters'>
               {t('system.configs.tabs.parameters')}
+            </TabsTrigger>
+            <TabsTrigger value='policies'>
+              {t('system.configs.tabs.policies')}
             </TabsTrigger>
             <TabsTrigger value='auth'>
               {t('system.configs.tabs.auth')}
@@ -459,6 +465,10 @@ export function SystemConfigsPage() {
             </div>
 
             <DataTablePagination table={table} className='mt-auto' />
+          </TabsContent>
+
+          <TabsContent value='policies'>
+            <PolicySettings configs={items} />
           </TabsContent>
 
           <TabsContent value='auth'>
