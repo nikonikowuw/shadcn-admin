@@ -90,3 +90,30 @@ Topics: [.trellis/spec/frontend/conventions.md](../../spec/frontend/conventions.
 ### Git Commits
 
 (No associated commits)
+
+
+## Session 6: 修复安全审计问题
+<!-- trellis-session: v=3 fp=31768556c1c48ae0 -->
+
+**Date**: 2026-08-17
+**Task**: 修复安全审计问题
+**Branch**: `main`
+
+### Summary
+
+修复初始化重开、跨副本 RBAC 与登录锁定、S3 明文端点、邮箱域名 JSON null、密码 Unicode 长度、API Key 使用时间写入及无用 Axios 依赖问题。
+Topics: [.trellis/spec/backend/auth-security.md](../../spec/backend/auth-security.md), [.trellis/spec/backend/database.md](../../spec/backend/database.md), [.trellis/spec/frontend/conventions.md](../../spec/frontend/conventions.md), [.trellis/research/multi-replica-observability.md](../../research/multi-replica-observability.md)
+
+### Main Changes
+
+- 新增 PostgreSQL 初始化完成标记、共享 RBAC 版本和哈希登录失败记录；限制权限缓存容量并校验用户 active 状态。
+- 生产 S3 endpoint 强制 HTTPS，邮箱域名配置拒绝 null/非数组 JSON；API Key last_used_at 每分钟最多写一次且写入失败不影响认证。
+- 所有密码表单按 Unicode 码点计数并读取动态策略；移除未使用 Axios 并更新 pnpm 锁文件。
+
+### Git Commits
+
+(No associated commits)
+
+### Testing
+
+- 未运行测试或构建；执行 sqlc generate、gofmt、Prettier 格式化与 git diff --check。
