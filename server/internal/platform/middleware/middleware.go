@@ -362,6 +362,19 @@ func NewPGSharedRateLimiter(ctx context.Context, pool *pgxpool.Pool, rps float64
 	}
 }
 
+// NewPGSharedRateLimiterWithoutCleanup shares the PostgreSQL token bucket table
+// without starting another cleanup loop when another limiter in the process already prunes it.
+func NewPGSharedRateLimiterWithoutCleanup(pool *pgxpool.Pool, rps float64, burst int, resolver *IPResolver, log *slog.Logger) *RateLimiter {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &RateLimiter{
+		resolver: resolver,
+		backend:  newPGTokenBucketBackend(pool, rps, burst, log),
+		log:      log,
+	}
+}
+
 // WithMetrics attaches Prometheus counters (429 responses) to the limiter.
 func (rl *RateLimiter) WithMetrics(m *metrics.Metrics) *RateLimiter {
 	rl.metrics = m

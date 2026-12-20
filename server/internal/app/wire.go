@@ -138,11 +138,12 @@ func wire(
 	})
 	mcpAuthMW := mcp.AuthenticateMCP(jwtMgr, ident.apikeySvc, res)
 
-	rateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, "")
+	rateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, "", true)
 	if err != nil {
 		return nil, err
 	}
-	authRateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.AuthRateLimitRPS, cfg.Server.AuthRateLimitBurst, "auth:")
+	// Auth endpoints share the same PostgreSQL bucket table, so only the primary limiter runs cleanup.
+	authRateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.AuthRateLimitRPS, cfg.Server.AuthRateLimitBurst, "auth:", false)
 	if err != nil {
 		return nil, err
 	}
@@ -206,12 +207,16 @@ func wireRateLimiter(
 	rps float64,
 	burst int,
 	keyPrefix string,
+	runPGCleanup bool,
 ) (*middleware.RateLimiter, error) {
 	switch cfg.Server.RateLimitBackend {
 	case "postgres":
-		limiter := middleware.NewPGSharedRateLimiter(
-			ctx, pool, rps, burst, ipResolver, log,
-		)
+		var limiter *middleware.RateLimiter
+		if runPGCleanup {
+			limiter = middleware.NewPGSharedRateLimiter(ctx, pool, rps, burst, ipResolver, log)
+		} else {
+			limiter = middleware.NewPGSharedRateLimiterWithoutCleanup(pool, rps, burst, ipResolver, log)
+		}
 		return limiter.WithKeyPrefix(keyPrefix).WithMetrics(m), nil
 	case "", "memory":
 		limiter := middleware.NewRateLimiter(ctx, rps, burst, ipResolver)

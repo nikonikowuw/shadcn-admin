@@ -165,26 +165,39 @@ func (p sysconfigPolicy) AllowedEmailDomains(ctx context.Context) ([]string, err
 	return values, nil
 }
 
+func (p sysconfigPolicy) lookupInt(ctx context.Context, key string, minVal, maxVal, fallback int) int {
+	n, found, err := p.svc.LookupInt(ctx, key)
+	if err != nil {
+		if p.log != nil {
+			p.log.WarnContext(ctx, "failed to load "+key, slog.Any("error", err))
+		}
+		return fallback
+	}
+	if found && n >= minVal && n <= maxVal {
+		return n
+	}
+	return fallback
+}
+
+func (p sysconfigPolicy) lookupInt64(ctx context.Context, key string, minVal, maxVal, fallback int64) int64 {
+	n, found, err := p.svc.LookupInt64(ctx, key)
+	if err != nil {
+		if p.log != nil {
+			p.log.WarnContext(ctx, "failed to load "+key, slog.Any("error", err))
+		}
+		return fallback
+	}
+	if found && n >= minVal && n <= maxVal {
+		return n
+	}
+	return fallback
+}
+
 func (p sysconfigPolicy) LoginGuardPolicy(ctx context.Context) auth.LoginGuardPolicy {
 	out := auth.LoginGuardPolicy{
-		MaxAttempts: 5,
-		BaseDelay:   30 * time.Second,
-		MaxDelay:    15 * time.Minute,
-	}
-	if n, found, err := p.svc.LookupInt(ctx, "security.login_max_attempts"); err == nil && found && n >= 3 && n <= 20 {
-		out.MaxAttempts = n
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load security.login_max_attempts", slog.Any("error", err))
-	}
-	if sec, found, err := p.svc.LookupInt(ctx, "security.login_lock_base_seconds"); err == nil && found && sec >= 10 && sec <= 600 {
-		out.BaseDelay = time.Duration(sec) * time.Second
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load security.login_lock_base_seconds", slog.Any("error", err))
-	}
-	if sec, found, err := p.svc.LookupInt(ctx, "security.login_lock_max_seconds"); err == nil && found && sec >= 10 && sec <= 86400 {
-		out.MaxDelay = time.Duration(sec) * time.Second
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load security.login_lock_max_seconds", slog.Any("error", err))
+		MaxAttempts: p.lookupInt(ctx, "security.login_max_attempts", 3, 20, 5),
+		BaseDelay:   time.Duration(p.lookupInt(ctx, "security.login_lock_base_seconds", 10, 600, 30)) * time.Second,
+		MaxDelay:    time.Duration(p.lookupInt(ctx, "security.login_lock_max_seconds", 10, 86400, 900)) * time.Second,
 	}
 	if out.MaxDelay < out.BaseDelay {
 		out.MaxDelay = out.BaseDelay
@@ -197,10 +210,8 @@ func (p sysconfigPolicy) RefreshTokenTTL(ctx context.Context) time.Duration {
 	if p.cfg != nil && p.cfg.Auth.RefreshTokenTTL > 0 {
 		fallback = p.cfg.Auth.RefreshTokenTTL
 	}
-	if hours, found, err := p.svc.LookupInt(ctx, "auth.refresh_token_ttl_hours"); err == nil && found && hours >= 1 && hours <= 720 {
+	if hours := p.lookupInt(ctx, "auth.refresh_token_ttl_hours", 1, 720, 0); hours > 0 {
 		return time.Duration(hours) * time.Hour
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load auth.refresh_token_ttl_hours", slog.Any("error", err))
 	}
 	return fallback
 }
@@ -227,23 +238,13 @@ func (p sysconfigPolicy) StorageLimits(ctx context.Context) storage.DynamicLimit
 			limits.DefaultExportTTL = p.cfg.Storage.DefaultExportTTL
 		}
 	}
-	if n, found, err := p.svc.LookupInt64(ctx, "storage.max_upload_bytes"); err == nil && found && n >= 1024 && n <= 1<<30 {
-		limits.MaxUploadBytes = n
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load storage.max_upload_bytes", slog.Any("error", err))
-	}
-	if n, found, err := p.svc.LookupInt64(ctx, "storage.max_avatar_bytes"); err == nil && found && n >= 1024 && n <= 1<<30 {
-		limits.MaxAvatarBytes = n
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load storage.max_avatar_bytes", slog.Any("error", err))
-	}
+	limits.MaxUploadBytes = p.lookupInt64(ctx, "storage.max_upload_bytes", 1024, 1<<30, limits.MaxUploadBytes)
+	limits.MaxAvatarBytes = p.lookupInt64(ctx, "storage.max_avatar_bytes", 1024, 1<<30, limits.MaxAvatarBytes)
 	if limits.MaxAvatarBytes > limits.MaxUploadBytes {
 		limits.MaxAvatarBytes = limits.MaxUploadBytes
 	}
-	if hours, found, err := p.svc.LookupInt(ctx, "storage.default_export_ttl_hours"); err == nil && found && hours >= 1 && hours <= 720 {
+	if hours := p.lookupInt(ctx, "storage.default_export_ttl_hours", 1, 720, 0); hours > 0 {
 		limits.DefaultExportTTL = time.Duration(hours) * time.Hour
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load storage.default_export_ttl_hours", slog.Any("error", err))
 	}
 	return limits
 }
@@ -253,30 +254,20 @@ func (p sysconfigPolicy) TaskArtifactTTL(ctx context.Context) time.Duration {
 	if p.cfg != nil && p.cfg.Task.ArtifactTTL > 0 {
 		fallback = p.cfg.Task.ArtifactTTL
 	}
-	if hours, found, err := p.svc.LookupInt(ctx, "task.artifact_ttl_hours"); err == nil && found && hours >= 1 && hours <= 720 {
+	if hours := p.lookupInt(ctx, "task.artifact_ttl_hours", 1, 720, 0); hours > 0 {
 		return time.Duration(hours) * time.Hour
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load task.artifact_ttl_hours", slog.Any("error", err))
 	}
 	return fallback
 }
 
 func (p sysconfigPolicy) AuditLogRetention(ctx context.Context) time.Duration {
-	if days, found, err := p.svc.LookupInt(ctx, "retention.audit_log_days"); err == nil && found && days >= 30 && days <= 3650 {
-		return time.Duration(days) * 24 * time.Hour
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load retention.audit_log_days", slog.Any("error", err))
-	}
-	return 90 * 24 * time.Hour
+	days := p.lookupInt(ctx, "retention.audit_log_days", 30, 3650, 90)
+	return time.Duration(days) * 24 * time.Hour
 }
 
 func (p sysconfigPolicy) NotificationRetention(ctx context.Context) time.Duration {
-	if days, found, err := p.svc.LookupInt(ctx, "retention.notification_days"); err == nil && found && days >= 7 && days <= 365 {
-		return time.Duration(days) * 24 * time.Hour
-	} else if err != nil && p.log != nil {
-		p.log.WarnContext(ctx, "failed to load retention.notification_days", slog.Any("error", err))
-	}
-	return notification.DefaultRetentionDays * 24 * time.Hour
+	days := p.lookupInt(ctx, "retention.notification_days", 7, 365, notification.DefaultRetentionDays)
+	return time.Duration(days) * 24 * time.Hour
 }
 
 func formatSessionTTL(d time.Duration) string {

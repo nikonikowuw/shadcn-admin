@@ -15,7 +15,10 @@ import (
 	"tianshu/server/internal/platform/database"
 )
 
-const superAdminRoleCode = "super_admin"
+const (
+	superAdminRoleCode       = "super_admin"
+	seedAdvisoryLockID int64 = 0x7469616e736875 // "tianshu" ASCII bytes
+)
 
 type seedPerm struct {
 	code      string
@@ -40,6 +43,11 @@ type seedDefaults struct {
 // and default system parameters/dictionaries.
 func seedRBAC(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, defaults seedDefaults) error {
 	return database.WithTx(ctx, pool, func(tx pgx.Tx) error {
+		// Serialize concurrent replica startups so check-then-insert seed helpers cannot race on unique indexes.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, seedAdvisoryLockID); err != nil {
+			return fmt.Errorf("acquire seed advisory lock: %w", err)
+		}
+
 		if _, err := ensureSuperAdminRole(ctx, tx); err != nil {
 			return err
 		}

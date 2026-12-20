@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -393,5 +395,116 @@ func TestMetricsEndpointDisabledWhenConfigured(t *testing.T) {
 	a.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected /metrics 404 when disabled, got %d", rec.Code)
+	}
+}
+
+func TestRunKeepsWorkersAliveUntilHTTPShutdownCompletes(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve free port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if closeErr := ln.Close(); closeErr != nil {
+		t.Fatalf("release reserved port: %v", closeErr)
+	}
+
+	cat, err := i18n.NewDefaultCatalog()
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	workerExited := make(chan struct{})
+
+	slowModule := testModuleFunc(func(r chi.Router) {
+		r.Get("/slow", func(w http.ResponseWriter, _ *http.Request) {
+			close(entered)
+			<-release
+			w.WriteHeader(http.StatusOK)
+		})
+	})
+
+	cfg := config.Default()
+	cfg.Server.Host = "127.0.0.1"
+	cfg.Server.Port = port
+	cfg.Server.ShutdownTimeout = 5 * time.Second
+
+	a := app.NewWithDependencies(&app.Dependencies{
+		Config:  cfg,
+		Logger:  newDiscardLogger(),
+		Pinger:  stubPinger{},
+		Catalog: cat,
+		Modules: []app.RouteRegistrar{slowModule},
+		Workers: []app.Worker{
+			func(ctx context.Context) {
+				<-ctx.Done()
+				close(workerExited)
+			},
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- a.Run(ctx)
+	}()
+
+	reqErrCh := make(chan error, 1)
+	go func() {
+		client := &http.Client{Timeout: 5 * time.Second}
+		target := "http://" + cfg.Server.Address() + "/api/v1/slow"
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			resp, reqErr := client.Get(target)
+			if reqErr == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					reqErrCh <- errors.New("unexpected status: " + resp.Status)
+					return
+				}
+				reqErrCh <- nil
+				return
+			}
+			if time.Now().After(deadline) {
+				reqErrCh <- reqErr
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	select {
+	case <-entered:
+	case runErr := <-runDone:
+		t.Fatalf("app.Run exited before handler started: %v", runErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for slow handler to start")
+	}
+
+	cancel()
+
+	// Workers must stay alive while server.Shutdown is still draining the in-flight request.
+	select {
+	case <-workerExited:
+		close(release)
+		t.Fatal("worker exited before in-flight HTTP request completed during shutdown")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(release)
+
+	if reqErr := <-reqErrCh; reqErr != nil {
+		t.Fatalf("in-flight request failed during shutdown: %v", reqErr)
+	}
+	if runErr := <-runDone; runErr != nil {
+		t.Fatalf("app.Run returned error on clean shutdown: %v", runErr)
+	}
+	select {
+	case <-workerExited:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not exit after HTTP shutdown completed")
 	}
 }

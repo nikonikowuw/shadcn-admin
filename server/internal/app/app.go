@@ -173,7 +173,9 @@ func (a *App) Close() {
 // Run starts background workers, the River task runtime, and the HTTP server,
 // then shuts down gracefully in dependency order when ctx is cancelled.
 func (a *App) Run(ctx context.Context) error {
-	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	// Detach background workers from ctx so audit draining and listeners stay alive
+	// until server.Shutdown and taskRuntime.Stop complete; cancelWorkers fires after both.
+	workerCtx, cancelWorkers := context.WithCancel(context.WithoutCancel(ctx))
 	var wg sync.WaitGroup
 	for _, w := range a.workers {
 		wg.Add(1)
@@ -184,7 +186,9 @@ func (a *App) Run(ctx context.Context) error {
 	}
 
 	if a.taskRuntime != nil {
-		if err := a.taskRuntime.Start(workerCtx); err != nil {
+		// River uses SoftStopTimeout to detach active job execution from ctx, so
+		// passing ctx triggers a graceful soft stop on shutdown without aborting jobs.
+		if err := a.taskRuntime.Start(ctx); err != nil {
 			cancelWorkers()
 			wg.Wait()
 			a.Close()
