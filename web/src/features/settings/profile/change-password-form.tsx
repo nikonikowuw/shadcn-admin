@@ -39,13 +39,16 @@ function createChangePasswordSchema(
       new_password: z
         .string()
         .min(1, t('settings.security.validation.newPasswordRequired'))
-        .min(
-          passwordMinLength,
-          t('settings.security.validation.newPasswordMin', {
+        .refine((value) => Array.from(value).length >= passwordMinLength, {
+          message: t('settings.security.validation.newPasswordMin', {
             min: passwordMinLength,
-          })
-        )
-        .max(72, t('settings.security.validation.newPasswordMax', { max: 72 }))
+          }),
+        })
+        .refine((value) => Array.from(value).length <= 72, {
+          message: t('settings.security.validation.newPasswordMax', {
+            max: 72,
+          }),
+        })
         .superRefine((val, ctx) => {
           applyPasswordPolicyIssues(
             val,

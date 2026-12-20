@@ -8,6 +8,11 @@ import { Loader2, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  type PasswordPolicyValues,
+  applyPasswordPolicyIssues,
+  usePublicConfigs,
+} from '@/hooks/use-public-configs'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -30,7 +35,7 @@ import { handleAuthFormError, setupSystem } from '../api'
 import { AuthLayout } from '../auth-layout'
 import { useAuthPageGuard } from '../use-setup-guard'
 
-function createSetupSchema(t: TFunction) {
+function createSetupSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
   return z.object({
     email: z.email({
       error: (iss) =>
@@ -46,8 +51,22 @@ function createSetupSchema(t: TFunction) {
     password: z
       .string()
       .min(1, t('auth.validation.passwordRequired'))
-      .min(8, t('auth.validation.passwordMin', { min: 8 }))
-      .max(72, t('auth.validation.passwordMax', { max: 72 })),
+      .refine((value) => Array.from(value).length >= passwordPolicy.minLength, {
+        message: t('auth.validation.passwordMin', {
+          min: passwordPolicy.minLength,
+        }),
+      })
+      .refine((value) => Array.from(value).length <= 72, {
+        message: t('auth.validation.passwordMax', { max: 72 }),
+      })
+      .superRefine((value, ctx) => {
+        applyPasswordPolicyIssues(
+          value,
+          passwordPolicy,
+          (message) => ctx.addIssue({ code: 'custom', message }),
+          t
+        )
+      }),
   })
 }
 
@@ -58,13 +77,17 @@ export function Setup() {
   const navigate = useNavigate()
   const login = useAuthStore((s) => s.auth.login)
   const [isLoading, setIsLoading] = useState(false)
+  const { passwordPolicy } = usePublicConfigs()
 
   useAuthPageGuard({
     redirectWhenInitialized: true,
     setupTarget: '/sign-in',
   })
 
-  const formSchema = useMemo(() => createSetupSchema(t), [t])
+  const formSchema = useMemo(
+    () => createSetupSchema(t, passwordPolicy),
+    [t, passwordPolicy]
+  )
 
   const form = useForm<SetupFormValues>({
     resolver: zodResolver(formSchema),

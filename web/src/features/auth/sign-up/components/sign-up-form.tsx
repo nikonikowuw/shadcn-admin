@@ -48,11 +48,12 @@ function createSignUpSchema(
       password: z
         .string()
         .min(1, t('auth.validation.passwordRequired'))
-        .min(
-          passwordMinLength,
-          t('auth.validation.passwordMin', { min: passwordMinLength })
-        )
-        .max(72, t('auth.validation.passwordMax', { max: 72 }))
+        .refine((value) => Array.from(value).length >= passwordMinLength, {
+          message: t('auth.validation.passwordMin', { min: passwordMinLength }),
+        })
+        .refine((value) => Array.from(value).length <= 72, {
+          message: t('auth.validation.passwordMax', { max: 72 }),
+        })
         .superRefine((val, ctx) => {
           applyPasswordPolicyIssues(
             val,

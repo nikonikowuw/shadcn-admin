@@ -58,11 +58,14 @@ function createUserSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
     password: z
       .string()
       .min(1, t('system.users.validation.passwordRequired'))
-      .min(
-        passwordMinLength,
-        t('system.users.validation.passwordMin', { min: passwordMinLength })
-      )
-      .max(72, t('system.users.validation.passwordMax', { max: 72 }))
+      .refine((value) => Array.from(value).length >= passwordMinLength, {
+        message: t('system.users.validation.passwordMin', {
+          min: passwordMinLength,
+        }),
+      })
+      .refine((value) => Array.from(value).length <= 72, {
+        message: t('system.users.validation.passwordMax', { max: 72 }),
+      })
       .superRefine((val, ctx) => {
         applyPasswordPolicyIssues(
           val,
@@ -539,11 +542,14 @@ function resetPasswordSchema(
       new_password: z
         .string()
         .min(1, t('system.users.validation.passwordRequired'))
-        .min(
-          passwordMinLength,
-          t('system.users.validation.passwordMin', { min: passwordMinLength })
-        )
-        .max(72, t('system.users.validation.passwordMax', { max: 72 }))
+        .refine((value) => Array.from(value).length >= passwordMinLength, {
+          message: t('system.users.validation.passwordMin', {
+            min: passwordMinLength,
+          }),
+        })
+        .refine((value) => Array.from(value).length <= 72, {
+          message: t('system.users.validation.passwordMax', { max: 72 }),
+        })
         .superRefine((val, ctx) => {
           applyPasswordPolicyIssues(
             val,
