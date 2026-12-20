@@ -11,6 +11,7 @@ export const Route = createFileRoute('/_authenticated/system/configs')({
   component: SystemConfigsRoute,
 })
 
+// eslint-disable-next-line react-refresh/only-export-components -- TanStack Router binds this route-local component to the exported route.
 function SystemConfigsRoute() {
   const { tab } = Route.useSearch()
   const navigate = Route.useNavigate()

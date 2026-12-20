@@ -51,8 +51,9 @@ import {
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard, usePermission } from '@/components/permission-guard'
+import { PermissionGuard } from '@/components/permission-guard'
 import { Search } from '@/components/search'
+import { usePermission } from '@/components/use-permission'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { sysconfigApi, type DictItem } from '../sysconfig-api'
 import { DictItemDialog } from './components/dict-dialogs'
@@ -244,6 +245,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
       : []),
   ]
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const itemsTable = useReactTable({
     data: itemsQuery.data ?? [],
     columns: itemColumns,

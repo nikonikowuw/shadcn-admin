@@ -1,12 +1,5 @@
 import type { ReactNode } from 'react'
-import { useAuthStore } from '@/stores/auth-store'
-
-export function usePermission(code: string): boolean {
-  const user = useAuthStore((state) => state.auth.user)
-  if (!user) return false
-  if (user.roles?.includes('super_admin')) return true
-  return user.permissions?.includes(code) ?? false
-}
+import { usePermission } from '@/components/use-permission'
 
 export function PermissionGuard({
   code,

@@ -22,6 +22,7 @@ export const Route = createFileRoute('/_authenticated/system/audit-logs')({
   component: AuditLogsRoute,
 })
 
+// eslint-disable-next-line react-refresh/only-export-components -- TanStack Router binds this route-local component to the exported route.
 function AuditLogsRoute() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()

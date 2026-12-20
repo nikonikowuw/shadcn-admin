@@ -333,6 +333,7 @@ export function LoginLogsTable({
     },
   ]
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const table = useReactTable({
     data: query.data?.items ?? [],
     columns,

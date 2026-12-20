@@ -61,8 +61,9 @@ import {
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard, usePermission } from '@/components/permission-guard'
+import { PermissionGuard } from '@/components/permission-guard'
 import { Search } from '@/components/search'
+import { usePermission } from '@/components/use-permission'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { systemApi, type UserItem, type UserSortBy } from '../api'
 import {
@@ -606,6 +607,7 @@ function SystemUsersContent() {
       : []),
   ]
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const table = useReactTable({
     data: usersQuery.data?.items ?? [],
     columns,

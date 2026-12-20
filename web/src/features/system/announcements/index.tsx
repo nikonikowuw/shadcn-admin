@@ -76,8 +76,9 @@ import {
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
-import { PermissionGuard, usePermission } from '@/components/permission-guard'
+import { PermissionGuard } from '@/components/permission-guard'
 import { Search } from '@/components/search'
+import { usePermission } from '@/components/use-permission'
 import { notificationKeys } from '@/features/notifications/api'
 import {
   type AnnouncementItem,
@@ -590,6 +591,7 @@ export function SystemAnnouncementsPage() {
     },
   ]
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const table = useReactTable({
     data: listQuery.data?.items ?? [],
     columns,

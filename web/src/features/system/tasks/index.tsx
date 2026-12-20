@@ -51,8 +51,8 @@ import {
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
-import { usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
+import { usePermission } from '@/components/use-permission'
 import {
   type AsyncTaskDTO,
   type AsyncTaskSortBy,
@@ -407,6 +407,7 @@ export function SystemTasksPage() {
     },
   ]
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const table = useReactTable({
     data: tasksQuery.data?.items ?? [],
     columns,

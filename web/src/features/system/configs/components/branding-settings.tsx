@@ -21,7 +21,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { BrandLogo } from '@/components/brand-logo'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { usePermission } from '@/components/permission-guard'
+import { usePermission } from '@/components/use-permission'
 import { type SysConfigItem, sysconfigApi } from '../../sysconfig-api'
 
 interface BrandingSettingsProps {

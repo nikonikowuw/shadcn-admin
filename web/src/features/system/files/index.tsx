@@ -71,8 +71,8 @@ import {
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
-import { usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
+import { usePermission } from '@/components/use-permission'
 import {
   batchDeleteFiles,
   deleteFile,
@@ -554,6 +554,7 @@ export function SystemFilesPage() {
     [canDownloadAll, canManage, currentUserId, downloadingId, handleDownload, t]
   )
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's table instance is intentionally excluded from compiler memoization.
   const table = useReactTable({
     data: filesQuery.data?.items ?? [],
     columns,

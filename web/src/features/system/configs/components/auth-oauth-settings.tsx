@@ -42,7 +42,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { OAuthProviderIcon } from '@/components/oauth-provider-icon'
-import { usePermission } from '@/components/permission-guard'
+import { usePermission } from '@/components/use-permission'
 import {
   OAUTH_ADMIN_QUERY_KEY,
   type OAuthProviderAdminItem,
