@@ -1,6 +1,6 @@
 # API 契约与全链路统一错误处理
 
-> 状态：前后端 5 层全链路统一错误处理、纯 HTTP 状态码契约与 `X-Request-ID` 响应头已在阶段 1–3 落地验证。
+> 状态：已落地（纯 HTTP 状态码契约、`X-Request-ID` 响应头、前后端 5 层统一错误处理、运维端点与无状态 `/mcp` 契约）。
 
 ## 1. HTTP 响应与状态码契约
 
@@ -36,28 +36,24 @@
 ## 2. 错误码规范
 
 - 业务错误码采用 `SCREAMING_SNAKE_CASE` 语义化字符串（如 `VALIDATION_FAILED`、`AUTH_TOKEN_EXPIRED`、`AUTH_INVALID_CREDENTIALS`、`RESOURCE_NOT_FOUND`、`RESOURCE_CONFLICT`、`INTERNAL_ERROR`）。
-- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`USER_*`、`ROLE_*`、`PERMISSION_*`、`AUDIT_LOG_*`、`API_KEY_*`、`TASK_*`、`FILE_*`、`CONFIG_*`、`DICT_*`、`NOTIFICATION_*`、`ANNOUNCEMENT_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
-- 模块专属错误码词条由模块自身持有并内嵌（`server/internal/modules/<domain>/locales/`），不得写入 `server/internal/platform/i18n/locales/`；模块导出 `LocaleBundles()`，由 `server/internal/app` 装配阶段显式合并进统一 `i18n.Catalog`，同 locale 重复 Key 启动期 fail-fast。
+- 模块专属错误码以模块名为前缀（如 `AUTH_*`、`USER_*`、`ROLE_*`、`PERMISSION_*`、`AUDIT_*`、`API_KEY_*`、`TASK_*`、`FILE_*`、`CONFIG_*`、`DICT_*`、`NOTIFICATION_*`、`ANNOUNCEMENT_*`），避免跨模块冲突，并直接作为前端 i18n 映射 Key。
+- 模块错误码词条的目录归属、内嵌合并与启动期重复 Key 检查见 [frontend/i18n.md](../frontend/i18n.md)。
 
 ## 3. 全链路 5 层统一错误处理
 
 1. **错误模型层（`server/internal/platform/apperr`）**：定义统一 `AppError`，包含 `HTTPStatus`、`Code`、`Message`（对外安全文案）、`Details`（字段级校验明细）与 `Cause`（内部原始 error，禁止序列化输出）。
-2. **数据层映射（`server/internal/platform/database`）**：通过 `MapError` 统一翻译数据库错误——`pgx.ErrNoRows` 映射为 `404`、`23505`（唯一约束冲突）映射为 `409`、`23503`（外键冲突）映射为 `400/409`、`22P02`（非法输入格式）映射为 `400`。禁止将原始 SQL、表名或约束名泄露给客户端。
+2. **数据层映射（`server/internal/platform/database`）**：通过 `MapError` 统一翻译数据库错误——`pgx.ErrNoRows` 映射为 `404`、`23505`（唯一约束冲突）映射为 `409`、`23503`（外键冲突）映射为 `409`、`23514`（CHECK 约束冲突）映射为 `422 VALIDATION_FAILED`、`22P02`（非法输入格式）映射为 `400`。禁止将原始 SQL、表名或约束名泄露给客户端。
 3. **参数校验层（`server/internal/platform/httpx`）**：`BindJSON` / `BindQuery` 将 `validator/v10` 错误统一转换为 `422` + `VALIDATION_FAILED` + 结构化 `details`。
 4. **HTTP 统一收口、多语言渲染与脱敏（`httpx.Wrap` + `Recover` + `Locale` 中间件）**：
-   - 中间件解析请求头 `Accept-Language`（默认回退 `en-US`）写入 `r.Context()`；`httpx.Wrap` 按 `error.code` 与上下文语言通过 `server/internal/platform/i18n` 渲染对应语言的 `message` 返回（平台通用词条与各模块内嵌词条在 `app` 装配阶段合并为同一 `Catalog`）。
+   - 中间件解析请求头 `Accept-Language`（默认回退 `en-US`）写入 `r.Context()`；`httpx.Wrap` 按 `error.code` 与上下文语言通过 `server/internal/platform/i18n` 渲染对应语言的 `message` 返回。
    - 已知 `4xx` `AppError`：记录 `slog.Warn`（含 `request_id`、`code`），返回对应语言的安全 `message` 与 `details`。
    - 未知错误、`5xx` 与 `panic`：记录 `slog.Error`（含完整 `Cause` 与堆栈），对客户端强制脱敏，仅返回 `{ "code": "INTERNAL_ERROR", "message": "<按请求语言渲染的通用服务错误文案>" }`（配合 `X-Request-ID` 响应头）。
-5. **前端统一接招（`web/src/lib/` + `ErrorBoundary`）**：
-   - `apiClient` 每次请求自动携带 `Accept-Language` 请求头（与当前 `react-i18next` 语言同步）；直接解析 `2xx` JSON（`204` 返回 `undefined`）；非 `2xx` 从响应体读取 `{ code, message, details? }` 并从 `X-Request-ID` 响应头提取 `requestId`，统一抛出强类型 `ApiError(status, code, message, details, requestId)`。
-   - 展示错误提示时，前端优先按 `code` 查找本地字典；若漏配新 `code`，直接使用后端按请求语言返回的 `message` 作为 fallback。
-   - `401` 交由 Single-Flight 并发刷新锁处理（登录与刷新接口本身除外）。
-   - TanStack Query 全局 `QueryCache` / `MutationCache` `onError` 默认弹出带 `requestId`（源自 `X-Request-ID` 头）的统一 Toast；表单自行处理 `VALIDATION_FAILED` 字段回显时不重复弹全局 Toast。
-   - 顶层 React `ErrorBoundary` 兜底渲染异常，禁止白屏崩溃。
+5. **前端统一接招（`web/src/lib/` + `AppErrorBoundary`）**：
+   - `apiClient` 负责自动携带 `Accept-Language`、将非 `2xx` 统一封装为 `ApiError`（含 `X-Request-ID`）并执行 `401` Single-Flight 刷新；TanStack Query 全局 `QueryCache` / `MutationCache` 负责去重 Toast 提示与字典 fallback，顶层 `AppErrorBoundary` 兜底渲染异常。具体契约见 [frontend/conventions.md](../frontend/conventions.md) 与 [frontend/i18n.md](../frontend/i18n.md)。
 
 ## 4. 运维端点契约
 
-- `/healthz`、`/readyz`、`/metrics` 均挂载在 `/api/v1` 之外，不经过 `RateLimiter`、`AuditMW`、`CORS` 之外的 API 中间件链，也不写入审计日志；`AccessLog` 对它们降级为 Debug 级。
+- `/healthz`、`/readyz`、`/metrics` 均挂载在 `/api/v1` 之外，经过全局基础中间件（含 `RequestID`、`Locale`、`Metrics`、`AccessLogWithIP`、`Recover`、`CORS`），不经过 `/api/v1` 内的 `RateLimiter` 与 `AuditMW`，也不写入审计日志；`AccessLog` 仅对状态码 `< 400` 的探针/抓取请求降级为 Debug 级（`4xx`/`5xx` 仍记录为 Info）。
 - `GET /metrics` 输出 Prometheus 文本格式（无 JSON 信封），`server.metrics_enabled=false` 时不注册该路由（回退为 SPA/404）。配置 `server.metrics_token` 后必须携带 `Authorization: Bearer <token>`，否则返回 401（纯文本 `unauthorized`，带 `WWW-Authenticate: Bearer`）。抓取请求自身不计入 `tianshu_http_requests_total`。
 
 ## 5. `/mcp` Streamable HTTP 契约

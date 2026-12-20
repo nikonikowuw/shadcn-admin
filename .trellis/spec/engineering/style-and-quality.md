@@ -11,10 +11,11 @@
   - 禁止 `server/internal/platform/...` 反向 import `server/internal/modules/...`。
   - 禁止业务代码使用标准库 `log`（强制 `log/slog`）。
   - 禁止引入已淘汰驱动 `github.com/lib/pq`。
+  - 禁止使用 `math/rand`（安全相关场景用 `crypto/rand`，非安全场景用 `math/rand/v2`）。
 
 ## 2. 前端 Style 与静态检查
 
-- 使用 **`ESLint`**（`web/eslint.config.js`）与 **`Prettier`**（`web/.prettierrc`）执行 Lint、Format 与 Import 排序，配合 `knip` 检查未使用导出与依赖。
+- 使用 **`ESLint`**（`web/eslint.config.js`）与 **`Prettier`**（`web/.prettierrc`）执行 Lint、Format 与 Import 排序；按需手动运行 `pnpm --dir web run knip` 排查未使用导出与依赖（未纳入 `make check` 与 CI）。
 - `web/tsconfig.app.json` 启用严格类型检查（`strict: true`、`noUnusedLocals`、`noUnusedParameters`、`noFallthroughCasesInSwitch`）。
 - 仓库根目录提供 `.editorconfig` 统一跨编辑器缩进与 LF 换行规范。
 
@@ -38,5 +39,5 @@
 ## 5. 本地 Git Hook 与 CI
 
 - **本地 pre-commit Hook**（`.githooks/pre-commit`，通过 `make hooks` 启用）：提交时仅执行毫秒级格式与 Lint 检查，不阻塞日常提交；重测试与全量构建留给 `make check` 与远程 CI。
-- **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并执行完整 `make check` 与 `make build`。
+- **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并依次执行 `make check`、`make test-int`、`make vuln`、`make build` 与 `docker build`。
 - **AI 协作护栏**：仓库内置派生项目 `AGENTS.md`，要求每次代码改动交付前必须通过 `make check`。

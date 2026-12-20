@@ -8,5 +8,5 @@
 | Backend      | [backend/index.md](./backend/index.md)           | Go 垂直切片分层、`chi`+`httpx`、`koanf/v2`、`sqlc`+`pgx/v5`+`goose`、认证与安全 |
 | Frontend     | [frontend/index.md](./frontend/index.md)         | React+Vite+TS+`shadcn/ui`+TanStack Query、401 Single-Flight 锁、中英双语 i18n   |
 | Engineering  | [engineering/index.md](./engineering/index.md)   | Go/前端 Style 校验、`depguard` 边界守卫、测试分层、`Makefile` 入口、Git Commit、Hook 与 CI |
-| Workflow     | [workflow/index.md](./workflow/index.md)         | Code Review 分级阻断标准、5 维检查清单与评审交付纪律                                       |
+| Workflow     | [workflow/index.md](./workflow/index.md)         | Code Review 分级阻断标准、4 维必查清单与评审交付纪律                                       |
 | Guides       | [guides/index.md](./guides/index.md)             | mini-trellis 记忆层与会话规范                                                              |

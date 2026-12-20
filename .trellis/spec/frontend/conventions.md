@@ -1,16 +1,16 @@
 # 前端架构与工程规范
 
-> 状态：前端基础规范已落地；数据字典类型列表与字典项子路由已实现，待验证（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 单测 + `-tags embed_web` 单二进制嵌入）。
+> 状态：已落地（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 浏览器模式单测 + `-tags embed_web` 单二进制嵌入）。
 
 ## 1. 核心技术栈与目录组织
 
 - **栈锁定**：React + Vite + TypeScript + Tailwind CSS + `shadcn/ui` + TanStack Router + TanStack Query + Zustand。
-- **按特性组织**：业务代码放在 `web/src/features/<domain>/`（与 `server/internal/modules/<domain>/` 镜像对应），基础组件源码保留在 `web/src/components/ui/`（透明可修改，不绑死黑盒组件库）。
+- **按特性组织**：业务代码放在 `web/src/features/` 下（顶层按 `auth`、`dashboard`、`notifications`、`settings`、`system`、`errors` 划分；后台管理子功能统一归入 `web/src/features/system/<subfeature>/` 并共用 `web/src/features/system/locales/`，个人 API Key 归入 `settings/`）；基础组件源码保留在 `web/src/components/ui/`（透明可修改，不绑死黑盒组件库）。
 - **基础体验开箱内置**：全局布局壳、暗黑模式切换、语言切换器、全局 Toast 通知、受保护路由（`web/src/routes/_authenticated/route.tsx`）与路由级错误兜底（`GeneralError` / `NotFoundError`）。
 
 ## 2. API Client 与 401 Single-Flight 并发刷新锁
 
-- 所有服务端请求必须经过 `web/src/lib/api-client.ts` 统一发送，禁止业务组件直接裸调 `fetch`；`apiClient` 统一收敛 `baseUrl`（默认读取 `VITE_API_BASE_URL ?? "/api/v1"`，业务模块仅传相对路径如 `"/items"`），并自动附加与当前 `react-i18next` 语言同步的 `Accept-Language` 请求头。
+- 所有服务端请求必须经过 `web/src/lib/api-client.ts` 统一发送，禁止业务组件直接裸调 `fetch`；`apiClient` 统一收敛 `baseUrl`（默认读取 `VITE_API_BASE_URL ?? "/api/v1"`，业务模块仅传相对路径如 `"/users"`），并自动附加与当前 `react-i18next` 语言同步的 `Accept-Language` 请求头。
 - `apiClient` 直接解析 `2xx` JSON（`204 No Content` 返回 `undefined`）；非 `2xx` 响应统一读取错误体 `{ code, message, details? }` 与 `X-Request-ID` 响应头，封装并抛出强类型 `ApiError(status, code, message, details, requestId)`。
 - **Access Token 内存管理**：Access Token 仅保存在内存模块中，绝不写入 `localStorage`。
 - **Single-Flight 401 刷新锁**：
@@ -33,14 +33,13 @@
   - **居中弹窗（`Dialog` / `AlertDialog`）**：用于轻量交互、详情查看与不可逆操作的二次确认（如删除确认、退出登录确认 `ConfirmDialog`）。
   - **侧边栏抽屉（`Sheet`）**：用于字段较多的创建/编辑表单、角色权限树分配、复杂筛选或详情侧滑预览，避免遮断主列表上下文。
 - **列表设计规范（以 `web/src/features/system/announcements/index.tsx` 为标准模板）**：
-  - 统一遵循 `shadcn-admin` 原生数据页结构：顶部标题区 + 右侧主操作按钮（`Create`）、无外层 `Card` 包裹的 `DataTableToolbar`（即时过滤输入框 + 分面筛选 + `View` 列显隐切换）、独立 `rounded-md border` `Table`（首列 `first:ps-2.5`，含空状态与加载态占位）以及底部 `DataTablePagination`。
-  - **批量操作**：支持批量操作的列表页统一在首列提供全选/单选 `Checkbox`（`w-9`），选中行后通过底部浮动 `DataTableBulkActions` 栏触发批量状态变更或批量删除。
+  - 统一遵循 `shadcn-admin` 原生数据页结构：顶部标题区 + 右侧主操作按钮（`Create`）、无外层 `Card` 包裹的 `DataTableToolbar`（即时过滤输入框 + 分面筛选 + `View` 列显隐切换）、独立带边框的 `Table`（含空状态与加载态占位）以及底部 `DataTablePagination`；具体间距与样式类名参照标准模板保持一致。
+  - **批量操作**：支持批量操作的列表页统一在首列提供全选/单选 `Checkbox`，选中行后通过底部浮动 `DataTableBulkActions` 栏触发批量状态变更或批量删除。
   - **表格行操作列**：统一使用 `...`（`MoreHorizontal`）图标按钮触发 `DropdownMenu` 下拉菜单承载行级操作（编辑、删除等），不在行内平铺多个操作按钮。
   - **父子数据维护**：父级列表与子项列表属于一个管理能力时，按主从关系组织页面；父级保持标准列表，子项可通过带父级标识的子路由进入独立标准列表，避免在同一视图堆叠两套完整列表，侧栏继续高亮父级菜单。
   - **角色列表默认排序**：系统内置角色优先，其余按角色编码升序；后端用 `is_system DESC, code ASC, id ASC` 固定默认顺序，表头仍允许用户交互排序。
-  - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮需带 `-ms-3` 抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
-- **时间显示规范**：
-  - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。
+  - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮须抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
+- **时间显示规范**：统一经 `web/src/lib/datetime.ts` 按浏览器时区与当前语言格式化，详见 [i18n.md](./i18n.md)。
 - **动态运行策略表单与公开参数边界**：
   - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`site.logo_url`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威。`site.logo_url` 仅接受服务端派生的 `/api/v1/configs/public/logo...` 受控路径，由统一 `<BrandLogo />` 渲染并在加载失败时回退内置 `<Logo />`，同时由 `PublicConfigTitleSync` 同步/还原浏览器 `<link rel="icon">`。设置、注册、修改密码、管理员创建用户与重置密码表单均按 Unicode 码点计算密码长度（`Array.from(value).length`），与 Go `utf8.RuneCountInString` 对齐，并复用复杂度规则提示（上限统一 `72`）。
   - `/system/configs` 在保留通用 `parameters` KV 表与 `auth` Tab 的基础上，提供 `branding` Tab（`BrandingSettings`：站点名称保存 + 自定义 Logo 上传/预览/恢复默认）与结构化 `policies` Tab（`PolicySettings`）：按安全策略、存储与任务策略、数据保留策略分卡片保存；每张卡片通过单次原子 `PUT /api/v1/configs/batch` 提交，由后端在事务提交前统一校验跨字段约束。

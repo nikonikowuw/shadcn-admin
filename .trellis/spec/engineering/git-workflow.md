@@ -26,9 +26,9 @@
   - `build`：构建系统、Makefile、Dockerfile 变更
   - `style`：仅代码格式调整（不影响逻辑）
   - `revert`：回滚历史提交
-- **`scope` 约定**：优先使用模块或顶层域名称（如 `auth`、`item`、`db`、`httpx`、`i18n`、`web`、`ci`、`spec`、`deps`）。
+- **`scope` 约定**：优先使用模块或顶层域名称（如 `auth`、`user`、`sysconfig`、`storage`、`db`、`httpx`、`i18n`、`web`、`ci`、`spec`、`deps`）。
 - **标题（Header）、正文（Body）与页脚（Footer）**：
-  - **Header**：祈使语气（imperative mood），建议 ≤ 50 字符、硬上限 72 字符，末尾不加句号；支持英文或中文（同一衍生仓库内保持统一）。
+  - **Header**：祈使语气（imperative mood），建议 ≤ 50 字符、人工约定不超过 72 字符，末尾不加句号；支持英文或中文（同一衍生仓库内保持统一）。
   - **空行分隔**：Header 与 Body 之间、Body 与 Footer 之间**必须各空一行**。
   - **Body（分级必填）**：
     - `feat`、`fix`、`refactor`、`perf` 及带 `!` 的破坏性变更**必须写 Body**；`style`、`docs`、`chore`、`test`、`ci`、`build`、`revert` 在单点轻量改动时可省略。
@@ -48,7 +48,7 @@ Refs: #42
 ## 2. 本地校验与安全提交红线
 
 - 执行 `make hooks` 一键启用 `.githooks/pre-commit`、`.githooks/commit-msg` 与仓库根目录 `.gitmessage` 提交模板。
-- `.githooks/commit-msg` 使用轻量正则与结构校验（不引入重型 Node `commitlint` 依赖）：检查 Conventional Commits 标题格式、禁句号、标题与正文空行分隔，以及 `feat`/`fix`/`refactor`/`perf`/破坏性提交的正文非空要求。
+- `.githooks/commit-msg` 使用轻量正则与结构校验（不引入重型 Node `commitlint` 依赖）：检查 Conventional Commits 标题格式、禁句号、标题与正文空行分隔，以及 `feat`/`fix`/`refactor`/`perf`/破坏性提交的正文非空要求（不强制拦截 Header 字符长度）。
 - 每次提交保持单一清晰意图；禁止把无关格式化、大范围重构与业务功能混入同一提交。
 - **单次提交规模守卫（Small Commits）**：为便于人工与 AI 子代理精准 Review，单次提交的手写代码变更（新增 + 删除，自动排除 `go.sum`、`pnpm-lock.yaml`、`sqlc` 生成代码与 `routeTree.gen.ts`）建议控制在 **≤ 400 行**；`.githooks/pre-commit` 在超过 400 行时发出提醒，超过 **800 行**时默认拦截（确需大提交时可通过 `ALLOW_LARGE_COMMIT=1 git commit ...` 显式放行）。
 - 严禁提交 `.env`、私钥/密钥、临时构建产物（`web/dist`、编译出的二进制文件）。
