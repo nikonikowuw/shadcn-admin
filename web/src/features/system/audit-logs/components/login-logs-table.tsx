@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type ColumnDef,
@@ -24,6 +24,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
   DataTableColumnHeader,
   DataTablePagination,
   DataTableToolbar,
@@ -35,7 +40,13 @@ import {
   type SortOrder,
 } from '../../api'
 import {
+  type AuditLogsSearchParams,
   type AuditLogTimeRange,
+  VALID_PAGE_SIZES,
+  extractBinaryStatusFilter,
+  extractSingleFilterValue,
+  normalizeSingleSelectFilters,
+  parseAuditDateRange,
   statusBadgeClass,
   toUtcHalfOpenRange,
 } from '../audit-log-meta'
@@ -43,79 +54,91 @@ import { AuditLogDateRangeFilter } from './audit-log-date-range-filter'
 import { LoginLogDetailSheet } from './audit-log-detail-sheets'
 
 const SINGLE_SELECT_FILTER_IDS = new Set(['event'])
+const VALID_SORT_BY = new Set<string>(['created_at'])
 
-function normalizeColumnFilters(
-  filters: ColumnFiltersState
+function buildInitialFilters(
+  initial?: AuditLogsSearchParams
 ): ColumnFiltersState {
-  return filters.map((entry) => {
-    if (
-      !SINGLE_SELECT_FILTER_IDS.has(entry.id) ||
-      !Array.isArray(entry.value)
-    ) {
-      return entry
-    }
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    if (values.length <= 1) return entry
-    return { ...entry, value: [values[values.length - 1]] }
-  })
-}
-
-function extractSingleFilterValue(
-  filters: ColumnFiltersState,
-  id: string
-): string | undefined {
-  const entry = filters.find((f) => f.id === id)
-  if (!entry) return undefined
-  if (Array.isArray(entry.value)) {
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    return values.length > 0 ? values[values.length - 1] : undefined
+  const filters: ColumnFiltersState = []
+  if (initial?.event) {
+    filters.push({ id: 'event', value: [initial.event.toLowerCase()] })
   }
-  return typeof entry.value === 'string' && entry.value
-    ? entry.value
-    : undefined
+  if (initial?.status === 'success' || initial?.status === 'failed') {
+    filters.push({ id: 'status', value: [initial.status] })
+  }
+  return filters
 }
 
-function extractBinaryStatusFilter(
-  filters: ColumnFiltersState,
-  id: string
-): string | undefined {
-  const entry = filters.find((f) => f.id === id)
-  if (!entry || !Array.isArray(entry.value)) return undefined
-  const values = entry.value.filter(
-    (v): v is string => typeof v === 'string' && v.length > 0
+function buildInitialSorting(initial?: AuditLogsSearchParams): SortingState {
+  if (!initial?.sort_by || !VALID_SORT_BY.has(initial.sort_by)) return []
+  return [{ id: initial.sort_by, desc: initial.sort_order !== 'asc' }]
+}
+
+function buildInitialPagination(
+  initial?: AuditLogsSearchParams
+): PaginationState {
+  const pageSize =
+    initial?.limit && VALID_PAGE_SIZES.has(initial.limit) ? initial.limit : 20
+  const pageIndex =
+    initial?.page && Number.isInteger(initial.page) && initial.page > 0
+      ? initial.page - 1
+      : 0
+  return { pageIndex, pageSize }
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.closest('button, a, input, [role="button"]') !== null
   )
-  return values.length === 1 ? values[0] : undefined
 }
 
-export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
+export function LoginLogsTable({
+  enabled = true,
+  initialSearch,
+  onStateChange,
+}: {
+  enabled?: boolean
+  initialSearch?: AuditLogsSearchParams
+  onStateChange?: (state: AuditLogsSearchParams) => void
+}) {
   const { t } = useTranslation()
-  const [globalFilter, setGlobalFilter] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const initialQuery = initialSearch?.search?.trim() ?? ''
+  const [globalFilter, setGlobalFilter] = useState(initialQuery)
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery)
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() =>
+    buildInitialFilters(initialSearch)
+  )
   const [dateRange, setDateRange] = useState<AuditLogTimeRange | undefined>(
-    undefined
+    () => parseAuditDateRange(initialSearch?.start_at, initialSearch?.end_at)
   )
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
-  const [sorting, setSorting] = useState<SortingState>([])
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: 20,
-  })
+  const [sorting, setSorting] = useState<SortingState>(() =>
+    buildInitialSorting(initialSearch)
+  )
+  const [pagination, setPagination] = useState<PaginationState>(() =>
+    buildInitialPagination(initialSearch)
+  )
   const [selectedLog, setSelectedLog] = useState<LoginLogItem | null>(null)
+  const lastDebouncedRef = useRef(initialQuery)
 
   useEffect(() => {
     const trimmed = globalFilter.trim()
+    if (trimmed === lastDebouncedRef.current) return
+
+    const commitSearch = () => {
+      lastDebouncedRef.current = trimmed
+      setDebouncedSearch(trimmed)
+      setPagination((prev) =>
+        prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }
+      )
+    }
+
     if (!trimmed) {
-      setDebouncedSearch('')
+      commitSearch()
       return
     }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed)
-    }, 300)
+    const timer = window.setTimeout(commitSearch, 300)
     return () => window.clearTimeout(timer)
   }, [globalFilter])
 
@@ -129,6 +152,34 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       ? 'desc'
       : 'asc'
     : undefined
+
+  useEffect(() => {
+    if (!enabled) return
+    onStateChange?.({
+      tab: 'logins',
+      search: debouncedSearch || undefined,
+      event,
+      status: status === 'success' || status === 'failed' ? status : undefined,
+      start_at: startAt,
+      end_at: endAt,
+      sort_by: sortBy,
+      sort_order: sortOrder,
+      page: pagination.pageIndex > 0 ? pagination.pageIndex + 1 : undefined,
+      limit: pagination.pageSize !== 20 ? pagination.pageSize : undefined,
+    })
+  }, [
+    enabled,
+    debouncedSearch,
+    event,
+    status,
+    startAt,
+    endAt,
+    sortBy,
+    sortOrder,
+    pagination.pageIndex,
+    pagination.pageSize,
+    onStateChange,
+  ])
 
   const query = useQuery({
     queryKey: [
@@ -172,7 +223,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
         />
       ),
       cell: ({ row }) => (
-        <span className='whitespace-nowrap text-muted-foreground'>
+        <span className='whitespace-nowrap text-muted-foreground tabular-nums'>
           {formatDateTime(row.original.created_at)}
         </span>
       ),
@@ -252,7 +303,10 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
         />
       ),
       cell: ({ row }) => (
-        <span className='block max-w-[220px] truncate text-xs text-muted-foreground'>
+        <span
+          className='block max-w-[220px] truncate text-xs text-muted-foreground'
+          title={row.original.fail_reason || undefined}
+        >
           {row.original.fail_reason || '-'}
         </span>
       ),
@@ -261,14 +315,19 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       id: 'actions',
       cell: ({ row }) => (
         <div className='flex justify-end'>
-          <Button
-            variant='ghost'
-            className='h-8 w-8 p-0'
-            onClick={() => setSelectedLog(row.original)}
-          >
-            <Eye className='h-4 w-4' />
-            <span className='sr-only'>{t('system.auditLogs.view')}</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant='ghost'
+                className='h-9 w-9 p-0'
+                aria-label={t('system.auditLogs.view')}
+                onClick={() => setSelectedLog(row.original)}
+              >
+                <Eye className='h-4 w-4' aria-hidden='true' />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('system.auditLogs.view')}</TooltipContent>
+          </Tooltip>
         </div>
       ),
     },
@@ -297,16 +356,14 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
       setColumnFilters((prev) =>
-        normalizeColumnFilters(
-          typeof updater === 'function' ? updater(prev) : updater
+        normalizeSingleSelectFilters(
+          typeof updater === 'function' ? updater(prev) : updater,
+          SINGLE_SELECT_FILTER_IDS
         )
       )
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
     },
-    onGlobalFilterChange: (updater) => {
-      setGlobalFilter(updater)
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-    },
+    onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
   })
 
@@ -333,6 +390,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
           {
             columnId: 'event',
             title: t('system.auditLogs.columns.event'),
+            selectionMode: 'single',
             options: [
               { label: t('system.auditLogs.events.login'), value: 'login' },
               { label: t('system.auditLogs.events.logout'), value: 'logout' },
@@ -373,7 +431,11 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
                   <TableHead
                     key={header.id}
                     colSpan={header.colSpan}
-                    className='first:ps-2.5'
+                    className={
+                      header.column.id === 'actions'
+                        ? 'sticky end-0 bg-background'
+                        : 'first:ps-2.5'
+                    }
                   >
                     {header.isPlaceholder
                       ? null
@@ -396,11 +458,48 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
                   {t('system.common.loading')}
                 </TableCell>
               </TableRow>
+            ) : query.isError ? (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length}
+                  className='h-24 text-center'
+                >
+                  <div
+                    role='alert'
+                    className='flex flex-col items-center gap-2'
+                  >
+                    <p className='text-sm text-destructive'>
+                      {t('system.auditLogs.loadError')}
+                    </p>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => void query.refetch()}
+                    >
+                      {t('system.auditLogs.retry')}
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
             ) : table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
+                <TableRow
+                  key={row.id}
+                  className='group cursor-pointer'
+                  onClick={(e) => {
+                    if (isInteractiveTarget(e.target)) return
+                    setSelectedLog(row.original)
+                  }}
+                >
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className='first:ps-2.5'>
+                    <TableCell
+                      key={cell.id}
+                      className={
+                        cell.column.id === 'actions'
+                          ? 'sticky end-0 bg-background group-hover:bg-muted/50'
+                          : 'first:ps-2.5'
+                      }
+                    >
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext()

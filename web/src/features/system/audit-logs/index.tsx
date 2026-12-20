@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Download } from 'lucide-react'
@@ -13,21 +13,54 @@ import { usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { createAuditLogExport } from '../tasks/api'
+import type { AuditLogsSearchParams, AuditTab } from './audit-log-meta'
 import { LoginLogsTable } from './components/login-logs-table'
 import {
   OperationLogsTable,
   type OperationLogExportFilters,
 } from './components/operation-logs-table'
 
-type AuditTab = 'operations' | 'logins'
+function buildCleanSearchParams(
+  state: AuditLogsSearchParams
+): AuditLogsSearchParams {
+  const next: AuditLogsSearchParams = {}
+  if (state.tab === 'logins') next.tab = 'logins'
+  if (state.search) next.search = state.search
+  if (state.module) next.module = state.module
+  if (state.method) next.method = state.method
+  if (state.event) next.event = state.event
+  if (state.status) next.status = state.status
+  if (state.start_at) next.start_at = state.start_at
+  if (state.end_at) next.end_at = state.end_at
+  if (state.sort_by) next.sort_by = state.sort_by
+  if (state.sort_order) next.sort_order = state.sort_order
+  if (state.page && state.page > 1) next.page = state.page
+  if (state.limit && state.limit !== 20) next.limit = state.limit
+  return next
+}
 
-export function SystemAuditLogsPage() {
+export function SystemAuditLogsPage({
+  initialSearch,
+  onSearchChange,
+}: {
+  initialSearch?: AuditLogsSearchParams
+  onSearchChange?: (search: AuditLogsSearchParams) => void
+} = {}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const canReadAuditLogs = usePermission('audit_log:read')
-  const [activeTab, setActiveTab] = useState<AuditTab>('operations')
+  const [activeTab, setActiveTab] = useState<AuditTab>(
+    initialSearch?.tab === 'logins' ? 'logins' : 'operations'
+  )
   const [exportFilters, setExportFilters] = useState<OperationLogExportFilters>(
     {}
+  )
+
+  const handleStateChange = useCallback(
+    (state: AuditLogsSearchParams) => {
+      onSearchChange?.(buildCleanSearchParams(state))
+    },
+    [onSearchChange]
   )
 
   const exportMutation = useMutation({
@@ -70,7 +103,7 @@ export function SystemAuditLogsPage() {
               onClick={() => exportMutation.mutate()}
               disabled={exportMutation.isPending}
             >
-              <Download className='me-2 h-4 w-4' />
+              <Download className='me-2 h-4 w-4' aria-hidden='true' />
               {t('system.auditLogs.exportCsv')}
             </Button>
           ) : null}
@@ -99,7 +132,11 @@ export function SystemAuditLogsPage() {
           >
             <OperationLogsTable
               enabled={activeTab === 'operations'}
+              initialSearch={
+                initialSearch?.tab !== 'logins' ? initialSearch : undefined
+              }
               onFiltersChange={setExportFilters}
+              onStateChange={handleStateChange}
             />
           </TabsContent>
 
@@ -109,7 +146,13 @@ export function SystemAuditLogsPage() {
             hidden={activeTab !== 'logins'}
             className='mt-4 flex flex-1 flex-col data-[state=inactive]:hidden'
           >
-            <LoginLogsTable enabled={activeTab === 'logins'} />
+            <LoginLogsTable
+              enabled={activeTab === 'logins'}
+              initialSearch={
+                initialSearch?.tab === 'logins' ? initialSearch : undefined
+              }
+              onStateChange={handleStateChange}
+            />
           </TabsContent>
         </Tabs>
       </Main>
