@@ -116,11 +116,11 @@ func TestPGSharedRateLimiterSharesBucketAcrossReplicas(t *testing.T) {
 		t.Fatalf("expected independent bucket allowed for other client, got %d", code)
 	}
 
-	// Stale buckets are pruned by the generated cleanup query.
+	// Stale buckets are pruned by the generated batched cleanup query.
 	if _, err := pool.Exec(ctx, "UPDATE rate_limit_buckets SET updated_at = now() - interval '11 minutes' WHERE bucket_key = $1", clientIP); err != nil {
 		t.Fatalf("age bucket row: %v", err)
 	}
-	deleted, err := middlewaredb.New(pool).DeleteStaleRateLimitBuckets(ctx)
+	deleted, err := middlewaredb.New(pool).DeleteStaleRateLimitBuckets(ctx, 100)
 	if err != nil {
 		t.Fatalf("DeleteStaleRateLimitBuckets: %v", err)
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 type Querier interface {
-	DeleteStaleRateLimitBuckets(ctx context.Context) (int64, error)
+	DeleteStaleRateLimitBuckets(ctx context.Context, batchSize int32) (int64, error)
 	TakeRateLimitToken(ctx context.Context, arg TakeRateLimitTokenParams) (bool, error)
 }
 

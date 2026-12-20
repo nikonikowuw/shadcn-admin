@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/middleware/internal/middlewaredb"
 )
 
@@ -68,7 +69,7 @@ func (b *pgTokenBucketBackend) cleanupLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			cleanupCtx, cancel := context.WithTimeout(ctx, pgBucketCleanupTimeout)
-			deleted, err := b.queries.DeleteStaleRateLimitBuckets(cleanupCtx)
+			deleted, err := database.DeleteInBatches(cleanupCtx, database.DefaultDeleteBatchSize, b.queries.DeleteStaleRateLimitBuckets)
 			cancel()
 			if err != nil {
 				if ctx.Err() == nil {

@@ -100,11 +100,6 @@ func (sr *statusRecorder) Unwrap() http.ResponseWriter {
 	return sr.ResponseWriter
 }
 
-// AccessLog records structured HTTP access logs using direct peer addresses.
-func AccessLog(log *slog.Logger) func(http.Handler) http.Handler {
-	return AccessLogWithIP(log, nil)
-}
-
 // AccessLogWithIP records structured HTTP access logs including status, bytes, latency,
 // resolved client IP, and request_id.
 func AccessLogWithIP(log *slog.Logger, resolver *IPResolver) func(http.Handler) http.Handler {
@@ -272,35 +267,80 @@ type visitor struct {
 	lastSeen time.Time
 }
 
+const (
+	maxMemoryVisitors     = 100_000
+	memoryVisitorIdleTTL  = 3 * time.Minute
+	memoryShrinkThreshold = 1024
+)
+
 // memoryBackend keeps per-key token buckets in process memory for single-node deployments.
 type memoryBackend struct {
-	rps      rate.Limit
-	burst    int
-	mu       sync.Mutex
-	visitors map[string]*visitor
+	rps         rate.Limit
+	burst       int
+	maxVisitors int
+	mu          sync.Mutex
+	visitors    map[string]*visitor
+	peak        int
 }
 
 func newMemoryBackend(rps float64, burst int) *memoryBackend {
 	return &memoryBackend{
-		rps:      rate.Limit(rps),
-		burst:    burst,
-		visitors: make(map[string]*visitor),
+		rps:         rate.Limit(rps),
+		burst:       burst,
+		maxVisitors: maxMemoryVisitors,
+		visitors:    make(map[string]*visitor),
 	}
 }
 
 func (b *memoryBackend) Allow(_ context.Context, key string) (bool, error) {
+	now := time.Now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	v, exists := b.visitors[key]
 	if !exists {
+		if len(b.visitors) >= b.maxVisitors {
+			b.evictStaleLocked(now.Add(-memoryVisitorIdleTTL))
+			if len(b.visitors) >= b.maxVisitors {
+				return false, nil
+			}
+		}
 		v = &visitor{
 			limiter: rate.NewLimiter(b.rps, b.burst),
 		}
 		b.visitors[key] = v
+		if len(b.visitors) > b.peak {
+			b.peak = len(b.visitors)
+		}
 	}
-	v.lastSeen = time.Now()
+	v.lastSeen = now
 	return v.limiter.Allow(), nil
+}
+
+func (b *memoryBackend) evictStaleLocked(cutoff time.Time) int {
+	deleted := 0
+	for key, v := range b.visitors {
+		if v.lastSeen.Before(cutoff) {
+			delete(b.visitors, key)
+			deleted++
+		}
+	}
+	if deleted == 0 {
+		return 0
+	}
+	// Go maps never shrink their bucket arrays after delete; reallocate once usage drops sharply.
+	if len(b.visitors) == 0 {
+		b.visitors = make(map[string]*visitor)
+		b.peak = 0
+	} else if b.peak > memoryShrinkThreshold && len(b.visitors) < b.peak/4 {
+		compacted := make(map[string]*visitor, len(b.visitors))
+		for k, v := range b.visitors {
+			compacted[k] = v
+		}
+		b.visitors = compacted
+		b.peak = len(compacted)
+	}
+	return deleted
 }
 
 func (b *memoryBackend) cleanupLoop(ctx context.Context) {
@@ -312,13 +352,9 @@ func (b *memoryBackend) cleanupLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cutoff := time.Now().Add(-3 * time.Minute)
+			cutoff := time.Now().Add(-memoryVisitorIdleTTL)
 			b.mu.Lock()
-			for key, v := range b.visitors {
-				if v.lastSeen.Before(cutoff) {
-					delete(b.visitors, key)
-				}
-			}
+			b.evictStaleLocked(cutoff)
 			b.mu.Unlock()
 		}
 	}

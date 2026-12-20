@@ -30,7 +30,7 @@ func Metrics(m *metrics.Metrics) func(http.Handler) http.Handler {
 			defer m.HTTPInflightRequests.Dec()
 
 			start := time.Now()
-			rec := &metricsResponseWriter{ResponseWriter: w, status: http.StatusOK}
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			defer func(ctx context.Context) {
 				// RoutePattern is resolved during routing, so read it after next returns.
 				route := "unmatched"
@@ -39,37 +39,20 @@ func Metrics(m *metrics.Metrics) func(http.Handler) http.Handler {
 						route = pattern
 					}
 				}
-				m.HTTPRequestsTotal.WithLabelValues(r.Method, strconv.Itoa(rec.status), route).Inc()
-				m.HTTPRequestDuration.WithLabelValues(r.Method, route).Observe(time.Since(start).Seconds())
+				method := normalizeMetricMethod(r.Method)
+				m.HTTPRequestsTotal.WithLabelValues(method, strconv.Itoa(rec.status), route).Inc()
+				m.HTTPRequestDuration.WithLabelValues(method, route).Observe(time.Since(start).Seconds())
 			}(r.Context())
 			next.ServeHTTP(rec, r)
 		})
 	}
 }
 
-type metricsResponseWriter struct {
-	http.ResponseWriter
-	status      int
-	wroteHeader bool
-}
-
-func (w *metricsResponseWriter) WriteHeader(code int) {
-	if !w.wroteHeader {
-		w.status = code
-		w.wroteHeader = true
+func normalizeMetricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
 	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *metricsResponseWriter) Write(b []byte) (int, error) {
-	if !w.wroteHeader {
-		w.wroteHeader = true
-		w.status = http.StatusOK
-	}
-	return w.ResponseWriter.Write(b)
-}
-
-// Unwrap lets http.ResponseController reach the underlying writer (SSE write deadlines).
-func (w *metricsResponseWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
 }

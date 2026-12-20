@@ -11,11 +11,16 @@ import (
 
 const deleteStaleRateLimitBuckets = `-- name: DeleteStaleRateLimitBuckets :execrows
 DELETE FROM rate_limit_buckets
-WHERE updated_at < now() - interval '10 minutes'
+WHERE bucket_key IN (
+    SELECT bucket_key
+    FROM rate_limit_buckets
+    WHERE updated_at < now() - interval '10 minutes'
+    LIMIT $1::int
+)
 `
 
-func (q *Queries) DeleteStaleRateLimitBuckets(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteStaleRateLimitBuckets)
+func (q *Queries) DeleteStaleRateLimitBuckets(ctx context.Context, batchSize int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleRateLimitBuckets, batchSize)
 	if err != nil {
 		return 0, err
 	}

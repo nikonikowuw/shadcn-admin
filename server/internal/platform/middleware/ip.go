@@ -50,8 +50,11 @@ func (r *IPResolver) ClientIP(req *http.Request) string {
 	if !ok || !r.isTrusted(peer) {
 		return remote
 	}
-	if ip, ok := r.clientFromForwardedFor(req.Header.Values("X-Forwarded-For")); ok {
+	if ip, ok, hadHops := r.clientFromForwardedFor(req.Header.Values("X-Forwarded-For")); ok {
 		return ip
+	} else if hadHops {
+		// Fail closed to direct peer instead of falling back to spoofable X-Real-IP.
+		return remote
 	}
 	if ip, ok := r.clientFromRealIP(req.Header.Get("X-Real-IP")); ok {
 		return ip
@@ -59,7 +62,7 @@ func (r *IPResolver) ClientIP(req *http.Request) string {
 	return remote
 }
 
-func (r *IPResolver) clientFromForwardedFor(headers []string) (string, bool) {
+func (r *IPResolver) clientFromForwardedFor(headers []string) (ip string, ok, hadHops bool) {
 	hops := make([]string, 0, len(headers))
 	for _, header := range headers {
 		for _, part := range strings.Split(header, ",") {
@@ -68,18 +71,21 @@ func (r *IPResolver) clientFromForwardedFor(headers []string) (string, bool) {
 			}
 		}
 	}
+	if len(hops) == 0 {
+		return "", false, false
+	}
 	// Walk from the hop closest to us so client-supplied leftmost entries cannot spoof the result.
 	for i := len(hops) - 1; i >= 0; i-- {
-		addr, ok := parseIP(hops[i])
-		if !ok {
+		addr, valid := parseIP(hops[i])
+		if !valid {
 			// Fail closed: a malformed forwarding chain must not be trusted to pick a client identity.
-			return "", false
+			return "", false, true
 		}
 		if !r.isTrusted(addr) {
-			return addr.String(), true
+			return addr.String(), true, true
 		}
 	}
-	return "", false
+	return "", false, true
 }
 
 func (r *IPResolver) clientFromRealIP(raw string) (string, bool) {

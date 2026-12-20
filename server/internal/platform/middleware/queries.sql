@@ -16,4 +16,9 @@ RETURNING tokens >= 0 AS allowed;
 
 -- name: DeleteStaleRateLimitBuckets :execrows
 DELETE FROM rate_limit_buckets
-WHERE updated_at < now() - interval '10 minutes';
+WHERE bucket_key IN (
+    SELECT bucket_key
+    FROM rate_limit_buckets
+    WHERE updated_at < now() - interval '10 minutes'
+    LIMIT sqlc.arg(batch_size)::int
+);

@@ -195,9 +195,23 @@ func TestIPResolverClientIP(t *testing.T) {
 			want:   "10.1.2.3",
 		},
 		{
+			name:   "all trusted hops with X-Real-IP still fails closed to remote peer",
+			remote: "10.1.2.3:443",
+			xff:    "192.0.2.10",
+			realIP: "198.51.100.8",
+			want:   "10.1.2.3",
+		},
+		{
 			name:   "malformed rightmost XFF fails closed to remote peer",
 			remote: "10.1.2.3:443",
 			xff:    "198.51.100.7, not-an-ip",
+			want:   "10.1.2.3",
+		},
+		{
+			name:   "malformed rightmost XFF with X-Real-IP fails closed to remote peer",
+			remote: "10.1.2.3:443",
+			xff:    "198.51.100.7, not-an-ip",
+			realIP: "198.51.100.8",
 			want:   "10.1.2.3",
 		},
 		{

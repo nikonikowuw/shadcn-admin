@@ -4,6 +4,7 @@ package i18n
 
 import (
 	"context"
+	"strconv"
 	"strings"
 )
 
@@ -53,25 +54,65 @@ func (c *Catalog) Keys(locale string) map[string]struct{} {
 	return out
 }
 
-// ParseAcceptLanguage inspects an HTTP Accept-Language header and maps it to a supported locale.
+// ParseAcceptLanguage inspects an HTTP Accept-Language header, honoring q-weights
+// and ignoring q=0 exclusions, and maps it to a supported locale.
 func ParseAcceptLanguage(header string) string {
+	bestLocale := ""
+	bestQ := -1.0
+
 	for part := range strings.SplitSeq(header, ",") {
-		tag := strings.TrimSpace(part)
-		if idx := strings.IndexByte(tag, ';'); idx >= 0 {
-			tag = strings.TrimSpace(tag[:idx])
+		raw := strings.TrimSpace(part)
+		if raw == "" {
+			continue
 		}
-		if tag == "" {
+		tag := raw
+		q := 1.0
+		if semi := strings.IndexByte(raw, ';'); semi >= 0 {
+			tag = strings.TrimSpace(raw[:semi])
+			var ok bool
+			q, ok = parseAcceptLanguageQ(raw[semi+1:])
+			if !ok {
+				continue
+			}
+		}
+		if tag == "" || q <= 0 {
 			continue
 		}
 		lower := strings.ToLower(tag)
+		var candidate string
 		switch {
 		case strings.HasPrefix(lower, "zh"):
-			return LocaleZhCN
+			candidate = LocaleZhCN
 		case strings.HasPrefix(lower, "en"):
-			return LocaleEnUS
+			candidate = LocaleEnUS
+		default:
+			continue
+		}
+		if q > bestQ {
+			bestQ = q
+			bestLocale = candidate
 		}
 	}
+	if bestLocale != "" {
+		return bestLocale
+	}
 	return LocaleEnUS
+}
+
+func parseAcceptLanguageQ(params string) (float64, bool) {
+	q := 1.0
+	for param := range strings.SplitSeq(params, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			continue
+		}
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil || !(parsed >= 0 && parsed <= 1) {
+			return 0, false
+		}
+		q = parsed
+	}
+	return q, true
 }
 
 // NormalizeLocale maps any supported locale variant to its canonical BCP 47 tag.

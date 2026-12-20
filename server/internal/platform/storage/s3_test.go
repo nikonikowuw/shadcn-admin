@@ -69,6 +69,11 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPut:
+		if slices.Contains(r.TransferEncoding, "chunked") || r.ContentLength < 0 {
+			f.t.Errorf("PUT must send explicit Content-Length instead of chunked transfer encoding")
+			http.Error(w, "length required", http.StatusLengthRequired)
+			return
+		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, "read body", http.StatusInternalServerError)
@@ -295,6 +300,55 @@ func TestS3StorePutOpenStatDelete(t *testing.T) {
 	}
 	if store.Driver() != "s3" {
 		t.Fatalf("expected driver s3, got %q", store.Driver())
+	}
+}
+
+func TestS3StoreCanonicalizesNonCanonicalKeysAndEmptyPut(t *testing.T) {
+	fake := newFakeS3(t)
+	server := httptest.NewServer(fake)
+	defer server.Close()
+
+	store := newTestS3Store(t, fake, server.URL)
+	ctx := context.Background()
+	id := uuid.New()
+	canonical := "avatar/" + id.String()
+	nonCanonical := "  Avatar/" + strings.ToUpper(strings.ReplaceAll(id.String(), "-", "")) + " "
+
+	// Empty 0-byte upload must send Content-Length: 0 (no chunked transfer encoding)
+	// and normalize the key consistently across Put, Open, Stat, and Delete.
+	res, err := store.Put(ctx, nonCanonical, bytes.NewReader(nil), PutOptions{
+		ContentType: "application/octet-stream",
+	})
+	if err != nil {
+		t.Fatalf("Put empty object: %v", err)
+	}
+	if res.Key != canonical || res.Size != 0 || res.SHA256 != emptyPayloadSHA256 {
+		t.Fatalf("unexpected empty Put result: %+v", res)
+	}
+
+	info, err := store.Stat(ctx, nonCanonical)
+	if err != nil {
+		t.Fatalf("Stat with non-canonical key: %v", err)
+	}
+	if info.Key != canonical || info.Size != 0 {
+		t.Fatalf("unexpected Stat result: %+v", info)
+	}
+
+	rc, err := store.Open(ctx, nonCanonical)
+	if err != nil {
+		t.Fatalf("Open with non-canonical key: %v", err)
+	}
+	body, readErr := io.ReadAll(rc)
+	closeErr := rc.Close()
+	if readErr != nil || closeErr != nil || len(body) != 0 {
+		t.Fatalf("unexpected Open result: len=%d readErr=%v closeErr=%v", len(body), readErr, closeErr)
+	}
+
+	if err := store.Delete(ctx, nonCanonical); err != nil {
+		t.Fatalf("Delete with non-canonical key: %v", err)
+	}
+	if _, err := store.Stat(ctx, canonical); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected object deleted under canonical key, got %v", err)
 	}
 }
 

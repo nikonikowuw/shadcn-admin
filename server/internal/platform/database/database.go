@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -75,8 +76,11 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(tx pgx.Tx) error) (
 		}
 		// Always roll back unless the transaction committed: this covers both returned errors
 		// and panics (the deferred call runs before the panic continues unwinding, so the
-		// original panic is never swallowed).
-		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+		// original panic is never swallowed). Use a detached short deadline so a cancelled
+		// request context still sends ROLLBACK cleanly instead of killing the pooled connection.
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if rbErr := tx.Rollback(rbCtx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
 			if retErr != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("rollback transaction: %w", rbErr))
 			}

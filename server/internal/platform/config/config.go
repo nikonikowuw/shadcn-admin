@@ -5,10 +5,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,9 +71,9 @@ type ServerConfig struct {
 	TrustedProxies []string `koanf:"trusted_proxies"`
 }
 
-// Address returns the formatted host:port listen address.
+// Address returns the formatted host:port listen address (bracketing IPv6 literals).
 func (s *ServerConfig) Address() string {
-	return fmt.Sprintf("%s:%d", s.Host, s.Port)
+	return net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 }
 
 // DatabaseConfig configures the PostgreSQL connection pool and migration behavior.

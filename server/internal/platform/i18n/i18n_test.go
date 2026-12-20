@@ -49,6 +49,11 @@ func TestParseAcceptLanguageAndTranslate(t *testing.T) {
 		{"fr-FR,zh-CN;q=0.8", i18n.LocaleZhCN},
 		{"en-US,en;q=0.9", i18n.LocaleEnUS},
 		{"ja-JP", i18n.LocaleEnUS},
+		{"zh-CN;q=0.5, en-US;q=0.9", i18n.LocaleEnUS},
+		{"en-US;q=0.7, zh-CN;q=0.9", i18n.LocaleZhCN},
+		{"zh-CN;q=0, en-US;q=0.5", i18n.LocaleEnUS},
+		{"zh-CN;q=0", i18n.LocaleEnUS},
+		{"zh-CN;q=NaN, en-US;q=0.5", i18n.LocaleEnUS},
 	}
 
 	for _, tc := range cases {

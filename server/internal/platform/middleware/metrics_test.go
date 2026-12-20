@@ -51,4 +51,19 @@ func TestMetricsMiddlewareRecordsStatusRouteAndInflight(t *testing.T) {
 	if strings.Contains(body, `route="/metrics"`) {
 		t.Errorf("/metrics scrape should not be instrumented, got:\n%s", body)
 	}
+
+	// Non-standard HTTP methods collapse to "OTHER" so arbitrary methods cannot explode label cardinality.
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("FOOBAR", "/unknown", nil))
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("BAZ123", "/unknown", nil))
+
+	scrape2 := httptest.NewRecorder()
+	m.Handler("").ServeHTTP(scrape2, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body2 := scrape2.Body.String()
+	if !strings.Contains(body2, `tianshu_http_requests_total{method="OTHER",route="unmatched",status="405"} 2`) &&
+		!strings.Contains(body2, `tianshu_http_requests_total{method="OTHER",route="unmatched",status="404"} 2`) {
+		t.Errorf("expected arbitrary methods to collapse into method=\"OTHER\", got:\n%s", body2)
+	}
+	if strings.Contains(body2, `method="FOOBAR"`) || strings.Contains(body2, `method="BAZ123"`) {
+		t.Errorf("raw non-standard method leaked into Prometheus labels:\n%s", body2)
+	}
 }

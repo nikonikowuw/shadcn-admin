@@ -129,4 +129,33 @@ func TestWithTxRollsBackOnPanic(t *testing.T) {
 	if leaked := pool.Stat().AcquiredConns(); leaked != 0 {
 		t.Fatalf("expected no acquired connections after commit, got %d", leaked)
 	}
+
+	// Cancelled caller context still rolls back cleanly without appending a rollback error.
+	cancelCtx, cancel := context.WithCancel(ctx)
+	id4, err := uuid.NewV7()
+	if err != nil {
+		t.Fatalf("generate id: %v", err)
+	}
+	err = database.WithTx(cancelCtx, pool, func(tx pgx.Tx) error {
+		if _, execErr := tx.Exec(cancelCtx, "INSERT INTO withtx_panic_test (id) VALUES ($1)", id4); execErr != nil {
+			return execErr
+		}
+		cancel()
+		return context.Canceled
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if err.Error() != context.Canceled.Error() {
+		t.Fatalf("expected clean rollback without joined rollback error, got %q", err.Error())
+	}
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM withtx_panic_test").Scan(&count); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected cancelled transaction rolled back, found %d rows", count)
+	}
+	if leaked := pool.Stat().AcquiredConns(); leaked != 0 {
+		t.Fatalf("expected no acquired connections after cancelled rollback, got %d", leaked)
+	}
 }

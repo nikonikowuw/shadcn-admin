@@ -69,32 +69,37 @@ func IsOOXMLMIME(mimeType string) bool {
 }
 
 // ValidateOOXML checks ZIP metadata and the main XML part against the declared Office format.
-// A disk-backed spool keeps validation memory bounded while supporting random access to the ZIP directory.
+// Readers that already implement io.ReaderAt (such as *os.File from LocalDiskStore) are
+// validated directly without copying; non-seekable streams spool to a temporary file.
 func ValidateOOXML(r io.Reader, size int64, mimeType string) (validationErr error) {
 	spec, ok := ooxmlPackageSpecs[normalizeMIME(mimeType)]
 	if !ok || r == nil || size <= 0 {
 		return ErrInvalidOOXML
 	}
 
-	temp, err := os.CreateTemp("", "tianshu-ooxml-*.zip")
-	if err != nil {
-		return fmt.Errorf("create OOXML validation spool: %w", err)
-	}
-	tempName := temp.Name()
-	defer func() {
-		if closeErr := temp.Close(); closeErr != nil {
-			validationErr = errors.Join(validationErr, fmt.Errorf("close OOXML validation spool: %w", closeErr))
+	readerAt, ok := r.(io.ReaderAt)
+	if !ok {
+		temp, err := os.CreateTemp("", "tianshu-ooxml-*.zip")
+		if err != nil {
+			return fmt.Errorf("create OOXML validation spool: %w", err)
 		}
-		if removeErr := os.Remove(tempName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			validationErr = errors.Join(validationErr, fmt.Errorf("remove OOXML validation spool: %w", removeErr))
-		}
-	}()
+		tempName := temp.Name()
+		defer func() {
+			if closeErr := temp.Close(); closeErr != nil {
+				validationErr = errors.Join(validationErr, fmt.Errorf("close OOXML validation spool: %w", closeErr))
+			}
+			if removeErr := os.Remove(tempName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				validationErr = errors.Join(validationErr, fmt.Errorf("remove OOXML validation spool: %w", removeErr))
+			}
+		}()
 
-	if _, copyErr := io.CopyN(temp, r, size); copyErr != nil {
-		return fmt.Errorf("%w: read package: %w", ErrInvalidOOXML, copyErr)
+		if _, copyErr := io.CopyN(temp, r, size); copyErr != nil {
+			return fmt.Errorf("%w: read package: %w", ErrInvalidOOXML, copyErr)
+		}
+		readerAt = temp
 	}
 
-	archive, err := zip.NewReader(temp, size)
+	archive, err := zip.NewReader(readerAt, size)
 	if err != nil {
 		return fmt.Errorf("%w: parse ZIP directory", ErrInvalidOOXML)
 	}

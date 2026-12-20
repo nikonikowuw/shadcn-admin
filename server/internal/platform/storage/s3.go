@@ -126,15 +126,23 @@ func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, opts PutOpti
 	}
 	payloadHash := hex.EncodeToString(hasher.Sum(nil))
 
-	file, err := os.Open(spoolName) //nolint:gosec // G304: spoolName comes from os.CreateTemp, not user input
-	if err != nil {
-		return PutResult{}, fmt.Errorf("open s3 upload spool: %w", err)
+	var body io.Reader = http.NoBody
+	var file *os.File
+	if written > 0 {
+		file, err = os.Open(spoolName) //nolint:gosec // G304: spoolName comes from os.CreateTemp, not user input
+		if err != nil {
+			return PutResult{}, fmt.Errorf("open s3 upload spool: %w", err)
+		}
+		body = file
 	}
 
-	req, err := s.newRequest(ctx, http.MethodPut, canonicalKey, file)
+	req, err := s.newRequest(ctx, http.MethodPut, canonicalKey, body)
 	if err != nil {
-		closeErr := file.Close()
-		return PutResult{}, errors.Join(err, closeErr)
+		if file != nil {
+			closeErr := file.Close()
+			return PutResult{}, errors.Join(err, closeErr)
+		}
+		return PutResult{}, err
 	}
 	req.ContentLength = written
 	if opts.ContentType != "" {
@@ -162,7 +170,7 @@ func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, opts PutOpti
 
 // Open streams a stored object for reading.
 func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	req, err := s.signedRequest(ctx, http.MethodGet, key)
+	req, _, err := s.signedRequest(ctx, http.MethodGet, key)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +190,7 @@ func (s *S3Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 
 // Stat returns size metadata for a stored object without downloading it.
 func (s *S3Store) Stat(ctx context.Context, key string) (ObjectInfo, error) {
-	req, err := s.signedRequest(ctx, http.MethodHead, key)
+	req, canonicalKey, err := s.signedRequest(ctx, http.MethodHead, key)
 	if err != nil {
 		return ObjectInfo{}, err
 	}
@@ -195,10 +203,6 @@ func (s *S3Store) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 		return ObjectInfo{}, statusErr
 	}
 
-	_, canonicalKey, err := canonicalizeKey(key)
-	if err != nil {
-		return ObjectInfo{}, err
-	}
 	return ObjectInfo{
 		Key:  canonicalKey,
 		Size: resp.ContentLength,
@@ -207,7 +211,7 @@ func (s *S3Store) Stat(ctx context.Context, key string) (ObjectInfo, error) {
 
 // Delete removes a stored object if it exists (idempotent).
 func (s *S3Store) Delete(ctx context.Context, key string) error {
-	req, err := s.signedRequest(ctx, http.MethodDelete, key)
+	req, _, err := s.signedRequest(ctx, http.MethodDelete, key)
 	if err != nil {
 		return err
 	}
@@ -223,16 +227,17 @@ func (s *S3Store) Delete(ctx context.Context, key string) error {
 	return s.statusError(resp)
 }
 
-func (s *S3Store) signedRequest(ctx context.Context, method, key string) (*http.Request, error) {
-	if _, _, err := canonicalizeKey(key); err != nil {
-		return nil, err
-	}
-	req, err := s.newRequest(ctx, method, key, nil)
+func (s *S3Store) signedRequest(ctx context.Context, method, key string) (*http.Request, string, error) {
+	_, canonicalKey, err := canonicalizeKey(key)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	req, err := s.newRequest(ctx, method, canonicalKey, nil)
+	if err != nil {
+		return nil, "", err
 	}
 	s.sign(req, emptyPayloadSHA256, time.Now())
-	return req, nil
+	return req, canonicalKey, nil
 }
 
 func (s *S3Store) newRequest(ctx context.Context, method, key string, body io.Reader) (*http.Request, error) {
