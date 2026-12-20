@@ -55,6 +55,51 @@ describe('ResetPasswordDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('validates on first blur and clears errors immediately while editing', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <ResetPasswordDialog
+        user={targetUser}
+        onClose={vi.fn()}
+        isPending={false}
+        onSubmit={onSubmit}
+      />
+    )
+
+    const newPasswordInput = screen.getByLabelText(/^New Password$/i)
+    const confirmPasswordInput = screen.getByLabelText(/^Confirm Password$/i)
+
+    await userEvent.fill(newPasswordInput, '1234567')
+    await expect
+      .element(screen.getByText('Password must be at least 8 characters.'))
+      .not.toBeInTheDocument()
+    await userEvent.tab()
+    await expect
+      .element(screen.getByText('Password must be at least 8 characters.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(confirmPasswordInput, 'ValidPass!123')
+    await expect
+      .element(screen.getByText("Passwords don't match."))
+      .not.toBeInTheDocument()
+    await userEvent.tab()
+    await expect
+      .element(screen.getByText("Passwords don't match."))
+      .toBeInTheDocument()
+
+    // Fix new_password without blurring again to confirm immediate cross-field recovery
+    await userEvent.clear(newPasswordInput)
+    await userEvent.fill(newPasswordInput, 'ValidPass!123')
+
+    await expect
+      .element(screen.getByText('Password must be at least 8 characters.'))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText("Passwords don't match."))
+      .not.toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('submits validated new_password for target user', async () => {
     const onSubmit = vi.fn()
     const screen = await render(

@@ -100,6 +100,7 @@ export function CreateUserDialog({
 
   const form = useForm<CreateUserFormValues>({
     resolver: zodResolver(formSchema),
+    mode: 'onTouched',
     defaultValues: {
       email: '',
       display_name: '',
@@ -194,7 +195,12 @@ export function CreateUserDialog({
               >
                 {t('system.common.cancel')}
               </Button>
-              <Button type='submit' disabled={isPending}>
+              <Button
+                type='submit'
+                disabled={isPending}
+                // 阻止提交按钮在 mousedown 阶段提前抢走焦点，避免 onBlur 错误文案撑开表单导致按钮位移、吞掉本次 click
+                onMouseDown={(e) => e.preventDefault()}
+              >
                 {isPending ? (
                   <Loader2
                     className='me-1.5 h-4 w-4 animate-spin'
@@ -229,6 +235,7 @@ export function EditUserDialog({
 
   const form = useForm<EditUserFormValues>({
     resolver: zodResolver(formSchema),
+    mode: 'onTouched',
     defaultValues: {
       display_name: user?.display_name ?? '',
       status: user?.status ?? 'active',
@@ -317,7 +324,12 @@ export function EditUserDialog({
               >
                 {t('system.common.cancel')}
               </Button>
-              <Button type='submit' disabled={isPending}>
+              <Button
+                type='submit'
+                disabled={isPending}
+                // 阻止提交按钮在 mousedown 阶段提前抢走焦点，避免 onBlur 错误文案撑开表单导致按钮位移、吞掉本次 click
+                onMouseDown={(e) => e.preventDefault()}
+              >
                 {isPending ? (
                   <Loader2
                     className='me-1.5 h-4 w-4 animate-spin'
@@ -541,6 +553,7 @@ export function ResetPasswordDialog({
 
   const form = useForm<ResetPasswordFormValues>({
     resolver: zodResolver(schema),
+    mode: 'onTouched',
     defaultValues: {
       new_password: '',
       confirm_password: '',
@@ -593,6 +606,13 @@ export function ResetPasswordDialog({
                       autoComplete='new-password'
                       placeholder='********'
                       {...field}
+                      onChange={(e) => {
+                        field.onChange(e)
+                        // confirm_password 已触碰时，修改 new_password 后需同步重校验，确保失配提示实时更新/消除
+                        if (form.getFieldState('confirm_password').isTouched) {
+                          void form.trigger('confirm_password')
+                        }
+                      }}
                     />
                   </FormControl>
                   <FormMessage />
@@ -625,7 +645,12 @@ export function ResetPasswordDialog({
               >
                 {t('system.common.cancel')}
               </Button>
-              <Button type='submit' disabled={isPending}>
+              <Button
+                type='submit'
+                disabled={isPending}
+                // 阻止提交按钮在 mousedown 阶段提前抢走焦点，避免 onBlur 错误文案撑开表单导致按钮位移、吞掉本次 click
+                onMouseDown={(e) => e.preventDefault()}
+              >
                 {isPending ? (
                   <Loader2
                     className='me-1.5 h-4 w-4 animate-spin'

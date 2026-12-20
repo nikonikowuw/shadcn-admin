@@ -242,6 +242,51 @@ describe('CreateUserDialog', () => {
     await expect.element(screen.getByLabelText('Password')).toHaveValue('')
   })
 
+  it('validates fields on first blur and clears errors immediately while editing', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <CreateUserDialog
+        open
+        onOpenChange={vi.fn()}
+        isPending={false}
+        onSubmit={onSubmit}
+      />
+    )
+
+    const emailInput = screen.getByLabelText('Email')
+    const displayNameInput = screen.getByLabelText('Display Name')
+    const passwordInput = screen.getByLabelText('Password')
+
+    await userEvent.fill(emailInput, 'not-an-email')
+    await expect
+      .element(screen.getByText('Please enter a valid email address.'))
+      .not.toBeInTheDocument()
+    await userEvent.tab()
+    await expect
+      .element(screen.getByText('Please enter a valid email address.'))
+      .toBeInTheDocument()
+
+    await userEvent.clear(displayNameInput)
+    await userEvent.tab()
+    await expect
+      .element(screen.getByText('Please enter a display name.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(passwordInput, '12345')
+    await userEvent.tab()
+    await expect
+      .element(screen.getByText('Password must be at least 8 characters.'))
+      .toBeInTheDocument()
+
+    // Clear without blurring again to verify immediate recovery after touch
+    await userEvent.clear(emailInput)
+    await userEvent.fill(emailInput, 'valid@example.com')
+    await expect
+      .element(screen.getByText('Please enter a valid email address.'))
+      .not.toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('enforces the dynamic password minimum length from public config', async () => {
     const onSubmit = vi.fn()
     const screen = await render(
@@ -296,6 +341,35 @@ describe('EditUserDialog', () => {
         status: 'disabled',
       })
     )
+  })
+
+  it('validates display name on first blur and clears immediately while typing', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <EditUserDialog
+        user={sampleUsers[0]}
+        onClose={vi.fn()}
+        isPending={false}
+        onSubmit={onSubmit}
+      />
+    )
+
+    const nameInput = screen.getByLabelText('Display Name')
+    await userEvent.clear(nameInput)
+    await expect
+      .element(screen.getByText('Please enter a display name.'))
+      .not.toBeInTheDocument()
+    await userEvent.tab()
+
+    await expect
+      .element(screen.getByText('Please enter a display name.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(nameInput, 'Alice Updated')
+    await expect
+      .element(screen.getByText('Please enter a display name.'))
+      .not.toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('locks the status selector when editing the current account', async () => {

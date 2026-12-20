@@ -4,5 +4,5 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [conventions.md](./conventions.md) | React+Vite+TS+Tailwind+`shadcn-admin`、TanStack Router 路由守卫、401 刷新锁与错误兜底 |
+| [conventions.md](./conventions.md) | React+Vite+TS+Tailwind+`shadcn-admin`、TanStack Router 路由守卫、401 刷新锁、错误兜底与表单校验策略 |
 | [i18n.md](./i18n.md) | 前后端 i18n 职责切分、Key 对齐校验与浏览器时区/时间本地化格式 |

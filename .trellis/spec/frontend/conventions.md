@@ -39,3 +39,18 @@
   - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮需带 `-ms-3` 抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
 - **时间显示规范**：
   - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。
+
+## 5. 表单校验策略（约定）
+
+- **总原则**：遵循「早奖励、晚惩罚（Reward Early, Punish Late）」——首次输入不打扰，失焦时校验格式与规则，出错后修正时即时消错，提交时做全量兜底；后端校验始终是唯一真值来源。
+- **按场景分流**：
+  - **带格式、动态策略或跨字段规则的中长表单**（如创建用户、重置密码、注册、系统配置）：目标约定为 `react-hook-form` 的 `mode: 'onTouched'`（首次失焦触发校验，之后随输入即时重验消错）。
+  - **极短表单**（如登录、单字段重命名等 1–2 个简单字段）：保留默认 `onSubmit`，避免过度反馈。
+- **禁止的反模式**：
+  - 禁止弹窗/表单刚打开就把必填项标红。
+  - 禁止首轮输入未完成时提前报格式错误。
+  - 禁止仅通过 `disabled` 禁用提交按钮替代校验提示；应允许点击提交并明确指出错误字段。
+- **失焦类校验（`onBlur` / `onTouched`）的工程边界**：
+  - **跨字段联动**：使用 `zodResolver` 时，`react-hook-form` 在失焦阶段仅更新当前字段错误；当依赖项变更且关联字段已触碰（如修改 `new_password` 且 `confirm_password` 的 `isTouched` 为 `true`），需主动调用 `form.trigger(...)` 同步重验，避免旧错误滞留。
+  - **防布局位移吞点击**：弹窗打开自动聚焦首字段时，鼠标点击提交按钮可能在 `mousedown` 阶段触发 `blur` 并因 `<FormMessage />` 撑开表单导致按钮位移、吞掉 `click`；提交按钮需采用 `onMouseDown={(e) => e.preventDefault()}` 或为错误文案预留固定高度规避（全站推广时二选一统一）。
+- **当前落地状态**：`web/src/features/system/users/components/user-dialogs.tsx` 已落地 `mode: 'onTouched'`、跨字段实时 `trigger` 与提交按钮防吞点击；`auth`、`roles`、`permissions`、`settings` 等其余表单当前仍为默认 `onSubmit`。
