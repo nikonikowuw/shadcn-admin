@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { TFunction } from 'i18next'
+import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -10,7 +11,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -32,6 +32,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import type { PermissionNode, RoleItem } from '../../api'
 
 const ROLE_CODE_PATTERN = /^[a-zA-Z0-9_:-]+$/
@@ -82,6 +90,35 @@ function collectNodeIds(node: PermissionNode): string[] {
   return [node.id, ...node.children.flatMap(collectNodeIds)]
 }
 
+function indexPermissionNodes(nodes: PermissionNode[]) {
+  const index = new Map<string, PermissionNode>()
+  const visit = (node: PermissionNode) => {
+    index.set(node.id, node)
+    node.children.forEach(visit)
+  }
+  nodes.forEach(visit)
+  return index
+}
+
+function filterPermissionTree(
+  nodes: PermissionNode[],
+  query: string
+): PermissionNode[] {
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  if (!normalizedQuery) return nodes
+
+  return nodes.flatMap((node) => {
+    const matches = `${node.name} ${node.code}`
+      .toLocaleLowerCase()
+      .includes(normalizedQuery)
+    const children = matches
+      ? node.children
+      : filterPermissionTree(node.children, normalizedQuery)
+
+    return matches || children.length > 0 ? [{ ...node, children }] : []
+  })
+}
+
 function computeCheckStates(
   nodes: PermissionNode[],
   selectedSet: ReadonlySet<string>
@@ -127,6 +164,7 @@ function computeCheckStates(
 function PermissionTreeCheckboxes({
   nodes,
   checkStates,
+  allNodesById,
   readOnly,
   onToggle,
   ancestorIds = [],
@@ -134,6 +172,7 @@ function PermissionTreeCheckboxes({
 }: {
   nodes: PermissionNode[]
   checkStates: ReadonlyMap<string, CheckState>
+  allNodesById: ReadonlyMap<string, PermissionNode>
   readOnly: boolean
   onToggle: (ids: string[], checked: boolean) => void
   ancestorIds?: string[]
@@ -159,7 +198,9 @@ function PermissionTreeCheckboxes({
                 disabled={readOnly}
                 onCheckedChange={(val) => {
                   const checked = Boolean(val)
-                  const subtreeIds = collectNodeIds(node)
+                  const subtreeIds = collectNodeIds(
+                    allNodesById.get(node.id) ?? node
+                  )
                   // 勾选子节点时一并包含祖先节点，避免缺少父级菜单导致侧栏节点被提升为根节点
                   onToggle(
                     checked ? [...ancestorIds, ...subtreeIds] : subtreeIds,
@@ -176,6 +217,7 @@ function PermissionTreeCheckboxes({
               <PermissionTreeCheckboxes
                 nodes={node.children}
                 checkStates={checkStates}
+                allNodesById={allNodesById}
                 readOnly={readOnly}
                 onToggle={onToggle}
                 ancestorIds={[...ancestorIds, node.id]}
@@ -442,11 +484,17 @@ export function AssignRolePermissionsDialog({
   const { t } = useTranslation()
   // 使用局部草稿态隔离角色切换前的未加载状态，防止旧角色权限残留或误覆盖
   const [draftPermIds, setDraftPermIds] = useState<string[] | null>(null)
+  const [searchTerm, setSearchTerm] = useState('')
   const selectedPermIds = useMemo(
     () => draftPermIds ?? initialPermIds ?? [],
     [draftPermIds, initialPermIds]
   )
   const selectedSet = useMemo(() => new Set(selectedPermIds), [selectedPermIds])
+  const allNodesById = useMemo(() => indexPermissionNodes(permTree), [permTree])
+  const visiblePermTree = useMemo(
+    () => filterPermissionTree(permTree, searchTerm),
+    [permTree, searchTerm]
+  )
   const checkStates = useMemo(
     () => computeCheckStates(permTree, selectedSet),
     [permTree, selectedSet]
@@ -470,47 +518,80 @@ export function AssignRolePermissionsDialog({
   }
 
   return (
-    <Dialog open={!!role} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        className='max-w-lg'
-        {...(isReadOnly ? {} : { 'aria-describedby': undefined })}
+    <Sheet open={!!role} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side='right'
+        className='flex flex-col gap-0 p-0 sm:max-w-lg'
       >
-        <DialogHeader>
-          <DialogTitle>
+        <SheetHeader className='shrink-0 space-y-2 border-b px-6 py-5 text-start'>
+          <SheetTitle>
             {isReadOnly
               ? t('system.roles.viewPermissions')
               : t('system.roles.assignPermissions')}{' '}
             — {role?.name}
-          </DialogTitle>
-          {isReadOnly && (
-            <DialogDescription>
-              {t('system.roles.systemRoleReadonlyHint')}
-            </DialogDescription>
+          </SheetTitle>
+          <SheetDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+            <code className='rounded bg-muted px-1.5 py-0.5 font-sans text-xs text-foreground'>
+              {role?.code}
+            </code>
+            {!isLoading && !isError && (
+              <span>
+                {t('system.roles.selectedPermissionCount', {
+                  selected: selectedPermIds.length,
+                  total: allNodesById.size,
+                })}
+              </span>
+            )}
+            {isReadOnly && (
+              <span>{t('system.roles.systemRoleReadonlyHint')}</span>
+            )}
+          </SheetDescription>
+        </SheetHeader>
+        <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-6 py-4'>
+          {!isLoading && !isError && permTree.length > 0 && (
+            <div className='relative shrink-0'>
+              <Search
+                aria-hidden='true'
+                className='absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground'
+              />
+              <Input
+                aria-label={t('system.roles.permissionSearch')}
+                className='ps-9'
+                placeholder={t('system.roles.permissionSearch')}
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+              />
+            </div>
           )}
-        </DialogHeader>
-        <div className='max-h-96 overflow-y-auto rounded-md border p-2'>
-          {isLoading ? (
-            <p className='py-6 text-center text-sm text-muted-foreground'>
-              {t('system.common.loading')}
-            </p>
-          ) : isError ? (
-            <p className='py-6 text-center text-sm text-destructive'>
-              {t('system.roles.loadPermissionsError')}
-            </p>
-          ) : permTree.length === 0 ? (
-            <p className='py-6 text-center text-sm text-muted-foreground'>
-              {t('system.roles.noPermissions')}
-            </p>
-          ) : (
-            <PermissionTreeCheckboxes
-              nodes={permTree}
-              checkStates={checkStates}
-              readOnly={isReadOnly}
-              onToggle={handleToggle}
-            />
-          )}
+          <div className='min-h-48 flex-1 overflow-y-auto rounded-md border p-2'>
+            {isLoading ? (
+              <p className='py-6 text-center text-sm text-muted-foreground'>
+                {t('system.common.loading')}
+              </p>
+            ) : isError ? (
+              <p className='py-6 text-center text-sm text-destructive'>
+                {t('system.roles.loadPermissionsError')}
+              </p>
+            ) : permTree.length === 0 ? (
+              <p className='py-6 text-center text-sm text-muted-foreground'>
+                {t('system.roles.noPermissions')}
+              </p>
+            ) : visiblePermTree.length === 0 ? (
+              <p className='py-6 text-center text-sm text-muted-foreground'>
+                {t('system.roles.noMatchingPermissions')}
+              </p>
+            ) : (
+              <PermissionTreeCheckboxes
+                nodes={visiblePermTree}
+                checkStates={checkStates}
+                allNodesById={allNodesById}
+                readOnly={isReadOnly}
+                onToggle={handleToggle}
+              />
+            )}
+          </div>
         </div>
-        <DialogFooter>
+        <SheetFooter className='shrink-0 flex-row justify-end gap-2 border-t px-6 py-4'>
           <Button type='button' variant='outline' onClick={onClose}>
             {isReadOnly ? t('system.roles.close') : t('system.common.cancel')}
           </Button>
@@ -523,8 +604,8 @@ export function AssignRolePermissionsDialog({
               {t('system.roles.savePermissions')}
             </Button>
           )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   )
 }
