@@ -10,18 +10,18 @@ import (
 )
 
 // TestRiverMigrationVersionsMatchLibrary guards against upgrading riverqueue/river
-// without re-exporting the pinned schema in 00014_create_river_tables.sql.
+// without re-exporting the pinned schema in 00005_create_river_tables.sql.
 // Failing here means the SQL migration and the library's expected schema versions drifted.
 func TestRiverMigrationVersionsMatchLibrary(t *testing.T) {
-	sqlBytes, err := FS.ReadFile("00014_create_river_tables.sql")
+	sqlBytes, err := FS.ReadFile("00005_create_river_tables.sql")
 	if err != nil {
-		t.Fatalf("read 00014_create_river_tables.sql: %v", err)
+		t.Fatalf("read 00005_create_river_tables.sql: %v", err)
 	}
 
 	versionPattern := regexp.MustCompile(`\('main', (\d+)\)`)
 	matches := versionPattern.FindAllSubmatch(sqlBytes, -1)
 	if len(matches) == 0 {
-		t.Fatal("expected river_migration seed rows in 00014_create_river_tables.sql")
+		t.Fatal("expected river_migration seed rows in 00005_create_river_tables.sql")
 	}
 
 	sqlVersions := make(map[int]struct{}, len(matches))
@@ -42,11 +42,11 @@ func TestRiverMigrationVersionsMatchLibrary(t *testing.T) {
 	libraryVersions := migrator.AllVersions()
 	for _, migration := range libraryVersions {
 		if _, ok := sqlVersions[migration.Version]; !ok {
-			t.Errorf("river library migration version %d is missing from 00014_create_river_tables.sql", migration.Version)
+			t.Errorf("river library migration version %d is missing from 00005_create_river_tables.sql", migration.Version)
 		}
 		delete(sqlVersions, migration.Version)
 	}
 	for version := range sqlVersions {
-		t.Errorf("00014_create_river_tables.sql seeds river version %d that the pinned library does not provide", version)
+		t.Errorf("00005_create_river_tables.sql seeds river version %d that the pinned library does not provide", version)
 	}
 }
