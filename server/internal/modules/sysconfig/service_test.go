@@ -65,7 +65,7 @@ func (m *memoryStore) ListPublicConfigs(_ context.Context) ([]PublicConfigDTO, e
 	m.pubQueries++
 	out := make([]PublicConfigDTO, 0)
 	for _, c := range m.configs {
-		if c.IsPublic {
+		if c.IsPublic || strings.EqualFold(c.Key, KeySiteLogoFileID) {
 			out = append(out, PublicConfigDTO{Key: c.Key, Value: c.Value, ValueType: c.ValueType})
 		}
 	}
@@ -225,27 +225,6 @@ func (m *memoryStore) ListDictItemsByType(_ context.Context, typeID uuid.UUID) (
 	return out, nil
 }
 
-func (m *memoryStore) ListActiveDictItemsByTypeCode(_ context.Context, code string) ([]DictItemDTO, error) {
-	var target *DictTypeDTO
-	for _, dt := range m.types {
-		if strings.EqualFold(dt.Code, code) && dt.Status == StatusActive {
-			copyDT := dt
-			target = &copyDT
-			break
-		}
-	}
-	if target == nil {
-		return []DictItemDTO{}, nil
-	}
-	out := make([]DictItemDTO, 0)
-	for _, item := range m.items {
-		if item.TypeID == target.ID && item.Status == StatusActive {
-			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
 func (m *memoryStore) GetDictItemByID(_ context.Context, id uuid.UUID) (DictItemDTO, error) {
 	item, ok := m.items[id]
 	if !ok {
@@ -341,17 +320,31 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 		t.Fatalf("expected conflict error, got %v", dupErr)
 	}
 
+	boolTrue := true
+	boolFalse := false
+	strPtr := func(s string) *string { return &s }
+
 	// System config allows value updates, blocks type change and deletion.
 	sysID := uuid.Must(uuid.NewV7())
-	store.configs[sysID] = ConfigDTO{ID: sysID, Key: "site.name", Value: "Tianshu", ValueType: ValueTypeString, GroupName: "general", IsSystem: true}
+	store.configs[sysID] = ConfigDTO{ID: sysID, Key: "site.name", Value: "Tianshu", ValueType: ValueTypeString, GroupName: "general", Description: "Workspace name", IsPublic: true, IsSystem: true}
 	if _, immErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on type change, got %v", immErr)
 	}
 	if delErr := svc.DeleteConfig(ctx, sysID); !isAppErrCode(delErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on delete, got %v", delErr)
 	}
-	updated, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString, IsPublic: true})
-	if err != nil || updated.Value != "Acme Console" {
+	// Partial PATCH omitting Description and IsPublic must preserve existing values.
+	partial, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString})
+	if err != nil || partial.Value != "Acme Console" || !partial.IsPublic || partial.Description != "Workspace name" {
+		t.Fatalf("expected partial PATCH to preserve is_public and description, got %+v err=%v", partial, err)
+	}
+	// Explicit empty Description clears it; explicit IsPublic=false updates it.
+	cleared, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString, Description: strPtr(""), IsPublic: &boolFalse})
+	if err != nil || cleared.Description != "" || cleared.IsPublic {
+		t.Fatalf("expected explicit description clear and is_public=false, got %+v err=%v", cleared, err)
+	}
+	updated, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString, IsPublic: &boolTrue})
+	if err != nil || updated.Value != "Acme Console" || !updated.IsPublic {
 		t.Fatalf("expected system config value update to succeed, got %+v err=%v", updated, err)
 	}
 
@@ -418,7 +411,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 		if !featCfg.IsPublic {
 			t.Fatalf("expected feature switch %q to keep is_public=true", featureKey)
 		}
-		toggled, toggleErr := svc.UpdateConfig(ctx, featCfg.ID, &UpdateConfigRequest{Value: "false", ValueType: ValueTypeBoolean, Description: "toggle", IsPublic: true})
+		toggled, toggleErr := svc.UpdateConfig(ctx, featCfg.ID, &UpdateConfigRequest{Value: "false", ValueType: ValueTypeBoolean, Description: strPtr("toggle"), IsPublic: &boolTrue})
 		if toggleErr != nil || toggled.Value != "false" || !toggled.IsPublic {
 			t.Fatalf("expected public feature switch %q toggle to succeed, got %+v err=%v", featureKey, toggled, toggleErr)
 		}
@@ -430,8 +423,12 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 			t.Fatalf("expected domain validation error for password_min_length=%q, got %v", badLen, domErr)
 		}
 	}
-	if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: "12", ValueType: ValueTypeNumber}); domErr != nil {
+	createdMinLen, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: "12", ValueType: ValueTypeNumber})
+	if domErr != nil {
 		t.Fatalf("expected valid password_min_length=12 to succeed, got %v", domErr)
+	}
+	if !createdMinLen.IsSystem {
+		t.Fatal("expected known policy key created via CreateConfig to be marked is_system=true")
 	}
 
 	// Typed Lookup helpers cache results and invalidate on update.
@@ -453,12 +450,21 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	if _, etagSecond, cacheErr := svc.ListPublicConfigsCached(ctx); cacheErr != nil || etagSecond != etagBefore || store.pubQueries != queriesAfterFirst {
 		t.Fatalf("expected cached hit without extra DB query: queries=%d->%d etag=%q err=%v", queriesAfterFirst, store.pubQueries, etagSecond, cacheErr)
 	}
-	if _, updErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Renamed Console", ValueType: ValueTypeString, IsPublic: true}); updErr != nil {
+	if _, updErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Renamed Console", ValueType: ValueTypeString, IsPublic: &boolTrue}); updErr != nil {
 		t.Fatalf("UpdateConfig invalidate cache: %v", updErr)
 	}
 	_, etagAfter, err := svc.ListPublicConfigsCached(ctx)
 	if err != nil || etagAfter == etagBefore || store.pubQueries != queriesAfterFirst+1 {
 		t.Fatalf("expected cache invalidation and new ETag after update: queries=%d->%d etagBefore=%q etagAfter=%q err=%v", queriesAfterFirst, store.pubQueries, etagBefore, etagAfter, err)
+	}
+
+	// DeleteConfig detects concurrent is_system flip on atomic SQL guard rejection.
+	cfgFlipStore := &configSystemFlipRaceStore{memoryStore: newMemoryStore()}
+	cfgFlipID := uuid.Must(uuid.NewV7())
+	cfgFlipStore.configs[cfgFlipID] = ConfigDTO{ID: cfgFlipID, Key: "custom.flip", Value: "v", ValueType: ValueTypeString, GroupName: "general"}
+	cfgFlipSvc := NewService(cfgFlipStore)
+	if flipErr := cfgFlipSvc.DeleteConfig(ctx, cfgFlipID); !isAppErrCode(flipErr, CodeConfigSystemImmutable) {
+		t.Fatalf("expected concurrent is_system reject on DeleteConfig, got %v", flipErr)
 	}
 
 	// Weak ETag comparison per RFC 9110.
@@ -486,6 +492,7 @@ func TestConfigCacheConcurrentInvalidate(t *testing.T) {
 	id := uuid.Must(uuid.NewV7())
 	store.configs[id] = ConfigDTO{ID: id, Key: "site.name", Value: "v0", ValueType: ValueTypeString, GroupName: "general", IsPublic: true}
 
+	boolTrue := true
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Add(1)
@@ -496,7 +503,7 @@ func TestConfigCacheConcurrentInvalidate(t *testing.T) {
 					_, _ = svc.UpdateConfig(ctx, id, &UpdateConfigRequest{
 						Value:     "v-" + uuid.NewString()[:4],
 						ValueType: ValueTypeString,
-						IsPublic:  true,
+						IsPublic:  &boolTrue,
 					})
 				} else {
 					_, _, _ = svc.ListPublicConfigsCached(ctx)
@@ -570,6 +577,23 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 		}
 	}
 
+	// Whitespace-only dictionary type names and item labels/values are rejected.
+	if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: "ws_type", Name: "   "}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected validation error for whitespace dict type name, got %v", valErr)
+	}
+	if _, valErr := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "\t ", Status: StatusActive}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected validation error for whitespace dict type name on update, got %v", valErr)
+	}
+	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "  ", Value: "ok"}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected validation error for whitespace dict item label, got %v", valErr)
+	}
+	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "OK", Value: "  "}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected validation error for whitespace dict item value, got %v", valErr)
+	}
+	if _, valErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "  ", Value: "active", Status: StatusActive}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected validation error for whitespace dict item label on update, got %v", valErr)
+	}
+
 	// Concurrent parent deletion during CreateDictItem surfaces DICT_TYPE_NOT_FOUND, not duplicate conflict.
 	raceStore := &dictParentDeleteRaceStore{memoryStore: store}
 	raceSvc := NewService(raceStore)
@@ -598,6 +622,17 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	if flipErr := flipSvc.DeleteDictItem(ctx, flipItemID); !isAppErrCode(flipErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on DeleteDictItem, got %v", flipErr)
 	}
+}
+
+type configSystemFlipRaceStore struct {
+	*memoryStore
+}
+
+func (s *configSystemFlipRaceStore) DeleteConfig(_ context.Context, id uuid.UUID) (int64, error) {
+	c := s.configs[id]
+	c.IsSystem = true
+	s.configs[id] = c
+	return 0, nil
 }
 
 type dictParentDeleteRaceStore struct {
@@ -897,6 +932,25 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 		t.Fatal("expected omitting is_public to preserve existing IsPublic=true")
 	}
 
+	// BatchUpsertConfigs rejects changing value_type of an existing is_system=true parameter.
+	sysNameID := uuid.Must(uuid.NewV7())
+	store.configs[sysNameID] = ConfigDTO{
+		ID:        sysNameID,
+		Key:       KeySiteName,
+		Value:     "Tianshu",
+		ValueType: ValueTypeString,
+		GroupName: "general",
+		IsPublic:  true,
+		IsSystem:  true,
+	}
+	if _, immErr := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+		Items: []BatchUpsertConfigItem{
+			{Key: KeySiteName, Value: "123", ValueType: ValueTypeNumber},
+		},
+	}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
+		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE for system value_type change in batch upsert, got %v", immErr)
+	}
+
 	// Malformed JSON in an existing string-slice key must return an error so allowlists fail closed.
 	corruptRow, err := svc.GetConfigByKey(ctx, "security.allowed_email_domains")
 	if err != nil {
@@ -915,6 +969,7 @@ type stubLogoManager struct {
 	files       map[uuid.UUID][]byte
 	softDeleted []uuid.UUID
 	maxBytes    int64
+	openCalls   int
 }
 
 func newStubLogoManager() *stubLogoManager {
@@ -936,8 +991,26 @@ func (m *stubLogoManager) UploadLogo(_ context.Context, _ uuid.UUID, _ string, r
 	return id, nil
 }
 
+func (m *stubLogoManager) GetLogoMeta(_ context.Context, fileID uuid.UUID) (SiteLogoMeta, error) {
+	m.mu.Lock()
+	data, ok := m.files[fileID]
+	m.mu.Unlock()
+	if !ok {
+		return SiteLogoMeta{}, apperr.NotFound("FILE_NOT_FOUND", "file not found")
+	}
+	sum := sha256.Sum256(data)
+	return SiteLogoMeta{
+		FileID:       fileID,
+		OriginalName: "logo.png",
+		MIMEType:     "image/png",
+		SizeBytes:    int64(len(data)),
+		SHA256:       hex.EncodeToString(sum[:]),
+	}, nil
+}
+
 func (m *stubLogoManager) OpenLogo(_ context.Context, fileID uuid.UUID) (SiteLogoStream, error) {
 	m.mu.Lock()
+	m.openCalls++
 	data, ok := m.files[fileID]
 	m.mu.Unlock()
 	if !ok {
@@ -1053,10 +1126,11 @@ func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {
 	}); !isAppErrCode(createErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE creating site.logo_url, got %v", createErr)
 	}
+	boolFalse := false
 	if _, updateErr := svc.UpdateConfig(ctx, storedCfg.ID, &UpdateConfigRequest{
 		Value:     uuid.Must(uuid.NewV7()).String(),
 		ValueType: ValueTypeString,
-		IsPublic:  false,
+		IsPublic:  &boolFalse,
 	}); !isAppErrCode(updateErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE updating site.logo_file_id, got %v", updateErr)
 	}

@@ -221,19 +221,6 @@ func (r *Repo) ListDictItemsByType(ctx context.Context, typeID uuid.UUID) ([]Dic
 	return out, nil
 }
 
-// ListActiveDictItemsByTypeCode returns active items of an active dictionary type.
-func (r *Repo) ListActiveDictItemsByTypeCode(ctx context.Context, code string) ([]DictItemDTO, error) {
-	rows, err := r.queries.ListActiveDictItemsByTypeCode(ctx, code)
-	if err != nil {
-		return nil, database.MapError(err)
-	}
-	out := make([]DictItemDTO, 0, len(rows))
-	for i := range rows {
-		out = append(out, mapDictItem(&rows[i]))
-	}
-	return out, nil
-}
-
 // GetDictItemByID fetches a dictionary item by UUID.
 func (r *Repo) GetDictItemByID(ctx context.Context, id uuid.UUID) (DictItemDTO, error) {
 	row, err := r.queries.GetDictItemByID(ctx, id)

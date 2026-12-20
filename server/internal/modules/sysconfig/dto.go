@@ -93,12 +93,13 @@ type CreateConfigRequest struct {
 }
 
 // UpdateConfigRequest updates an existing dynamic system parameter.
+// Optional pointer fields preserve existing values when omitted from PATCH payloads.
 type UpdateConfigRequest struct {
-	Value       string `json:"value" validate:"max=4096"`
-	ValueType   string `json:"value_type" validate:"required,oneof=string number boolean json"`
-	GroupName   string `json:"group_name" validate:"omitempty,max=64"`
-	Description string `json:"description" validate:"omitempty,max=255"`
-	IsPublic    bool   `json:"is_public"`
+	Value       string  `json:"value" validate:"max=4096"`
+	ValueType   string  `json:"value_type" validate:"required,oneof=string number boolean json"`
+	GroupName   string  `json:"group_name" validate:"omitempty,max=64"`
+	Description *string `json:"description,omitempty" validate:"omitempty,max=255"`
+	IsPublic    *bool   `json:"is_public,omitempty"`
 }
 
 // BatchUpsertConfigItem represents a single parameter updated in an atomic policy batch save.

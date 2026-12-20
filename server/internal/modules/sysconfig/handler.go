@@ -60,22 +60,14 @@ func (h *Handler) ListPublicConfigs(w http.ResponseWriter, r *http.Request) erro
 // with strict image-only security headers and immutable caching for versioned URLs.
 func (h *Handler) GetSiteLogo(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	stream, err := h.svc.OpenSiteLogo(ctx)
+	meta, err := h.svc.GetSiteLogoMeta(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if closeErr := stream.Reader.Close(); closeErr != nil {
-			slog.Default().DebugContext(ctx, "close site logo stream failed",
-				slog.String("file_id", stream.FileID.String()),
-				slog.Any("error", closeErr),
-			)
-		}
-	}()
 
-	etag := `"` + stream.SHA256 + `"`
+	etag := `"` + meta.SHA256 + `"`
 	cacheControl := "public, max-age=60, must-revalidate"
-	if strings.TrimSpace(r.URL.Query().Get("v")) == stream.FileID.String() {
+	if strings.TrimSpace(r.URL.Query().Get("v")) == meta.FileID.String() {
 		cacheControl = "public, max-age=31536000, immutable"
 	}
 
@@ -87,6 +79,19 @@ func (h *Handler) GetSiteLogo(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
+
+	stream, err := h.svc.OpenSiteLogoByID(ctx, meta.FileID)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := stream.Reader.Close(); closeErr != nil {
+			slog.Default().DebugContext(ctx, "close site logo stream failed",
+				slog.String("file_id", stream.FileID.String()),
+				slog.Any("error", closeErr),
+			)
+		}
+	}()
 
 	disposition := mime.FormatMediaType("inline", map[string]string{
 		"filename": stream.OriginalName,
@@ -151,7 +156,9 @@ func (h *Handler) UploadSiteLogo(w http.ResponseWriter, r *http.Request) error {
 		}
 		resp, uploadErr := h.svc.UploadSiteLogo(r.Context(), p.UserID, part.FileName(), part)
 		if closeErr := part.Close(); closeErr != nil && uploadErr == nil {
-			return errSiteLogoInvalidMultipart(closeErr)
+			slog.Default().DebugContext(r.Context(), "close multipart logo part after commit failed",
+				slog.Any("error", closeErr),
+			)
 		}
 		if uploadErr != nil {
 			var maxErr *http.MaxBytesError

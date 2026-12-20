@@ -104,6 +104,20 @@ func (a brandingLogoAdapter) UploadLogo(ctx context.Context, actorID uuid.UUID, 
 	return dto.ID, nil
 }
 
+func (a brandingLogoAdapter) GetLogoMeta(ctx context.Context, fileID uuid.UUID) (sysconfig.SiteLogoMeta, error) {
+	file, err := a.svc.GetBrandingAssetMeta(ctx, fileID)
+	if err != nil {
+		return sysconfig.SiteLogoMeta{}, err
+	}
+	return sysconfig.SiteLogoMeta{
+		FileID:       file.ID,
+		OriginalName: file.OriginalName,
+		MIMEType:     file.MIMEType,
+		SizeBytes:    file.SizeBytes,
+		SHA256:       file.SHA256,
+	}, nil
+}
+
 func (a brandingLogoAdapter) OpenLogo(ctx context.Context, fileID uuid.UUID) (sysconfig.SiteLogoStream, error) {
 	dl, err := a.svc.OpenBrandingAsset(ctx, fileID)
 	if err != nil {
@@ -215,7 +229,11 @@ func (p sysconfigPolicy) AllowedEmailDomains(ctx context.Context) ([]string, err
 	return values, nil
 }
 
-func (p sysconfigPolicy) lookupInt(ctx context.Context, key string, minVal, maxVal, fallback int) int {
+func (p sysconfigPolicy) lookupPolicyInt(ctx context.Context, key string, fallback int) int {
+	minVal, maxVal, ok := sysconfig.PolicyIntRange(key)
+	if !ok {
+		return fallback
+	}
 	n, found, err := p.svc.LookupInt(ctx, key)
 	if err != nil {
 		if p.log != nil {
@@ -223,13 +241,17 @@ func (p sysconfigPolicy) lookupInt(ctx context.Context, key string, minVal, maxV
 		}
 		return fallback
 	}
-	if found && n >= minVal && n <= maxVal {
+	if found && int64(n) >= minVal && int64(n) <= maxVal {
 		return n
 	}
 	return fallback
 }
 
-func (p sysconfigPolicy) lookupInt64(ctx context.Context, key string, minVal, maxVal, fallback int64) int64 {
+func (p sysconfigPolicy) lookupPolicyInt64(ctx context.Context, key string, fallback int64) int64 {
+	minVal, maxVal, ok := sysconfig.PolicyIntRange(key)
+	if !ok {
+		return fallback
+	}
 	n, found, err := p.svc.LookupInt64(ctx, key)
 	if err != nil {
 		if p.log != nil {
@@ -245,9 +267,9 @@ func (p sysconfigPolicy) lookupInt64(ctx context.Context, key string, minVal, ma
 
 func (p sysconfigPolicy) LoginGuardPolicy(ctx context.Context) auth.LoginGuardPolicy {
 	out := auth.LoginGuardPolicy{
-		MaxAttempts: p.lookupInt(ctx, "security.login_max_attempts", 3, 20, 5),
-		BaseDelay:   time.Duration(p.lookupInt(ctx, "security.login_lock_base_seconds", 10, 600, 30)) * time.Second,
-		MaxDelay:    time.Duration(p.lookupInt(ctx, "security.login_lock_max_seconds", 10, 86400, 900)) * time.Second,
+		MaxAttempts: p.lookupPolicyInt(ctx, "security.login_max_attempts", 5),
+		BaseDelay:   time.Duration(p.lookupPolicyInt(ctx, "security.login_lock_base_seconds", 30)) * time.Second,
+		MaxDelay:    time.Duration(p.lookupPolicyInt(ctx, "security.login_lock_max_seconds", 900)) * time.Second,
 	}
 	if out.MaxDelay < out.BaseDelay {
 		out.MaxDelay = out.BaseDelay
@@ -260,7 +282,7 @@ func (p sysconfigPolicy) RefreshTokenTTL(ctx context.Context) time.Duration {
 	if p.cfg != nil && p.cfg.Auth.RefreshTokenTTL > 0 {
 		fallback = p.cfg.Auth.RefreshTokenTTL
 	}
-	if hours := p.lookupInt(ctx, "auth.refresh_token_ttl_hours", 1, 720, 0); hours > 0 {
+	if hours := p.lookupPolicyInt(ctx, "auth.refresh_token_ttl_hours", 0); hours > 0 {
 		return time.Duration(hours) * time.Hour
 	}
 	return fallback
@@ -288,12 +310,12 @@ func (p sysconfigPolicy) StorageLimits(ctx context.Context) storage.DynamicLimit
 			limits.DefaultExportTTL = p.cfg.Storage.DefaultExportTTL
 		}
 	}
-	limits.MaxUploadBytes = p.lookupInt64(ctx, "storage.max_upload_bytes", 1024, 1<<30, limits.MaxUploadBytes)
-	limits.MaxAvatarBytes = p.lookupInt64(ctx, "storage.max_avatar_bytes", 1024, 1<<30, limits.MaxAvatarBytes)
+	limits.MaxUploadBytes = p.lookupPolicyInt64(ctx, "storage.max_upload_bytes", limits.MaxUploadBytes)
+	limits.MaxAvatarBytes = p.lookupPolicyInt64(ctx, "storage.max_avatar_bytes", limits.MaxAvatarBytes)
 	if limits.MaxAvatarBytes > limits.MaxUploadBytes {
 		limits.MaxAvatarBytes = limits.MaxUploadBytes
 	}
-	if hours := p.lookupInt(ctx, "storage.default_export_ttl_hours", 1, 720, 0); hours > 0 {
+	if hours := p.lookupPolicyInt(ctx, "storage.default_export_ttl_hours", 0); hours > 0 {
 		limits.DefaultExportTTL = time.Duration(hours) * time.Hour
 	}
 	return limits
@@ -304,19 +326,19 @@ func (p sysconfigPolicy) TaskArtifactTTL(ctx context.Context) time.Duration {
 	if p.cfg != nil && p.cfg.Task.ArtifactTTL > 0 {
 		fallback = p.cfg.Task.ArtifactTTL
 	}
-	if hours := p.lookupInt(ctx, "task.artifact_ttl_hours", 1, 720, 0); hours > 0 {
+	if hours := p.lookupPolicyInt(ctx, "task.artifact_ttl_hours", 0); hours > 0 {
 		return time.Duration(hours) * time.Hour
 	}
 	return fallback
 }
 
 func (p sysconfigPolicy) AuditLogRetention(ctx context.Context) time.Duration {
-	days := p.lookupInt(ctx, "retention.audit_log_days", 30, 3650, 90)
+	days := p.lookupPolicyInt(ctx, "retention.audit_log_days", 90)
 	return time.Duration(days) * 24 * time.Hour
 }
 
 func (p sysconfigPolicy) NotificationRetention(ctx context.Context) time.Duration {
-	days := p.lookupInt(ctx, "retention.notification_days", 7, 365, notification.DefaultRetentionDays)
+	days := p.lookupPolicyInt(ctx, "retention.notification_days", notification.DefaultRetentionDays)
 	return time.Duration(days) * 24 * time.Hour
 }
 

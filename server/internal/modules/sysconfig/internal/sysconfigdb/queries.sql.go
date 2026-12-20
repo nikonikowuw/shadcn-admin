@@ -401,59 +401,6 @@ func (q *Queries) GetDictTypeByID(ctx context.Context, id uuid.UUID) (DictType, 
 	return i, err
 }
 
-const listActiveDictItemsByTypeCode = `-- name: ListActiveDictItemsByTypeCode :many
-SELECT
-  i.id,
-  i.type_id,
-  i.label,
-  i.value,
-  i.color,
-  i.sort_order,
-  i.is_system,
-  i.status,
-  i.remark,
-  i.created_at,
-  i.updated_at
-FROM dict_items i
-INNER JOIN dict_types t ON t.id = i.type_id
-WHERE lower(t.code) = lower($1)
-  AND t.status = 'active'
-  AND i.status = 'active'
-ORDER BY i.sort_order ASC, i.value ASC
-`
-
-func (q *Queries) ListActiveDictItemsByTypeCode(ctx context.Context, lower string) ([]DictItem, error) {
-	rows, err := q.db.Query(ctx, listActiveDictItemsByTypeCode, lower)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []DictItem{}
-	for rows.Next() {
-		var i DictItem
-		if err := rows.Scan(
-			&i.ID,
-			&i.TypeID,
-			&i.Label,
-			&i.Value,
-			&i.Color,
-			&i.SortOrder,
-			&i.IsSystem,
-			&i.Status,
-			&i.Remark,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listConfigGroups = `-- name: ListConfigGroups :many
 SELECT DISTINCT group_name
 FROM sys_configs
@@ -664,7 +611,7 @@ SELECT
   config_value,
   value_type
 FROM sys_configs
-WHERE is_public = TRUE
+WHERE is_public = TRUE OR lower(config_key) = 'site.logo_file_id'
 ORDER BY config_key ASC
 `
 

@@ -3,7 +3,11 @@
 package sysconfig
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"os"
 	"strconv"
 	"sync"
@@ -12,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/migrations"
 )
@@ -64,9 +69,9 @@ func TestIntegrationSysconfigAndDictCRUD(t *testing.T) {
 		t.Fatalf("expected LIKE-escaped match for 100%%, got %+v err=%v", listed, err)
 	}
 
-	pub, err := svc.ListPublicConfigs(ctx)
+	pub, _, err := svc.ListPublicConfigsCached(ctx)
 	if err != nil {
-		t.Fatalf("ListPublicConfigs: %v", err)
+		t.Fatalf("ListPublicConfigsCached: %v", err)
 	}
 	var foundPub bool
 	for _, p := range pub {
@@ -310,5 +315,130 @@ func TestIntegrationBatchUpsertRollbackAndConcurrentLock(t *testing.T) {
 		if aVal > uVal {
 			t.Fatalf("round %d cross-field invariant broken: avatar=%d > upload=%d", round, aVal, uVal)
 		}
+	}
+}
+
+type intStubLogoManager struct {
+	mu          sync.Mutex
+	files       map[uuid.UUID][]byte
+	softDeleted []uuid.UUID
+}
+
+func (m *intStubLogoManager) UploadLogo(_ context.Context, _ uuid.UUID, _ string, r io.Reader) (uuid.UUID, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	id := uuid.Must(uuid.NewV7())
+	m.mu.Lock()
+	m.files[id] = data
+	m.mu.Unlock()
+	return id, nil
+}
+
+func (m *intStubLogoManager) GetLogoMeta(_ context.Context, fileID uuid.UUID) (SiteLogoMeta, error) {
+	m.mu.Lock()
+	data, ok := m.files[fileID]
+	m.mu.Unlock()
+	if !ok {
+		return SiteLogoMeta{}, apperr.NotFound("FILE_NOT_FOUND", "file not found")
+	}
+	sum := sha256.Sum256(data)
+	return SiteLogoMeta{
+		FileID:       fileID,
+		OriginalName: "logo.png",
+		MIMEType:     "image/png",
+		SizeBytes:    int64(len(data)),
+		SHA256:       hex.EncodeToString(sum[:]),
+	}, nil
+}
+
+func (m *intStubLogoManager) OpenLogo(_ context.Context, fileID uuid.UUID) (SiteLogoStream, error) {
+	meta, err := m.GetLogoMeta(context.Background(), fileID)
+	if err != nil {
+		return SiteLogoStream{}, err
+	}
+	m.mu.Lock()
+	data := m.files[fileID]
+	m.mu.Unlock()
+	return SiteLogoStream{
+		FileID:       meta.FileID,
+		OriginalName: meta.OriginalName,
+		MIMEType:     meta.MIMEType,
+		SizeBytes:    meta.SizeBytes,
+		SHA256:       meta.SHA256,
+		Reader:       io.NopCloser(bytes.NewReader(data)),
+	}, nil
+}
+
+func (m *intStubLogoManager) MaxLogoBytes(_ context.Context) int64 { return 2 << 20 }
+
+func (m *intStubLogoManager) SoftDeleteLogo(_ context.Context, fileID uuid.UUID) {
+	m.mu.Lock()
+	m.softDeleted = append(m.softDeleted, fileID)
+	delete(m.files, fileID)
+	m.mu.Unlock()
+}
+
+func TestIntegrationConcurrentSiteLogoUploadAndDelete(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	logoMgr := &intStubLogoManager{files: make(map[uuid.UUID][]byte)}
+	svc := NewService(NewRepo(pool)).WithLogoManager(logoMgr)
+	actorID := uuid.Must(uuid.NewV7())
+
+	origVal := ""
+	origExists := false
+	if row, err := svc.GetConfigByKey(ctx, KeySiteLogoFileID); err == nil {
+		origExists = true
+		origVal = row.Value
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		if !origExists {
+			_, _ = pool.Exec(bg, "DELETE FROM sys_configs WHERE lower(config_key) = lower($1)", KeySiteLogoFileID)
+			return
+		}
+		_, _ = pool.Exec(bg, "UPDATE sys_configs SET config_value = $2 WHERE lower(config_key) = lower($1)", KeySiteLogoFileID, origVal)
+	})
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			if idx%3 == 0 {
+				if _, err := svc.DeleteSiteLogo(ctx); err != nil {
+					t.Errorf("DeleteSiteLogo #%d: %v", idx, err)
+				}
+				return
+			}
+			if _, err := svc.UploadSiteLogo(ctx, actorID, "logo.png", bytes.NewReader([]byte("png-race"))); err != nil {
+				t.Errorf("UploadSiteLogo #%d: %v", idx, err)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	// Final stored logo ID must either be empty (deleted) or point to a live, non-deleted file.
+	row, err := svc.GetConfigByKey(ctx, KeySiteLogoFileID)
+	if err != nil {
+		t.Fatalf("read final site.logo_file_id: %v", err)
+	}
+	if row.Value == "" {
+		return
+	}
+	fileID, parseErr := uuid.Parse(row.Value)
+	if parseErr != nil {
+		t.Fatalf("invalid final logo UUID %q: %v", row.Value, parseErr)
+	}
+	logoMgr.mu.Lock()
+	_, alive := logoMgr.files[fileID]
+	logoMgr.mu.Unlock()
+	if !alive {
+		t.Fatalf("final active logo %s was unexpectedly soft-deleted", fileID)
 	}
 }

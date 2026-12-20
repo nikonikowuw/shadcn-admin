@@ -79,8 +79,8 @@ func TestHandlerSiteLogoEndpoints(t *testing.T) {
 		t.Fatalf("expected 200 on logo upload, got %d: %s", upRec.Code, upRec.Body.String())
 	}
 	var upResp SiteLogoResponse
-	if err := json.Unmarshal(upRec.Body.Bytes(), &upResp); err != nil {
-		t.Fatalf("decode upload response: %v", err)
+	if unmarshalErr := json.Unmarshal(upRec.Body.Bytes(), &upResp); unmarshalErr != nil {
+		t.Fatalf("decode upload response: %v", unmarshalErr)
 	}
 	if !strings.HasPrefix(upResp.LogoURL, "/api/v1/configs/public/logo?v=") {
 		t.Fatalf("unexpected logo_url: %q", upResp.LogoURL)
@@ -110,13 +110,17 @@ func TestHandlerSiteLogoEndpoints(t *testing.T) {
 		t.Fatal("expected non-empty ETag on logo response")
 	}
 
-	// 5. Conditional GET with matching ETag returns 304 Not Modified.
+	// 5. Conditional GET with matching ETag returns 304 Not Modified without opening the file stream.
+	openBefore := logoMgr.openCalls
 	condReq := httptest.NewRequest(http.MethodGet, versionedPath, nil)
 	condReq.Header.Set("If-None-Match", etag)
 	condRec := httptest.NewRecorder()
 	router.ServeHTTP(condRec, condReq)
 	if condRec.Code != http.StatusNotModified {
 		t.Fatalf("expected 304 on matching ETag, got %d", condRec.Code)
+	}
+	if logoMgr.openCalls != openBefore {
+		t.Fatalf("expected 304 response to skip OpenLogo: calls=%d->%d", openBefore, logoMgr.openCalls)
 	}
 
 	// 6. Unversioned GET uses short revalidating cache instead of immutable.
@@ -129,7 +133,47 @@ func TestHandlerSiteLogoEndpoints(t *testing.T) {
 		t.Fatalf("unversioned Cache-Control = %q, want short must-revalidate", got)
 	}
 
-	// 7. DELETE resets logo to empty string and public logo returns 404 again.
+	// 7. GET /configs/public returns ETag and responds 304 on matching If-None-Match.
+	pubRec := httptest.NewRecorder()
+	router.ServeHTTP(pubRec, httptest.NewRequest(http.MethodGet, "/configs/public", nil))
+	if pubRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /configs/public, got %d", pubRec.Code)
+	}
+	if got := pubRec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("public configs Cache-Control = %q, want no-cache", got)
+	}
+	pubETag := pubRec.Header().Get("ETag")
+	if pubETag == "" {
+		t.Fatal("expected non-empty ETag on /configs/public")
+	}
+	pubCondReq := httptest.NewRequest(http.MethodGet, "/configs/public", nil)
+	pubCondReq.Header.Set("If-None-Match", pubETag)
+	pubCondRec := httptest.NewRecorder()
+	router.ServeHTTP(pubCondRec, pubCondReq)
+	if pubCondRec.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 on matching /configs/public ETag, got %d", pubCondRec.Code)
+	}
+
+	// 8. Oversized multipart upload returns 413 CONFIG_LOGO_TOO_LARGE.
+	logoMgr.maxBytes = 16
+	var bigBuf bytes.Buffer
+	bigMW := multipart.NewWriter(&bigBuf)
+	bigPart, err := bigMW.CreateFormFile("file", "huge.png")
+	if err != nil {
+		t.Fatalf("CreateFormFile huge: %v", err)
+	}
+	_, _ = bigPart.Write(bytes.Repeat([]byte("a"), logoMultipartOverheadBytes+32))
+	_ = bigMW.Close()
+	bigReq := httptest.NewRequest(http.MethodPost, "/configs/site-logo", &bigBuf)
+	bigReq.Header.Set("Content-Type", bigMW.FormDataContentType())
+	bigRec := httptest.NewRecorder()
+	router.ServeHTTP(bigRec, bigReq)
+	if bigRec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(bigRec.Body.String(), CodeSiteLogoTooLarge) {
+		t.Fatalf("expected 413 CONFIG_LOGO_TOO_LARGE, got %d: %s", bigRec.Code, bigRec.Body.String())
+	}
+	logoMgr.maxBytes = 2 << 20
+
+	// 9. DELETE resets logo to empty string and public logo returns 404 again.
 	delRec := httptest.NewRecorder()
 	router.ServeHTTP(delRec, httptest.NewRequest(http.MethodDelete, "/configs/site-logo", nil))
 	if delRec.Code != http.StatusOK {
