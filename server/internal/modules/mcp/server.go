@@ -65,6 +65,9 @@ func NewHTTPHandler(deps Deps) http.Handler {
 		Stateless:    true,
 		JSONResponse: true,
 		Logger:       deps.Log,
+		// Reverse proxies and localhost sidecars connect over 127.0.0.1 with a public Host header;
+		// AuthenticateMCP enforces Bearer token auth ahead of this handler so DNS rebinding cannot bypass auth.
+		DisableLocalhostProtection: true,
 	})
 }
 
@@ -181,16 +184,24 @@ func registerAuditLogTools(srv *mcp.Server, deps Deps) {
 	})
 }
 
-func validateListUsersInput(in listUsersInput) (user.ListQuery, error) {
-	if in.Page < 0 || in.Page > maxMCPPage {
-		return user.ListQuery{}, apperr.BadRequest(apperr.CodeValidationFailed, "page must be between 1 and 10000")
+func validateListArgs(page, limit int, rawSearch string) (string, error) {
+	if page < 0 || page > maxMCPPage {
+		return "", apperr.BadRequest(apperr.CodeValidationFailed, fmt.Sprintf("page must be between 1 and %d", maxMCPPage))
 	}
-	if in.Limit < 0 || in.Limit > maxMCPPageSize {
-		return user.ListQuery{}, apperr.BadRequest(apperr.CodeValidationFailed, "limit must be between 1 and 100")
+	if limit < 0 || limit > maxMCPPageSize {
+		return "", apperr.BadRequest(apperr.CodeValidationFailed, fmt.Sprintf("limit must be between 1 and %d", maxMCPPageSize))
 	}
-	search := strings.TrimSpace(in.Search)
+	search := strings.TrimSpace(rawSearch)
 	if utf8.RuneCountInString(search) > maxMCPSearchLength {
-		return user.ListQuery{}, apperr.BadRequest(apperr.CodeValidationFailed, "search must not exceed 100 characters")
+		return "", apperr.BadRequest(apperr.CodeValidationFailed, fmt.Sprintf("search must not exceed %d characters", maxMCPSearchLength))
+	}
+	return search, nil
+}
+
+func validateListUsersInput(in listUsersInput) (user.ListQuery, error) {
+	search, err := validateListArgs(in.Page, in.Limit, in.Search)
+	if err != nil {
+		return user.ListQuery{}, err
 	}
 	status := strings.ToLower(strings.TrimSpace(in.Status))
 	if status != "" && status != user.StatusActive && status != user.StatusDisabled {
@@ -205,19 +216,13 @@ func validateListUsersInput(in listUsersInput) (user.ListQuery, error) {
 }
 
 func validateListAuditLogsInput(in *listAuditLogsInput) (*auditlog.OperationLogFilter, error) {
-	if in.Page < 0 || in.Page > maxMCPPage {
-		return nil, apperr.BadRequest(apperr.CodeValidationFailed, "page must be between 1 and 10000")
-	}
-	if in.Limit < 0 || in.Limit > maxMCPPageSize {
-		return nil, apperr.BadRequest(apperr.CodeValidationFailed, "limit must be between 1 and 100")
-	}
-	search := strings.TrimSpace(in.Search)
-	if utf8.RuneCountInString(search) > maxMCPSearchLength {
-		return nil, apperr.BadRequest(apperr.CodeValidationFailed, "search must not exceed 100 characters")
+	search, err := validateListArgs(in.Page, in.Limit, in.Search)
+	if err != nil {
+		return nil, err
 	}
 	module := strings.TrimSpace(in.Module)
 	if utf8.RuneCountInString(module) > maxMCPModuleLength {
-		return nil, apperr.BadRequest(apperr.CodeValidationFailed, "module must not exceed 64 characters")
+		return nil, apperr.BadRequest(apperr.CodeValidationFailed, fmt.Sprintf("module must not exceed %d characters", maxMCPModuleLength))
 	}
 	method := strings.ToUpper(strings.TrimSpace(in.Method))
 	switch method {

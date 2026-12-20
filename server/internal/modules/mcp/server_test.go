@@ -432,6 +432,24 @@ func TestHTTPHandlerStatelessPerRequestAuthAndNoSessionHijacking(t *testing.T) {
 		t.Fatalf("expected 405 for GET in stateless mode, got %d", getResp.StatusCode)
 	}
 
+	// 2a. Requests arriving via loopback with a reverse-proxied public Host header are accepted.
+	proxiedReq, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	if err != nil {
+		t.Fatalf("NewRequestWithContext proxied: %v", err)
+	}
+	proxiedReq.Host = "console.example.com"
+	proxiedReq.Header.Set("Authorization", "Bearer sk_userA_full")
+	proxiedReq.Header.Set("Content-Type", "application/json")
+	proxiedReq.Header.Set("Accept", "application/json, text/event-stream")
+	proxiedResp, err := http.DefaultClient.Do(proxiedReq)
+	if err != nil {
+		t.Fatalf("proxied request failed: %v", err)
+	}
+	proxiedResp.Body.Close()
+	if proxiedResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for reverse-proxied Host header over loopback, got %d", proxiedResp.StatusCode)
+	}
+
 	// 3. Dynamic token client: initialize with sk_userA_full, then downgrade token per-request.
 	currentToken := "Bearer sk_userA_full"
 	httpClient := &http.Client{

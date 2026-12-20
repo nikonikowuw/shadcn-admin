@@ -131,7 +131,6 @@ func TestAuthenticateMCP(t *testing.T) {
 	cases := []struct {
 		name           string
 		authHeader     string
-		acceptLang     string
 		wantStatus     int
 		wantCode       string
 		wantUserID     uuid.UUID
@@ -219,9 +218,6 @@ func TestAuthenticateMCP(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 			if tc.authHeader != "" {
 				req.Header.Set("Authorization", tc.authHeader)
-			}
-			if tc.acceptLang != "" {
-				req.Header.Set("Accept-Language", tc.acceptLang)
 			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
