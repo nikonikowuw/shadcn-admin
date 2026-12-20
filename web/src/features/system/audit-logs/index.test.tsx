@@ -4,20 +4,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type { LoginLogItem, OperationLogItem } from '../api'
-import { toUtcHalfOpenRange } from './audit-log-meta'
+import { parseAuditDateRange, toUtcHalfOpenRange } from './audit-log-meta'
 import { JsonViewer } from './components/json-viewer'
 import { SystemAuditLogsPage } from './index'
 
 const {
   listOperationLogsMock,
   listLoginLogsMock,
+  createAuditLogExportMock,
   toastErrorMock,
+  toastSuccessMock,
   navigateMock,
   authState,
 } = vi.hoisted(() => ({
   listOperationLogsMock: vi.fn(),
   listLoginLogsMock: vi.fn(),
+  createAuditLogExportMock: vi.fn(),
   toastErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
   navigateMock: vi.fn(),
   authState: {
     roles: [] as string[],
@@ -32,10 +36,15 @@ vi.mock('../api', () => ({
   },
 }))
 
+vi.mock('../tasks/api', () => ({
+  createAuditLogExport: (...args: unknown[]) =>
+    createAuditLogExportMock(...args),
+}))
+
 vi.mock('sonner', () => ({
   toast: {
     error: (...args: unknown[]) => toastErrorMock(...args),
-    success: vi.fn(),
+    success: (...args: unknown[]) => toastSuccessMock(...args),
   },
 }))
 
@@ -123,10 +132,10 @@ const sampleLoginLogs: LoginLogItem[] = [
     user_id: 'user-1',
     email: 'alice@example.com',
     event: 'login',
-    status: 'success',
+    status: 'failed',
     client_ip: '127.0.0.1',
     user_agent: 'Vitest',
-    fail_reason: '',
+    fail_reason: 'invalid_credentials',
     created_at: '2026-01-01T00:00:00Z',
   },
 ]
@@ -147,7 +156,7 @@ describe('JsonViewer', () => {
     await setAppLocale('zh-CN')
   })
 
-  it('renders localized toggle labels and handles clipboard rejection gracefully', async () => {
+  it('renders localized toggle labels, aria-pressed state, escaped strings, and handles clipboard rejection', async () => {
     const writeTextMock = vi
       .fn()
       .mockRejectedValueOnce(new Error('Clipboard blocked'))
@@ -158,19 +167,24 @@ describe('JsonViewer', () => {
 
     const screen = await render(
       <JsonViewer
-        raw='{"email":"alice@example.com","password":"[REDACTED]"}'
+        raw='{"email":"alice@example.com","note":"line1\n\"quoted\"","password":"[REDACTED]"}'
         title='请求体'
         emptyText='无'
       />
     )
 
+    const prettyBtn = screen.getByRole('button', { name: '格式化' })
+    const rawBtn = screen.getByRole('button', { name: '原文' })
+    await expect.element(prettyBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect.element(rawBtn).toHaveAttribute('aria-pressed', 'false')
     await expect.element(screen.getByText('[REDACTED]')).toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: '格式化' }))
+      .element(screen.getByText('"line1\\n\\"quoted\\""'))
       .toBeInTheDocument()
-    await expect
-      .element(screen.getByRole('button', { name: '原文' }))
-      .toBeInTheDocument()
+
+    await userEvent.click(rawBtn)
+    await expect.element(prettyBtn).toHaveAttribute('aria-pressed', 'false')
+    await expect.element(rawBtn).toHaveAttribute('aria-pressed', 'true')
 
     await userEvent.click(screen.getByRole('button', { name: '复制' }))
 
@@ -179,6 +193,23 @@ describe('JsonViewer', () => {
         '复制失败，请检查剪贴板权限。'
       )
     )
+  })
+
+  it('renders empty state and plain text fallback for non-JSON payloads', async () => {
+    const emptyScreen = await render(
+      <JsonViewer raw='   ' title='请求体' emptyText='无请求体' />
+    )
+    await expect.element(emptyScreen.getByText('无请求体')).toBeInTheDocument()
+
+    const rawScreen = await render(
+      <JsonViewer raw='plain-text-body' title='请求体' emptyText='无' />
+    )
+    await expect
+      .element(rawScreen.getByText('plain-text-body'))
+      .toBeInTheDocument()
+    await expect
+      .element(rawScreen.getByRole('button', { name: '格式化' }))
+      .not.toBeInTheDocument()
   })
 })
 
@@ -204,6 +235,7 @@ describe('SystemAuditLogsPage', () => {
         page_size: 20,
       },
     })
+    createAuditLogExportMock.mockResolvedValue({ id: 'task-1' })
   })
 
   it('renders 403 Forbidden and skips API requests without audit_log:read permission', async () => {
@@ -282,8 +314,147 @@ describe('SystemAuditLogsPage', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Login Logs' }))
     await vi.waitFor(() => expect(listLoginLogsMock).toHaveBeenCalledTimes(1))
 
+    // Open login detail sheet by clicking the row
+    await userEvent.click(screen.getByText('alice@example.com'))
+    await expect
+      .element(screen.getByText('Login Log Detail'))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('invalid_credentials').first())
+      .toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+
     await userEvent.click(screen.getByRole('tab', { name: 'Operation Logs' }))
     await expect.element(searchInput).toHaveValue('req-op-1')
+  })
+
+  it('shows error state with alert role and retries failed operation and login log queries', async () => {
+    authState.permissions = ['audit_log:read']
+    listOperationLogsMock
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce({
+        items: sampleOperationLogs,
+        pagination: { total: 1, page: 1, page_size: 20 },
+      })
+    listLoginLogsMock
+      .mockRejectedValueOnce(new Error('login log error'))
+      .mockResolvedValueOnce({
+        items: sampleLoginLogs,
+        pagination: { total: 1, page: 1, page_size: 20 },
+      })
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByRole('alert')).toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Failed to load audit logs.'))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Login Logs' }))
+    await expect
+      .element(screen.getByText('Failed to load audit logs.'))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+  })
+
+  it('exports CSV with live search value before debounce settles and links to tasks', async () => {
+    authState.permissions = ['audit_log:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
+
+    const searchInput = screen.getByPlaceholder(
+      'Search path, IP, request ID...'
+    )
+    await userEvent.fill(searchInput, 'live-export-term')
+    // Click Export immediately without waiting for the 300ms debounce timer
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+    await vi.waitFor(() =>
+      expect(createAuditLogExportMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search: 'live-export-term',
+        })
+      )
+    )
+    await vi.waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringContaining('Export task queued'),
+        expect.objectContaining({
+          action: expect.objectContaining({
+            label: 'View Tasks',
+          }),
+        })
+      )
+    )
+  })
+
+  it('hydrates filters from initialSearch and emits clean URL state updates', async () => {
+    authState.permissions = ['audit_log:read']
+    const onSearchChange = vi.fn()
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage
+          initialSearch={{
+            tab: 'operations',
+            search: 'seed-query',
+            method: 'PATCH',
+            status: 'failed',
+            sort_by: 'latency_ms',
+            sort_order: 'desc',
+            page: 2,
+          }}
+          onSearchChange={onSearchChange}
+        />
+      </QueryClientProvider>
+    )
+
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search: 'seed-query',
+          method: 'PATCH',
+          status: 'failed',
+          sort_by: 'latency_ms',
+          sort_order: 'desc',
+          page: 2,
+          limit: 20,
+        })
+      )
+    )
+
+    await expect
+      .element(screen.getByPlaceholder('Search path, IP, request ID...'))
+      .toHaveValue('seed-query')
+    expect(onSearchChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        search: 'seed-query',
+        method: 'PATCH',
+        status: 'failed',
+        sort_by: 'latency_ms',
+        sort_order: 'desc',
+        page: 2,
+      })
+    )
   })
 
   it('localizes module, action, and role labels in zh-CN including kebab-case keys', async () => {
@@ -322,23 +493,31 @@ describe('SystemAuditLogsPage', () => {
     await expect.element(screen.getByText('用户')).toBeInTheDocument()
     await expect.element(screen.getByText('API 密钥')).toBeInTheDocument()
     await expect.element(screen.getByText('文件存储')).toBeInTheDocument()
+    await expect
+      .element(screen.getByText('admin@example.com').first())
+      .toBeInTheDocument()
 
     // Open detail sheet for the first row and verify localized module/action/role
     const viewButtons = screen.getByRole('button', { name: '查看' })
     await userEvent.click(viewButtons.first())
 
     await expect.element(screen.getByText('操作日志详情')).toBeInTheDocument()
-    await expect.element(screen.getByText('创建')).toBeInTheDocument()
+    await expect.element(screen.getByText('创建').first()).toBeInTheDocument()
     await expect.element(screen.getByText('管理员')).toBeInTheDocument()
   })
 
-  it('converts local date range selections into UTC half-open bounds and resets cleanly', async () => {
+  it('converts local date range selections into UTC half-open bounds, validates format/order, and resets cleanly', async () => {
     expect(toUtcHalfOpenRange(undefined)).toEqual({})
     const singleDay = toUtcHalfOpenRange({
       from: new Date(2026, 2, 15, 14, 30),
     })
     expect(singleDay.start_at).toBe(new Date(2026, 2, 15).toISOString())
     expect(singleDay.end_at).toBe(new Date(2026, 2, 16).toISOString())
+    expect(parseAuditDateRange(singleDay.start_at, singleDay.end_at)).toEqual({
+      from: new Date(2026, 2, 15),
+      to: new Date(2026, 2, 15),
+      exact: false,
+    })
 
     // Exact timestamp range includes all microseconds of the selected end second.
     const exactRange = toUtcHalfOpenRange({
@@ -351,6 +530,13 @@ describe('SystemAuditLogsPage', () => {
     )
     expect(exactRange.end_at).toBe(
       new Date(2026, 2, 15, 14, 31, 0).toISOString()
+    )
+    expect(parseAuditDateRange(exactRange.start_at, exactRange.end_at)).toEqual(
+      {
+        from: new Date(2026, 2, 15, 14, 0, 0),
+        to: new Date(2026, 2, 15, 14, 30, 59),
+        exact: true,
+      }
     )
     expect(
       toUtcHalfOpenRange({
@@ -370,7 +556,30 @@ describe('SystemAuditLogsPage', () => {
 
     await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
 
+    // Editing time before selecting a date shows a hint instead of silently querying today.
+    const initialCalls = listOperationLogsMock.mock.calls.length
     await userEvent.click(screen.getByRole('button', { name: 'Time Range' }))
+    await userEvent.fill(screen.getByLabelText('Start time'), '08:00:00')
+    await expect
+      .element(
+        screen.getByText('Select a date before applying a custom time window.')
+      )
+      .toBeInTheDocument()
+    expect(listOperationLogsMock.mock.calls.length).toBe(initialCalls)
+
+    // Invalid time format displays an accessible inline error linked via aria-describedby.
+    const startInputBeforeDate = screen.getByLabelText('Start time')
+    await userEvent.fill(startInputBeforeDate, '25:00:00')
+    const formatAlert = screen.getByRole('alert')
+    await expect
+      .element(formatAlert)
+      .toHaveTextContent(
+        'Enter time in HH:mm or HH:mm:ss format (00:00:00–23:59:59).'
+      )
+    await expect
+      .element(startInputBeforeDate)
+      .toHaveAttribute('aria-describedby')
+
     await userEvent.click(
       screen.getByRole('button', { name: 'Today', exact: true })
     )
@@ -431,12 +640,10 @@ describe('SystemAuditLogsPage', () => {
     const callsBeforeInvalid = listOperationLogsMock.mock.calls.length
     await userEvent.fill(startTimeInput, '15:00:00')
     await expect
-      .element(
-        screen.getByText(
-          'Start time must be earlier than or equal to end time.'
-        )
+      .element(screen.getByRole('alert'))
+      .toHaveTextContent(
+        'Start time must be earlier than or equal to end time.'
       )
-      .toBeInTheDocument()
     expect(listOperationLogsMock.mock.calls.length).toBe(callsBeforeInvalid)
 
     await userEvent.keyboard('{Escape}')
