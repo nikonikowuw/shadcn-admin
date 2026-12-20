@@ -117,3 +117,28 @@ Topics: [.trellis/spec/backend/auth-security.md](../../spec/backend/auth-securit
 ### Testing
 
 - 未运行测试或构建；执行 sqlc generate、gofmt、Prettier 格式化与 git diff --check。
+
+
+## Session 7: 全局错误 Toast 去重
+<!-- trellis-session: v=3 fp=718e4ed7ab2095a6 -->
+
+**Date**: 2026-12-20
+**Task**: 全局错误 Toast 去重
+**Branch**: `main`
+
+### Summary
+
+检查前端错误提示入口后，在共享服务端错误处理器按状态、错误码与展示文案复用 Sonner ID，合并并发重复提示，并同步前端规范。
+Topics: [.trellis/spec/frontend/conventions.md](../../spec/frontend/conventions.md)
+
+### Main Changes
+
+- 共享错误处理器为相同可见错误生成稳定 Toast ID，同时保留 request_id 描述。
+
+### Git Commits
+
+(No associated commits)
+
+### Testing
+
+- 未运行测试。

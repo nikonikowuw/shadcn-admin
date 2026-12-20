@@ -22,6 +22,7 @@
 
 - 服务端数据统一使用 TanStack Query 管理，不在全局 Store 中手工复制服务端列表状态。
 - 全局 `QueryCache` / `MutationCache` `onError` 默认触发统一 Toast 提示（附 `request_id`）；具体表单若显式拦截 `VALIDATION_FAILED` 做字段级回显，应避免重复弹出全局 Toast。
+  相同状态、错误码与展示文案的并发失败复用 Sonner Toast ID，在同一提示仍可见时合并为一条；请求 ID 保留在提示描述中。
 
 ## 4. Toast、弹窗与列表设计规范
 
