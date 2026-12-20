@@ -30,6 +30,23 @@
   "signOutTitle": "退出登录",
   "signOutDesc": "确定要退出当前账号吗？退出后需要重新登录才能访问您的工作区。",
   "signOutConfirm": "确认退出",
+  "oauth": {
+    "orContinueWith": "或使用以下方式登录",
+    "continueWith": "使用 {{provider}} 登录",
+    "errors": {
+      "AUTH_OAUTH_DISABLED": "当前未启用第三方登录。",
+      "AUTH_OAUTH_PROVIDER_NOT_FOUND": "未配置所请求的第三方登录方式。",
+      "AUTH_OAUTH_STATE_INVALID": "第三方登录会话已失效或无效，请重试。",
+      "AUTH_OAUTH_CANCELLED": "已取消第三方登录。",
+      "AUTH_OAUTH_FAILED": "第三方登录失败，请重试。",
+      "AUTH_OAUTH_EMAIL_REQUIRED": "第三方平台未返回邮箱地址。",
+      "AUTH_OAUTH_EMAIL_UNVERIFIED": "请先在第三方平台验证您的邮箱后再登录。",
+      "AUTH_OAUTH_ACCOUNT_EXISTS": "该邮箱已存在本地账号，请使用邮箱和密码登录。",
+      "AUTH_OAUTH_NOT_INITIALIZED": "请先完成系统初始化后再使用第三方登录。",
+      "AUTH_REGISTRATION_DISABLED": "当前已关闭自助注册。",
+      "AUTH_INVALID_CREDENTIALS": "该账号无法登录。"
+    }
+  },
   "validation": {
     "emailRequired": "请输入邮箱地址。",
     "emailInvalid": "请输入有效的邮箱地址。",

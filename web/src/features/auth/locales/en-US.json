@@ -30,6 +30,23 @@
   "signOutTitle": "Sign out",
   "signOutDesc": "Are you sure you want to sign out? You will need to sign in again to access your account.",
   "signOutConfirm": "Sign out",
+  "oauth": {
+    "orContinueWith": "Or continue with",
+    "continueWith": "Continue with {{provider}}",
+    "errors": {
+      "AUTH_OAUTH_DISABLED": "OAuth sign-in is not enabled.",
+      "AUTH_OAUTH_PROVIDER_NOT_FOUND": "The requested OAuth provider is not configured.",
+      "AUTH_OAUTH_STATE_INVALID": "OAuth sign-in session expired or is invalid. Please try again.",
+      "AUTH_OAUTH_CANCELLED": "OAuth sign-in was cancelled.",
+      "AUTH_OAUTH_FAILED": "OAuth sign-in failed. Please try again.",
+      "AUTH_OAUTH_EMAIL_REQUIRED": "The OAuth provider did not return an email address.",
+      "AUTH_OAUTH_EMAIL_UNVERIFIED": "Please verify your email address with the provider before signing in.",
+      "AUTH_OAUTH_ACCOUNT_EXISTS": "An account with this email already exists. Please sign in with your password.",
+      "AUTH_OAUTH_NOT_INITIALIZED": "System initialization must be completed before using OAuth sign-in.",
+      "AUTH_REGISTRATION_DISABLED": "Self-service registration is currently disabled.",
+      "AUTH_INVALID_CREDENTIALS": "This account cannot sign in."
+    }
+  },
   "validation": {
     "emailRequired": "Please enter your email.",
     "emailInvalid": "Please enter a valid email address.",

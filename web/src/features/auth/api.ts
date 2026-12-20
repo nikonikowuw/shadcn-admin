@@ -6,6 +6,16 @@ export interface SetupStatusResponse {
   initialized: boolean
 }
 
+export interface OAuthProviderInfo {
+  id: string
+  type: string
+  display_name: string
+}
+
+export interface OAuthProvidersResponse {
+  items: OAuthProviderInfo[]
+}
+
 export interface SetupSystemInput {
   email: string
   display_name: string
@@ -14,6 +24,29 @@ export interface SetupSystemInput {
 
 export function getSetupStatus() {
   return apiRequest<SetupStatusResponse>('/auth/setup-status')
+}
+
+export function getOAuthProviders() {
+  return apiRequest<OAuthProvidersResponse>('/auth/oauth/providers', {
+    skipAuthRefresh: true,
+  })
+}
+
+export function getOAuthStartUrl(
+  providerId: string,
+  redirectTo?: string
+): string {
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(
+    /\/+$/,
+    ''
+  )
+  const safeRedirect = sanitizeRedirectPath(redirectTo)
+  const params = new URLSearchParams()
+  if (safeRedirect !== '/') {
+    params.set('redirect', safeRedirect)
+  }
+  const qs = params.toString()
+  return `${baseUrl}/auth/oauth/${encodeURIComponent(providerId)}/start${qs ? `?${qs}` : ''}`
 }
 
 export function setupSystem(input: SetupSystemInput) {
