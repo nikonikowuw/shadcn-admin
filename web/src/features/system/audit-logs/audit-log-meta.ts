@@ -1,20 +1,44 @@
 import type { TFunction } from 'i18next'
 import type { DateRange } from 'react-day-picker'
 
+export interface AuditLogTimeRange {
+  from?: Date
+  to?: Date
+  /**
+   * When true, from/to represent exact local timestamps with second precision
+   * (inclusive end second, mapped to [start, end + 1s) in UTC).
+   * When false or omitted, from/to represent whole local calendar days.
+   */
+  exact?: boolean
+}
+
 export interface AuditLogTimeRangeParams {
   start_at?: string
   end_at?: string
 }
 
 /**
- * Converts a browser-local calendar date range into UTC RFC3339 half-open bounds [start_at, end_at).
- * Selecting a single day covers [local 00:00:00, next local 00:00:00).
+ * Converts a browser-local calendar or timestamp range into UTC RFC3339
+ * half-open bounds [start_at, end_at).
  */
 export function toUtcHalfOpenRange(
-  range: DateRange | undefined
+  range: AuditLogTimeRange | DateRange | undefined
 ): AuditLogTimeRangeParams {
   if (!range?.from) {
     return {}
+  }
+  const exact = 'exact' in range && Boolean(range.exact)
+  if (exact) {
+    const startSec = Math.floor(range.from.getTime() / 1000) * 1000
+    const endRaw = range.to ?? range.from
+    const endExclusiveSec = Math.floor(endRaw.getTime() / 1000) * 1000 + 1000
+    if (startSec >= endExclusiveSec) {
+      return {}
+    }
+    return {
+      start_at: new Date(startSec).toISOString(),
+      end_at: new Date(endExclusiveSec).toISOString(),
+    }
   }
   const startLocal = new Date(
     range.from.getFullYear(),

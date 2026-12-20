@@ -200,9 +200,15 @@
       "success": "Success",
       "failed": "Failed",
       "timeRange": "Time Range",
+      "presetLast15m": "Last 15m",
+      "presetLast1h": "Last 1h",
+      "presetLast24h": "Last 24h",
       "presetToday": "Today",
       "presetLast7Days": "Last 7 days",
       "presetLast30Days": "Last 30 days",
+      "startTime": "Start time",
+      "endTime": "End time",
+      "invalidTimeRange": "Start time must be earlier than or equal to end time.",
       "clearTimeRange": "Clear"
     },
     "columns": {

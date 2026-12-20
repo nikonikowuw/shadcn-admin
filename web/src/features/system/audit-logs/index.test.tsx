@@ -340,6 +340,26 @@ describe('SystemAuditLogsPage', () => {
     expect(singleDay.start_at).toBe(new Date(2026, 2, 15).toISOString())
     expect(singleDay.end_at).toBe(new Date(2026, 2, 16).toISOString())
 
+    // Exact timestamp range includes all microseconds of the selected end second.
+    const exactRange = toUtcHalfOpenRange({
+      from: new Date(2026, 2, 15, 14, 0, 0),
+      to: new Date(2026, 2, 15, 14, 30, 59),
+      exact: true,
+    })
+    expect(exactRange.start_at).toBe(
+      new Date(2026, 2, 15, 14, 0, 0).toISOString()
+    )
+    expect(exactRange.end_at).toBe(
+      new Date(2026, 2, 15, 14, 31, 0).toISOString()
+    )
+    expect(
+      toUtcHalfOpenRange({
+        from: new Date(2026, 2, 15, 14, 30, 0),
+        to: new Date(2026, 2, 15, 14, 0, 0),
+        exact: true,
+      })
+    ).toEqual({})
+
     authState.permissions = ['audit_log:read']
     const queryClient = createTestQueryClient()
     const screen = await render(
@@ -377,6 +397,49 @@ describe('SystemAuditLogsPage', () => {
       )
     )
 
+    // Edit start and end time inputs to narrow the window to exact seconds.
+    await userEvent.click(screen.getByRole('button', { name: /Time Range/ }))
+    const startTimeInput = screen.getByLabelText('Start time')
+    const endTimeInput = screen.getByLabelText('End time')
+    await userEvent.fill(startTimeInput, '14:00:00')
+    await userEvent.fill(endTimeInput, '14:30:59')
+
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          start_at: new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            14,
+            0,
+            0
+          ).toISOString(),
+          end_at: new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            14,
+            31,
+            0
+          ).toISOString(),
+        })
+      )
+    )
+
+    // Inverted time range displays validation error without sending another query.
+    const callsBeforeInvalid = listOperationLogsMock.mock.calls.length
+    await userEvent.fill(startTimeInput, '15:00:00')
+    await expect
+      .element(
+        screen.getByText(
+          'Start time must be earlier than or equal to end time.'
+        )
+      )
+      .toBeInTheDocument()
+    expect(listOperationLogsMock.mock.calls.length).toBe(callsBeforeInvalid)
+
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
     await vi.waitFor(() =>
       expect(listOperationLogsMock).toHaveBeenLastCalledWith(
