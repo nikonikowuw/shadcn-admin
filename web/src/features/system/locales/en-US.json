@@ -414,6 +414,10 @@
     "title": "File Storage",
     "description": "Manage avatars, imports, exports, and business attachments with MIME validation and authenticated downloads.",
     "empty": "No files found.",
+    "loadError": "Failed to load files.",
+    "retry": "Retry",
+    "selectAll": "Select all",
+    "selectRow": "Select row",
     "expired": "Expired",
     "previewFailed": "Failed to load image preview.",
     "scope": {
@@ -436,7 +440,8 @@
     "columns": {
       "name": "File",
       "category": "Category",
-      "typeSize": "Type / Size",
+      "type": "MIME Type",
+      "size": "Size",
       "visibility": "Visibility",
       "createdAt": "Uploaded"
     },

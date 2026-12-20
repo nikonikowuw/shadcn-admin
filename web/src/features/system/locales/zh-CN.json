@@ -414,6 +414,10 @@
     "title": "文件存储",
     "description": "管理用户头像、导入导出文件与业务附件，支持魔数校验与鉴权下载。",
     "empty": "暂无文件。",
+    "loadError": "文件列表加载失败。",
+    "retry": "重试",
+    "selectAll": "全选",
+    "selectRow": "选择行",
     "expired": "已过期",
     "previewFailed": "图片预览加载失败。",
     "scope": {
@@ -436,7 +440,8 @@
     "columns": {
       "name": "文件",
       "category": "分类",
-      "typeSize": "类型 / 大小",
+      "type": "MIME 类型",
+      "size": "大小",
       "visibility": "可见性",
       "createdAt": "上传时间"
     },

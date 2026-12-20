@@ -10,6 +10,7 @@ import {
   type ColumnFiltersState,
   type PaginationState,
   type RowSelectionState,
+  type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -29,6 +30,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
+import { cn } from '@/lib/utils'
 import { useAuthenticatedObjectUrl } from '@/hooks/use-authenticated-object-url'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,6 +75,9 @@ import {
   deleteFile,
   downloadFile,
   type FileCategory,
+  type FileSortBy,
+  type FileSortOrder,
+  type FileVisibility,
   formatFileSize,
   listFiles,
   type StoredFileDTO,
@@ -93,18 +98,26 @@ const CATEGORY_FILTER_VALUES: FileCategory[] = [
   'export',
 ]
 
-function categoryVariant(
-  category: FileCategory
-): 'default' | 'secondary' | 'outline' {
+const EXPIRED_BADGE_CLASS =
+  'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+
+function categoryBadgeClass(category: FileCategory): string {
   switch (category) {
     case 'avatar':
-      return 'default'
-    case 'export':
+      return 'border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
     case 'import':
-      return 'secondary'
+      return 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+    case 'export':
+      return 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300'
     default:
-      return 'outline'
+      return 'border-slate-500/25 bg-slate-500/10 text-slate-700 dark:text-slate-300'
   }
+}
+
+function visibilityBadgeClass(visibility: FileVisibility): string {
+  return visibility === 'authenticated'
+    ? 'border-teal-500/25 bg-teal-500/10 text-teal-700 dark:text-teal-300'
+    : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
 }
 
 // 后端仅接受单值 category，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
@@ -181,6 +194,7 @@ export function SystemFilesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [sorting, setSorting] = useState<SortingState>([])
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -207,6 +221,13 @@ export function SystemFilesPage() {
 
   const effectiveScope = canReadAll ? scope : 'mine'
   const categoryFilter = extractSingleFilterValue(columnFilters, 'category')
+  const activeSort = sorting[0]
+  const sortBy = activeSort?.id as FileSortBy | undefined
+  const sortOrder: FileSortOrder | undefined = activeSort
+    ? activeSort.desc
+      ? 'desc'
+      : 'asc'
+    : undefined
 
   const filesQuery = useQuery({
     queryKey: [
@@ -216,6 +237,8 @@ export function SystemFilesPage() {
         scope: effectiveScope,
         category: categoryFilter ?? '',
         search: debouncedSearch,
+        sort_by: sortBy ?? '',
+        sort_order: sortOrder ?? '',
         page: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
       },
@@ -225,11 +248,26 @@ export function SystemFilesPage() {
         scope: effectiveScope,
         category: (categoryFilter as FileCategory | undefined) ?? '',
         search: debouncedSearch,
+        sort_by: sortBy,
+        sort_order: sortOrder,
         page: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
       }),
     placeholderData: keepPreviousData,
   })
+
+  // 删除或数据变化导致 total 缩小时回收越界页码，避免停留在空页
+  const totalFiles = filesQuery.data?.pagination.total
+  useEffect(() => {
+    if (totalFiles === undefined) return
+    const maxPageIndex = Math.max(
+      0,
+      Math.ceil(totalFiles / pagination.pageSize) - 1
+    )
+    if (pagination.pageIndex > maxPageIndex) {
+      setPagination((prev) => ({ ...prev, pageIndex: maxPageIndex }))
+    }
+  }, [totalFiles, pagination.pageIndex, pagination.pageSize])
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteFile(id),
@@ -291,7 +329,7 @@ export function SystemFilesPage() {
             (table.getIsSomePageRowsSelected() && 'indeterminate')
           }
           onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label='Select all'
+          aria-label={t('system.files.selectAll')}
           className='translate-y-[2px]'
         />
       ),
@@ -300,7 +338,7 @@ export function SystemFilesPage() {
           checked={row.getIsSelected()}
           disabled={!row.getCanSelect()}
           onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label='Select row'
+          aria-label={t('system.files.selectRow')}
           className='translate-y-[2px]'
         />
       ),
@@ -310,6 +348,7 @@ export function SystemFilesPage() {
     },
     {
       accessorKey: 'original_name',
+      enableSorting: true,
       meta: { label: t('system.files.columns.name') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -338,24 +377,38 @@ export function SystemFilesPage() {
         />
       ),
       cell: ({ row }) => (
-        <Badge variant={categoryVariant(row.original.category)}>
+        <Badge
+          variant='outline'
+          className={categoryBadgeClass(row.original.category)}
+        >
           {t(`system.files.category.${row.original.category}`)}
         </Badge>
       ),
     },
     {
-      id: 'typeSize',
-      meta: { label: t('system.files.columns.typeSize') },
-      header: () => <div>{t('system.files.columns.typeSize')}</div>,
+      accessorKey: 'mime_type',
+      meta: { label: t('system.files.columns.type') },
+      header: () => <div>{t('system.files.columns.type')}</div>,
       cell: ({ row }) => (
-        <div>
-          <div className='text-xs text-muted-foreground'>
-            {row.original.mime_type}
-          </div>
-          <div className='text-sm'>
-            {formatFileSize(row.original.size_bytes)}
-          </div>
-        </div>
+        <span className='text-xs text-muted-foreground'>
+          {row.original.mime_type}
+        </span>
+      ),
+    },
+    {
+      accessorKey: 'size_bytes',
+      enableSorting: true,
+      meta: { label: t('system.files.columns.size') },
+      header: ({ column }) => (
+        <DataTableColumnHeader
+          column={column}
+          title={t('system.files.columns.size')}
+        />
+      ),
+      cell: ({ row }) => (
+        <span className='text-sm tabular-nums'>
+          {formatFileSize(row.original.size_bytes)}
+        </span>
       ),
     },
     {
@@ -363,12 +416,15 @@ export function SystemFilesPage() {
       meta: { label: t('system.files.columns.visibility') },
       header: () => <div>{t('system.files.columns.visibility')}</div>,
       cell: ({ row }) => (
-        <div className='flex flex-col gap-1'>
-          <Badge variant='outline' className='w-fit'>
+        <div className='flex flex-wrap items-center gap-1'>
+          <Badge
+            variant='outline'
+            className={visibilityBadgeClass(row.original.visibility)}
+          >
             {t(`system.files.visibility.${row.original.visibility}`)}
           </Badge>
           {row.original.expired ? (
-            <Badge variant='destructive' className='w-fit'>
+            <Badge variant='outline' className={EXPIRED_BADGE_CLASS}>
               {t('system.files.expired')}
             </Badge>
           ) : null}
@@ -377,6 +433,7 @@ export function SystemFilesPage() {
     },
     {
       accessorKey: 'created_at',
+      enableSorting: true,
       meta: { label: t('system.files.columns.createdAt') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -458,10 +515,17 @@ export function SystemFilesPage() {
       globalFilter,
       columnFilters,
       columnVisibility,
+      sorting,
       rowSelection,
     },
     manualPagination: true,
     manualFiltering: true,
+    manualSorting: true,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+      setRowSelection({})
+    },
     onRowSelectionChange: setRowSelection,
     onPaginationChange: (updater) => {
       setPagination(updater)
@@ -499,9 +563,17 @@ export function SystemFilesPage() {
       <Main className='flex flex-1 flex-col gap-4 sm:gap-6'>
         <div className='flex flex-wrap items-end justify-between gap-2'>
           <div>
-            <h2 className='text-2xl font-bold tracking-tight'>
-              {t('system.files.title')}
-            </h2>
+            <div className='flex items-center gap-2'>
+              <h2 className='text-2xl font-bold tracking-tight'>
+                {t('system.files.title')}
+              </h2>
+              {filesQuery.isFetching ? (
+                <Loader2
+                  className='h-4 w-4 animate-spin text-muted-foreground'
+                  aria-hidden='true'
+                />
+              ) : null}
+            </div>
             <p className='text-muted-foreground'>
               {t('system.files.description')}
             </p>
@@ -560,7 +632,13 @@ export function SystemFilesPage() {
             ]}
           />
 
-          <div className='overflow-hidden rounded-md border'>
+          <div
+            className={cn(
+              'overflow-hidden rounded-md border transition-opacity',
+              filesQuery.isFetching && !filesQuery.isLoading && 'opacity-60'
+            )}
+            aria-busy={filesQuery.isFetching}
+          >
             <Table>
               <TableHeader>
                 {table.getHeaderGroups().map((headerGroup) => (
@@ -569,7 +647,9 @@ export function SystemFilesPage() {
                       <TableHead
                         key={header.id}
                         colSpan={header.colSpan}
-                        className='first:ps-2.5'
+                        className={
+                          header.id === 'select' ? 'w-9 ps-2.5' : 'first:ps-2.5'
+                        }
                       >
                         {header.isPlaceholder
                           ? null
@@ -592,11 +672,41 @@ export function SystemFilesPage() {
                       {t('system.common.loading')}
                     </TableCell>
                   </TableRow>
+                ) : filesQuery.isError ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      <div className='flex flex-col items-center gap-2'>
+                        <p className='text-sm text-destructive'>
+                          {t('system.files.loadError')}
+                        </p>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => void filesQuery.refetch()}
+                        >
+                          {t('system.files.retry')}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 ) : table.getRowModel().rows.length ? (
                   table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
+                    <TableRow
+                      key={row.id}
+                      data-state={row.getIsSelected() ? 'selected' : undefined}
+                    >
                       {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id} className='first:ps-2.5'>
+                        <TableCell
+                          key={cell.id}
+                          className={
+                            cell.column.id === 'select'
+                              ? 'w-9 ps-2.5'
+                              : 'first:ps-2.5'
+                          }
+                        >
                           {flexRender(
                             cell.column.columnDef.cell,
                             cell.getContext()

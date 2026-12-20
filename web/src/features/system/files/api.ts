@@ -33,10 +33,15 @@ export interface FileListResponse {
   }
 }
 
+export type FileSortBy = 'created_at' | 'size_bytes' | 'original_name'
+export type FileSortOrder = 'asc' | 'desc'
+
 export interface FileListParams {
   scope?: 'mine' | 'all'
   category?: FileCategory | ''
   search?: string
+  sort_by?: FileSortBy
+  sort_order?: FileSortOrder
   page?: number
   page_size?: number
 }
@@ -48,6 +53,8 @@ export function listFiles(
   if (params.scope) sp.set('scope', params.scope)
   if (params.category) sp.set('category', params.category)
   if (params.search?.trim()) sp.set('search', params.search.trim())
+  if (params.sort_by) sp.set('sort_by', params.sort_by)
+  if (params.sort_order) sp.set('sort_order', params.sort_order)
   if (params.page) sp.set('page', String(params.page))
   if (params.page_size) sp.set('page_size', String(params.page_size))
   const qs = sp.toString()
