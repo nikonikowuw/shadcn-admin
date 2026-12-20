@@ -23,21 +23,21 @@ export function OAuthButtons({ redirectTo }: OAuthButtonsProps) {
   }
 
   return (
-    <div className='mt-4 grid gap-3'>
-      <div className='relative flex items-center'>
-        <div className='w-full border-t border-border' />
-        <span className='px-2 text-xs text-nowrap text-muted-foreground uppercase'>
+    <div className='mt-5 grid gap-3.5'>
+      <div className='flex items-center gap-3'>
+        <div className='h-px flex-1 bg-border/80' />
+        <span className='text-[11px] font-medium tracking-wider text-nowrap text-muted-foreground uppercase'>
           {t('auth.oauth.orContinueWith')}
         </span>
-        <div className='w-full border-t border-border' />
+        <div className='h-px flex-1 bg-border/80' />
       </div>
-      <div className='grid gap-2'>
+      <div className='grid gap-2.5'>
         {providers.map((provider) => (
           <Button
             key={provider.id}
             type='button'
             variant='outline'
-            className='w-full'
+            className='h-11 w-full touch-manipulation gap-2.5 border-border/80 font-medium transition-colors hover:bg-accent/70 motion-safe:active:scale-[0.99] sm:h-10'
             onClick={() => {
               // Top-level navigation is required so the browser follows the cross-site 302 redirect.
               window.location.assign(getOAuthStartUrl(provider.id, redirectTo))

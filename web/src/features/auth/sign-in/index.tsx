@@ -7,8 +7,8 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card'
 import { sanitizeRedirectPath } from '../api'
 import { AuthLayout } from '../auth-layout'
@@ -51,31 +51,35 @@ export function SignIn() {
 
   return (
     <AuthLayout>
-      <Card className='mx-auto w-full max-w-sm gap-4 border-border/80 shadow-lg shadow-indigo-500/5'>
-        <CardHeader>
-          <CardTitle className='text-lg tracking-tight'>
+      <Card className='mx-auto w-full max-w-[400px] gap-6 border-border/70 bg-card/95 py-7 shadow-xl shadow-slate-950/5 backdrop-blur-sm dark:shadow-black/30'>
+        <CardHeader className='gap-1.5 text-center'>
+          <h1
+            data-slot='card-title'
+            className='text-2xl leading-none font-semibold tracking-tight text-balance'
+          >
             {t('auth.signInTitle')}
-          </CardTitle>
-          <CardDescription>
+          </h1>
+          <CardDescription className='text-sm leading-relaxed text-balance text-muted-foreground'>
             {t('auth.signInDesc')}
-            {registrationEnabled && (
-              <>
-                {' '}
-                {t('auth.noAccount')}{' '}
-                <Link
-                  to='/sign-up'
-                  className='text-nowrap underline underline-offset-4 hover:text-primary'
-                >
-                  {t('auth.signUpLink')}
-                </Link>
-              </>
-            )}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <UserAuthForm redirectTo={redirect} />
           <OAuthButtons redirectTo={redirect} />
         </CardContent>
+        {registrationEnabled && (
+          <CardFooter className='justify-center border-t border-border/60 pt-5 text-sm text-muted-foreground'>
+            <p className='text-center'>
+              {t('auth.noAccount')}{' '}
+              <Link
+                to='/sign-up'
+                className='rounded-sm font-medium text-nowrap text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:outline-none'
+              >
+                {t('auth.signUpLink')}
+              </Link>
+            </p>
+          </CardFooter>
+        )}
       </Card>
     </AuthLayout>
   )

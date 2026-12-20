@@ -24,7 +24,9 @@
     "loading": "Loading...",
     "noResults": "No results.",
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
   },
   "table": {
     "asc": "Asc",

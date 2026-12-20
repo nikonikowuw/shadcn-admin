@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from '@tanstack/react-router'
 import type { TFunction } from 'i18next'
-import { Loader2, LogIn } from 'lucide-react'
+import { AlertCircle, Loader2, Lock, LogIn, Mail } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
@@ -88,47 +88,91 @@ export function UserAuthForm({
   return (
     <Form {...form}>
       <form
+        noValidate
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-3', className)}
+        className={cn('grid gap-4', className)}
         {...props}
       >
         <FormField
           control={form.control}
           name='email'
-          render={({ field }) => (
-            <FormItem>
+          render={({ field, fieldState }) => (
+            <FormItem className='gap-1.5'>
               <FormLabel>{t('auth.email')}</FormLabel>
-              <FormControl>
-                <Input
-                  type='email'
-                  autoComplete='email'
-                  placeholder={t('auth.emailPlaceholder')}
-                  {...field}
+              {/* Keep FormControl as the direct parent of Input so Radix Slot attaches id and aria-invalid to the input itself. */}
+              <div className='group relative'>
+                <Mail
+                  aria-hidden='true'
+                  className='pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within:text-foreground'
                 />
-              </FormControl>
-              <FormMessage />
+                <FormControl>
+                  <Input
+                    type='email'
+                    autoComplete='email'
+                    autoCapitalize='none'
+                    spellCheck={false}
+                    placeholder={t('auth.emailPlaceholder')}
+                    className='h-11 ps-9 sm:h-10'
+                    {...field}
+                  />
+                </FormControl>
+              </div>
+              {fieldState.error?.message && (
+                <div
+                  role='alert'
+                  className='flex items-center gap-1.5 text-xs font-medium text-destructive'
+                >
+                  <AlertCircle
+                    aria-hidden='true'
+                    className='size-3.5 shrink-0'
+                  />
+                  <FormMessage className='text-xs font-medium' />
+                </div>
+              )}
             </FormItem>
           )}
         />
         <FormField
           control={form.control}
           name='password'
-          render={({ field }) => (
-            <FormItem>
+          render={({ field, fieldState }) => (
+            <FormItem className='gap-1.5'>
               <FormLabel>{t('auth.password')}</FormLabel>
               <FormControl>
                 <PasswordInput
                   autoComplete='current-password'
-                  placeholder='********'
+                  placeholder='••••••••'
+                  inputClassName='h-11 sm:h-10'
+                  startIcon={<Lock />}
                   {...field}
                 />
               </FormControl>
-              <FormMessage />
+              {fieldState.error?.message && (
+                <div
+                  role='alert'
+                  className='flex items-center gap-1.5 text-xs font-medium text-destructive'
+                >
+                  <AlertCircle
+                    aria-hidden='true'
+                    className='size-3.5 shrink-0'
+                  />
+                  <FormMessage className='text-xs font-medium' />
+                </div>
+              )}
             </FormItem>
           )}
         />
-        <Button type='submit' className='mt-2' disabled={isLoading}>
-          {isLoading ? <Loader2 className='animate-spin' /> : <LogIn />}
+        <Button
+          type='submit'
+          aria-busy={isLoading}
+          className='mt-1 h-11 w-full touch-manipulation font-medium shadow-sm motion-safe:active:scale-[0.99] sm:h-10'
+          disabled={isLoading}
+        >
+          {isLoading ? (
+            <Loader2 aria-hidden='true' className='animate-spin' />
+          ) : (
+            <LogIn aria-hidden='true' />
+          )}
           {t('auth.signInBtn')}
         </Button>
       </form>
