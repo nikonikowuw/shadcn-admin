@@ -3,6 +3,7 @@
 package security
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -10,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -26,6 +28,28 @@ const (
 	argonKeyLen      uint32 = 32
 )
 
+// argon2Sem bounds concurrent argon2id executions across the process so login or
+// password-update bursts cannot exhaust memory (64 MiB per run) or thrash CPUs.
+var argon2Sem = make(chan struct{}, defaultArgon2Concurrency())
+
+func defaultArgon2Concurrency() int {
+	return max(1, runtime.GOMAXPROCS(0)/int(argonParallelism))
+}
+
+func acquireArgon2Slot(ctx context.Context, sem chan struct{}) (func(), error) {
+	// Check cancellation before attempting a non-blocking send so an already-cancelled
+	// request never consumes a free slot and wastes an argon2id computation.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // NewID generates a time-ordered UUIDv7 primary key identifier.
 func NewID() (uuid.UUID, error) {
 	id, err := uuid.NewV7()
@@ -37,6 +61,12 @@ func NewID() (uuid.UUID, error) {
 
 // HashPassword hashes a plaintext password with argon2id and a cryptographic random salt.
 func HashPassword(password string) (string, error) {
+	return HashPasswordContext(context.Background(), password)
+}
+
+// HashPasswordContext hashes a plaintext password with argon2id while respecting
+// the process-wide concurrency semaphore and caller context cancellation.
+func HashPasswordContext(ctx context.Context, password string) (string, error) {
 	if password == "" {
 		return "", errors.New("password must not be empty")
 	}
@@ -45,6 +75,12 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
+
+	release, err := acquireArgon2Slot(ctx, argon2Sem)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 
 	hash := argon2.IDKey([]byte(password), salt, argonIterations, argonMemory, argonParallelism, argonKeyLen)
 	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
@@ -66,12 +102,25 @@ const DummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$WbdH/l6kd/Rk/BwQSNO6YA
 // invoke it on authentication failure paths (such as unknown accounts) so
 // response timing does not disclose whether an account exists.
 func VerifyDummyPassword(password string) {
+	VerifyDummyPasswordContext(context.Background(), password)
+}
+
+// VerifyDummyPasswordContext performs the same bounded argon2id verification work
+// as VerifyPasswordContext against DummyPasswordHash and discards the outcome.
+func VerifyDummyPasswordContext(ctx context.Context, password string) {
 	// Result and error are intentionally discarded: only the argon2id cost matters.
-	_, _ = VerifyPassword(password, DummyPasswordHash) //nolint:errcheck // verification outcome intentionally discarded
+	_, _ = VerifyPasswordContext(ctx, password, DummyPasswordHash) //nolint:errcheck // verification outcome intentionally discarded
 }
 
 // VerifyPassword compares a plaintext password against a PHC-formatted argon2id hash in constant time.
 func VerifyPassword(password, encoded string) (bool, error) {
+	return VerifyPasswordContext(context.Background(), password, encoded)
+}
+
+// VerifyPasswordContext compares a plaintext password against a PHC-formatted
+// argon2id hash in constant time while respecting the process-wide concurrency
+// semaphore and caller context cancellation.
+func VerifyPasswordContext(ctx context.Context, password, encoded string) (bool, error) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false, errors.New("invalid argon2id hash format")
@@ -96,6 +145,12 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("decode argon2 hash: %w", err)
 	}
+
+	release, err := acquireArgon2Slot(ctx, argon2Sem)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 
 	// #nosec G115 -- argon2 hash length is fixed small digest size (<= 64 bytes).
 	keyLen := uint32(len(expectedHash))

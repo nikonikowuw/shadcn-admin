@@ -180,7 +180,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		status = StatusActive
 	}
 
-	hash, err := security.HashPassword(req.Password)
+	hash, err := security.HashPasswordContext(ctx, req.Password)
 	if err != nil {
 		return DTO{}, apperr.Internal(err)
 	}
@@ -252,7 +252,7 @@ func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req 
 		return err
 	}
 
-	hash, err := security.HashPassword(req.NewPassword)
+	hash, err := security.HashPasswordContext(ctx, req.NewPassword)
 	if err != nil {
 		return apperr.Internal(err)
 	}

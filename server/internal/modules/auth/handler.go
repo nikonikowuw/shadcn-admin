@@ -24,11 +24,27 @@ const refreshCookiePath = "/api/v1/auth"
 
 // Handler exposes HTTP endpoints for the auth module.
 type Handler struct {
-	svc        *Service
-	res        *httpx.Responder
-	authCfg    config.AuthConfig
-	authMW     func(http.Handler) http.Handler
-	originCSRF func(http.Handler) http.Handler
+	svc             *Service
+	res             *httpx.Responder
+	authCfg         config.AuthConfig
+	authMW          func(http.Handler) http.Handler
+	originCSRF      func(http.Handler) http.Handler
+	authRateLimiter func(http.Handler) http.Handler
+	clientIPFn      func(*http.Request) string
+}
+
+// WithAuthRateLimiter attaches a stricter per-IP rate limiter to credential
+// endpoints (/register, /login, /setup).
+func (h *Handler) WithAuthRateLimiter(mw func(http.Handler) http.Handler) *Handler {
+	h.authRateLimiter = mw
+	return h
+}
+
+// WithClientIPResolver overrides client IP extraction (for trusted proxy setups)
+// so session metadata and per-(email, IP) login backoff use the resolved client IP.
+func (h *Handler) WithClientIPResolver(fn func(*http.Request) string) *Handler {
+	h.clientIPFn = fn
+	return h
 }
 
 // NewHandler creates an auth HTTP handler.
@@ -55,7 +71,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	result, err := h.svc.Register(r.Context(), req, extractSessionMeta(r))
+	result, err := h.svc.Register(r.Context(), req, h.extractSessionMeta(r))
 	if err != nil {
 		return err
 	}
@@ -72,7 +88,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	result, err := h.svc.Login(r.Context(), req, extractSessionMeta(r))
+	result, err := h.svc.Login(r.Context(), req, h.extractSessionMeta(r))
 	if err != nil {
 		return err
 	}
@@ -90,7 +106,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 		return errRefreshInvalid()
 	}
 
-	result, err := h.svc.Refresh(r.Context(), cookie.Value, extractSessionMeta(r))
+	result, err := h.svc.Refresh(r.Context(), cookie.Value, h.extractSessionMeta(r))
 	if err != nil {
 		// A stale token means another tab already received a fresh cookie within the
 		// grace window; preserve that cookie instead of clearing the session. All
@@ -375,8 +391,14 @@ func (h *Handler) clearRefreshCookie(w http.ResponseWriter) {
 	})
 }
 
-func extractSessionMeta(r *http.Request) SessionMetadata {
-	ip := strings.TrimSpace(r.RemoteAddr)
+func (h *Handler) extractSessionMeta(r *http.Request) SessionMetadata {
+	ip := ""
+	if h.clientIPFn != nil {
+		ip = strings.TrimSpace(h.clientIPFn(r))
+	}
+	if ip == "" {
+		ip = strings.TrimSpace(r.RemoteAddr)
+	}
 	if host, _, err := net.SplitHostPort(ip); err == nil && host != "" {
 		ip = host
 	}

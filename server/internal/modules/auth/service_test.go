@@ -279,6 +279,68 @@ func TestServiceLoginUnknownUserRunsDummyHash(t *testing.T) {
 	}
 }
 
+func TestServiceLoginCancelledContextDoesNotReportInvalidCredentials(t *testing.T) {
+	pwHash, err := security.HashPassword("CorrectPass!1")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	uid, _ := security.NewID()
+	store := &stubAuthStore{
+		userByEmail: authdb.User{
+			ID:           uid,
+			Email:        "bob@example.com",
+			PasswordHash: pwHash,
+			DisplayName:  "Bob",
+			Status:       "active",
+		},
+	}
+	svc, _ := newUnitAuthService(t, store)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = svc.Login(ctx, LoginRequest{Email: "bob@example.com", Password: "CorrectPass!1"}, SessionMetadata{})
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.Code == CodeInvalidCredentials || appErr.HTTPStatus == http.StatusUnauthorized {
+		t.Fatalf("cancelled Login must not return 401 invalid credentials, got %v", err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected wrapped context.Canceled, got %v", err)
+	}
+}
+
+func TestServiceLoginBackoffAfterRepeatedFailures(t *testing.T) {
+	store := &stubAuthStore{userByEmailEr: apperr.NotFound("", "missing")}
+	svc, _ := newUnitAuthService(t, store)
+
+	metaSameIP := SessionMetadata{IPAddress: "198.51.100.7"}
+	for i := range loginGuardThreshold {
+		_, err := svc.Login(context.Background(), LoginRequest{Email: "victim@example.com", Password: "bad"}, metaSameIP)
+		appErr, ok := apperr.As(err)
+		if !ok || appErr.Code != CodeInvalidCredentials {
+			t.Fatalf("attempt %d expected AUTH_INVALID_CREDENTIALS, got %v", i+1, err)
+		}
+	}
+
+	// Next attempt for same (email, IP) is blocked with 429 before running argon2id.
+	start := time.Now()
+	_, err := svc.Login(context.Background(), LoginRequest{Email: "victim@example.com", Password: "bad"}, metaSameIP)
+	elapsed := time.Since(start)
+	appErr, ok := apperr.As(err)
+	if !ok || appErr.HTTPStatus != http.StatusTooManyRequests || appErr.Code != apperr.CodeRateLimited {
+		t.Fatalf("expected 429 RATE_LIMITED after threshold, got %v", err)
+	}
+	if elapsed > 20*time.Millisecond {
+		t.Fatalf("locked login should fail fast without argon2id, took %v", elapsed)
+	}
+
+	// Same email from another IP is not locked out.
+	_, err = svc.Login(context.Background(), LoginRequest{Email: "victim@example.com", Password: "bad"}, SessionMetadata{IPAddress: "203.0.113.8"})
+	appErr, ok = apperr.As(err)
+	if !ok || appErr.Code != CodeInvalidCredentials {
+		t.Fatalf("expected different IP to receive normal 401, got %v", err)
+	}
+}
+
 func TestServiceDisplayNameWhitespaceValidation(t *testing.T) {
 	store := &stubAuthStore{}
 	svc, _ := newUnitAuthService(t, store)

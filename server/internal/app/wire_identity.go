@@ -23,7 +23,7 @@ type identity struct {
 	roleSvc           *role.Service
 	userSvc           *user.Service
 	apikeySvc         *apikey.Service
-	authHandler       RouteRegistrar
+	authHandler       *auth.Handler
 	permissionHandler RouteRegistrar
 	roleHandler       RouteRegistrar
 	userHandler       RouteRegistrar

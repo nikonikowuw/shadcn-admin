@@ -50,6 +50,8 @@ func setupIntegrationApp(t *testing.T) (*app.App, *pgxpool.Pool) {
 	cfg.Auth.CookieSecure = false
 	cfg.Server.RateLimitRPS = 1000
 	cfg.Server.RateLimitBurst = 1000
+	cfg.Server.AuthRateLimitRPS = 1000
+	cfg.Server.AuthRateLimitBurst = 1000
 	cfg.Server.CSRFAllowedOrigins = []string{"http://localhost:5173"}
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

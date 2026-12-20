@@ -84,6 +84,7 @@ type Service struct {
 	avatar        AvatarManager
 	reuseNotifier RefreshReuseNotifier
 	permCache     *permissionCache
+	loginGuard    *loginGuard
 }
 
 // WithRefreshReuseNotifier attaches an optional security alert hook for refresh token reuse events.
@@ -112,11 +113,12 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 		log = slog.Default()
 	}
 	return &Service{
-		repo:      repo,
-		jwt:       jwtMgr,
-		cfg:       cfg,
-		log:       log,
-		permCache: newPermissionCache(),
+		repo:       repo,
+		jwt:        jwtMgr,
+		cfg:        cfg,
+		log:        log,
+		permCache:  newPermissionCache(),
+		loginGuard: newLoginGuard(),
 	}
 }
 
@@ -172,7 +174,7 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 		return SessionResult{}, errDisplayNameRequired()
 	}
 
-	passwordHash, err := security.HashPassword(req.Password)
+	passwordHash, err := security.HashPasswordContext(ctx, req.Password)
 	if err != nil {
 		return SessionResult{}, apperr.Internal(err)
 	}
@@ -240,6 +242,9 @@ func (s *Service) Register(ctx context.Context, req RegisterRequest, meta Sessio
 // Login validates credentials and issues a new access token plus refresh token family.
 func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetadata) (SessionResult, error) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !s.loginGuard.Allow(email, meta.IPAddress) {
+		return SessionResult{}, apperr.RateLimited()
+	}
 
 	user, err := s.repo.GetUserByEmailLower(ctx, email)
 	if err != nil {
@@ -247,19 +252,30 @@ func (s *Service) Login(ctx context.Context, req LoginRequest, meta SessionMetad
 		if errors.As(err, &appErr) && appErr.Code == apperr.CodeNotFound {
 			// Equalize timing with the existing-account path: unknown emails still
 			// pay for one argon2id verification before returning invalid credentials.
-			security.VerifyDummyPassword(req.Password)
+			security.VerifyDummyPasswordContext(ctx, req.Password)
+			s.loginGuard.RecordFailure(email, meta.IPAddress)
 			return SessionResult{}, errInvalidCredentials()
 		}
 		return SessionResult{}, err
 	}
 
-	valid, err := security.VerifyPassword(req.Password, user.PasswordHash)
-	if err != nil || !valid {
+	valid, err := security.VerifyPasswordContext(ctx, req.Password, user.PasswordHash)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return SessionResult{}, apperr.Internal(err)
+		}
+		s.loginGuard.RecordFailure(email, meta.IPAddress)
+		return SessionResult{}, errInvalidCredentials()
+	}
+	if !valid {
+		s.loginGuard.RecordFailure(email, meta.IPAddress)
 		return SessionResult{}, errInvalidCredentials()
 	}
 	if user.Status != "active" {
+		s.loginGuard.RecordFailure(email, meta.IPAddress)
 		return SessionResult{}, errInvalidCredentials()
 	}
+	s.loginGuard.Reset(email, meta.IPAddress)
 
 	tokenID, err := security.NewID()
 	if err != nil {
@@ -596,7 +612,7 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, er
 		return UserResponse{}, apperr.Conflict(apperr.CodeConflict, "system is already initialized")
 	}
 
-	hash, err := security.HashPassword(req.Password)
+	hash, err := security.HashPasswordContext(ctx, req.Password)
 	if err != nil {
 		return UserResponse{}, apperr.Internal(err)
 	}
@@ -715,15 +731,21 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req Chan
 		return errTokenInvalid()
 	}
 
-	valid, err := security.VerifyPassword(req.CurrentPassword, user.PasswordHash)
-	if err != nil || !valid {
+	valid, err := security.VerifyPasswordContext(ctx, req.CurrentPassword, user.PasswordHash)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return apperr.Internal(err)
+		}
+		return errInvalidCurrentPassword()
+	}
+	if !valid {
 		return errInvalidCurrentPassword()
 	}
 	if req.NewPassword == req.CurrentPassword {
 		return errPasswordUnchanged()
 	}
 
-	hash, err := security.HashPassword(req.NewPassword)
+	hash, err := security.HashPasswordContext(ctx, req.NewPassword)
 	if err != nil {
 		return apperr.Internal(err)
 	}

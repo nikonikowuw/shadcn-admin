@@ -355,3 +355,45 @@ func TestAccessLogWithIPUnwrapAndProbeLevel(t *testing.T) {
 		t.Fatalf("expected request_id in access log")
 	}
 }
+
+func TestRateLimiterKeyPrefixIsolation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, res := newTestResponder(t)
+	rl := middleware.NewRateLimiter(ctx, 0.001, 1, nil).WithKeyPrefix("auth:")
+
+	h := rl.Middleware(res)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	req1.RemoteAddr = "203.0.113.10:1234"
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("first request expected 200, got %d", rec1.Code)
+	}
+
+	// Second request from same IP hits auth: bucket and returns 429.
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	req2.RemoteAddr = "203.0.113.10:5678"
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second request expected 429, got %d", rec2.Code)
+	}
+
+	// Unprefixed limiter on same IP must not share the auth: bucket.
+	rlOther := middleware.NewRateLimiter(ctx, 0.001, 1, nil)
+	hOther := rlOther.Middleware(res)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/users", nil)
+	req3.RemoteAddr = "203.0.113.10:9999"
+	rec3 := httptest.NewRecorder()
+	hOther.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("unprefixed request expected 200, got %d", rec3.Code)
+	}
+}

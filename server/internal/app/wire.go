@@ -48,6 +48,7 @@ func wire(
 	}
 
 	ident := wireIdentity(pool, cfg, log, jwtMgr, res, authMW, originCSRF)
+	ident.authHandler.WithClientIPResolver(ipResolver.ClientIP)
 
 	storageBackend, err := initStorageBackend(&cfg.Storage)
 	if err != nil {
@@ -109,10 +110,15 @@ func wire(
 	})
 	mcpAuthMW := mcp.AuthenticateMCP(jwtMgr, ident.apikeySvc, res)
 
-	rateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log)
+	rateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, "")
 	if err != nil {
 		return nil, err
 	}
+	authRateLimiter, err := wireRateLimiter(ctx, cfg, pool, ipResolver, m, log, cfg.Server.AuthRateLimitRPS, cfg.Server.AuthRateLimitBurst, "auth:")
+	if err != nil {
+		return nil, err
+	}
+	ident.authHandler.WithAuthRateLimiter(authRateLimiter.Middleware(res))
 
 	return &Dependencies{
 		Config:     *cfg,
@@ -169,16 +175,19 @@ func wireRateLimiter(
 	ipResolver *middleware.IPResolver,
 	m *metrics.Metrics,
 	log *slog.Logger,
+	rps float64,
+	burst int,
+	keyPrefix string,
 ) (*middleware.RateLimiter, error) {
 	switch cfg.Server.RateLimitBackend {
 	case "postgres":
 		limiter := middleware.NewPGSharedRateLimiter(
-			ctx, pool, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver, log,
+			ctx, pool, rps, burst, ipResolver, log,
 		)
-		return limiter.WithMetrics(m), nil
+		return limiter.WithKeyPrefix(keyPrefix).WithMetrics(m), nil
 	case "", "memory":
-		limiter := middleware.NewRateLimiter(ctx, cfg.Server.RateLimitRPS, cfg.Server.RateLimitBurst, ipResolver)
-		return limiter.WithMetrics(m), nil
+		limiter := middleware.NewRateLimiter(ctx, rps, burst, ipResolver)
+		return limiter.WithKeyPrefix(keyPrefix).WithMetrics(m), nil
 	default:
 		return nil, fmt.Errorf("unsupported rate limit backend: %s", cfg.Server.RateLimitBackend)
 	}

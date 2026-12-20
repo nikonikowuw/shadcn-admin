@@ -326,10 +326,11 @@ func (b *memoryBackend) cleanupLoop(ctx context.Context) {
 
 // RateLimiter enforces per-IP token bucket limits with the configured backend.
 type RateLimiter struct {
-	resolver *IPResolver
-	backend  RateLimitBackend
-	metrics  *metrics.Metrics
-	log      *slog.Logger
+	resolver  *IPResolver
+	backend   RateLimitBackend
+	metrics   *metrics.Metrics
+	log       *slog.Logger
+	keyPrefix string
 }
 
 // NewRateLimiter starts an in-memory per-IP rate limiter whose cleanup goroutine stops when ctx is cancelled.
@@ -367,11 +368,19 @@ func (rl *RateLimiter) WithMetrics(m *metrics.Metrics) *RateLimiter {
 	return rl
 }
 
+// WithKeyPrefix namespaces bucket keys (e.g. "auth:") so multiple limiters can
+// share the same PostgreSQL rate_limit_buckets table without colliding.
+func (rl *RateLimiter) WithKeyPrefix(prefix string) *RateLimiter {
+	rl.keyPrefix = prefix
+	return rl
+}
+
 // Middleware rejects requests exceeding the per-IP token bucket with 429 RATE_LIMITED.
 func (rl *RateLimiter) Middleware(res *httpx.Responder) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			allowed, err := rl.backend.Allow(r.Context(), rl.resolver.ClientIP(r))
+			key := rl.keyPrefix + rl.resolver.ClientIP(r)
+			allowed, err := rl.backend.Allow(r.Context(), key)
 			if err != nil {
 				rl.log.WarnContext(r.Context(), "rate limit backend unavailable; allowing request", slog.Any("error", err))
 				allowed = true

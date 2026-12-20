@@ -19,6 +19,9 @@ server:
     - http://127.0.0.1:8080
   rate_limit_rps: 20
   rate_limit_burst: 40
+  # Stricter per-IP bucket for /auth/login, /auth/register, and /auth/setup (12/min sustained, burst 10)
+  auth_rate_limit_rps: 0.2
+  auth_rate_limit_burst: 10
   # memory = per-process buckets (single node); postgres = shared buckets (multi-replica)
   rate_limit_backend: memory
   metrics_enabled: true

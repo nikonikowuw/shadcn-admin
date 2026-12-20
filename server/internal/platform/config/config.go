@@ -53,6 +53,10 @@ type ServerConfig struct {
 	CSRFAllowedOrigins []string      `koanf:"csrf_allowed_origins"`
 	RateLimitRPS       float64       `koanf:"rate_limit_rps" validate:"gt=0"`
 	RateLimitBurst     int           `koanf:"rate_limit_burst" validate:"gte=1"`
+	// AuthRateLimitRPS and AuthRateLimitBurst apply a stricter per-IP token bucket on
+	// credential endpoints (/auth/login, /auth/register, /auth/setup) to blunt brute force.
+	AuthRateLimitRPS   float64 `koanf:"auth_rate_limit_rps" validate:"gt=0"`
+	AuthRateLimitBurst int     `koanf:"auth_rate_limit_burst" validate:"gte=1"`
 	// RateLimitBackend selects per-process memory buckets (single node) or shared PostgreSQL buckets (multi-replica).
 	RateLimitBackend string `koanf:"rate_limit_backend" validate:"required,oneof=memory postgres"`
 	// MetricsEnabled mounts the Prometheus scrape endpoint at GET /metrics.
@@ -143,6 +147,8 @@ func Default() Config {
 			CSRFAllowedOrigins: []string{"http://localhost:5173", "http://localhost:8080"},
 			RateLimitRPS:       20,
 			RateLimitBurst:     40,
+			AuthRateLimitRPS:   0.2,
+			AuthRateLimitBurst: 10,
 			RateLimitBackend:   "memory",
 			MetricsEnabled:     true,
 			TrustedProxies:     []string{},
