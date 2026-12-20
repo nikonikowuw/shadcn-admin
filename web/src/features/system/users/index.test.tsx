@@ -23,6 +23,7 @@ const {
   revokeUserSessionsMock,
   listRolesMock,
   authState,
+  passwordPolicy,
 } = vi.hoisted(() => ({
   listUsersMock: vi.fn(),
   createUserMock: vi.fn(),
@@ -34,8 +35,12 @@ const {
   revokeUserSessionsMock: vi.fn(),
   listRolesMock: vi.fn(),
   authState: {
+    id: 'current-user',
     roles: [] as string[],
     permissions: [] as string[],
+  },
+  passwordPolicy: {
+    passwordMinLength: 8,
   },
 }))
 
@@ -53,15 +58,36 @@ vi.mock('../api', () => ({
   },
 }))
 
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    useRouter: () => ({ history: { go: vi.fn() } }),
+  }
+})
+
+vi.mock('@/hooks/use-public-configs', () => ({
+  usePublicConfigs: () => ({
+    siteName: 'Tianshu',
+    registrationEnabled: true,
+    passwordMinLength: passwordPolicy.passwordMinLength,
+    isLoading: false,
+  }),
+}))
+
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: (
     selector: (state: {
-      auth: { user: { roles: string[]; permissions: string[] } | null }
+      auth: {
+        user: { id: string; roles: string[]; permissions: string[] } | null
+      }
     }) => unknown
   ) =>
     selector({
       auth: {
         user: {
+          id: authState.id,
           roles: authState.roles,
           permissions: authState.permissions,
         },
@@ -102,7 +128,8 @@ const sampleUsers: UserItem[] = [
     id: 'user-1',
     email: 'alice@example.com',
     display_name: 'Alice',
-    role: 'user',
+    role: 'admin',
+    role_codes: ['admin', 'viewer'],
     status: 'active',
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -112,6 +139,7 @@ const sampleUsers: UserItem[] = [
     email: 'bob@example.com',
     display_name: 'Bob',
     role: 'user',
+    role_codes: ['user'],
     status: 'disabled',
     created_at: '2026-01-02T00:00:00Z',
     updated_at: '2026-01-02T00:00:00Z',
@@ -140,6 +168,17 @@ const sampleRoles: RoleItem[] = [
     updated_at: '2026-01-01T00:00:00Z',
   },
 ]
+
+const sampleDisabledRole: RoleItem = {
+  id: 'role-legacy',
+  code: 'legacy',
+  name: 'Legacy',
+  description: 'Deprecated role',
+  is_system: false,
+  status: 'disabled',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+}
 
 function createTestQueryClient() {
   return new QueryClient({
@@ -202,6 +241,29 @@ describe('CreateUserDialog', () => {
     await expect.element(screen.getByLabelText('Display Name')).toHaveValue('')
     await expect.element(screen.getByLabelText('Password')).toHaveValue('')
   })
+
+  it('enforces the dynamic password minimum length from public config', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <CreateUserDialog
+        open
+        onOpenChange={vi.fn()}
+        isPending={false}
+        passwordMinLength={12}
+        onSubmit={onSubmit}
+      />
+    )
+
+    await userEvent.fill(screen.getByLabelText('Email'), 'new@example.com')
+    await userEvent.fill(screen.getByLabelText('Display Name'), 'New User')
+    await userEvent.fill(screen.getByLabelText('Password'), 'short-1234')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await expect
+      .element(screen.getByText('Password must be at least 12 characters.'))
+      .toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
 })
 
 describe('EditUserDialog', () => {
@@ -225,7 +287,7 @@ describe('EditUserDialog', () => {
     await userEvent.clear(nameInput)
     await userEvent.fill(nameInput, 'Alice Updated')
     await userEvent.click(screen.getByRole('combobox'))
-    await userEvent.click(screen.getByRole('option', { name: 'disabled' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Disabled' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await vi.waitFor(() =>
@@ -234,6 +296,23 @@ describe('EditUserDialog', () => {
         status: 'disabled',
       })
     )
+  })
+
+  it('locks the status selector when editing the current account', async () => {
+    const screen = await render(
+      <EditUserDialog
+        user={sampleUsers[0]}
+        isSelf
+        onClose={vi.fn()}
+        isPending={false}
+        onSubmit={vi.fn()}
+      />
+    )
+
+    await expect.element(screen.getByRole('combobox')).toBeDisabled()
+    await expect
+      .element(screen.getByText('You cannot disable your own account.'))
+      .toBeInTheDocument()
   })
 })
 
@@ -250,7 +329,9 @@ describe('AssignUserRolesDialog', () => {
         roles={[]}
         initialRoleIds={undefined}
         isLoading
-        isError={false}
+        rolesError={false}
+        rolesDenied={false}
+        userRolesError={false}
         onClose={vi.fn()}
         isPending={false}
         onSave={vi.fn()}
@@ -272,7 +353,9 @@ describe('AssignUserRolesDialog', () => {
         roles={sampleRoles}
         initialRoleIds={undefined}
         isLoading={false}
-        isError
+        rolesError={false}
+        rolesDenied={false}
+        userRolesError
         onClose={vi.fn()}
         isPending={false}
         onSave={vi.fn()}
@@ -285,6 +368,87 @@ describe('AssignUserRolesDialog', () => {
     await expect
       .element(errorScreen.getByRole('button', { name: 'Save Roles' }))
       .toBeDisabled()
+
+    await errorScreen.unmount()
+
+    const deniedScreen = await render(
+      <AssignUserRolesDialog
+        user={sampleUsers[0]}
+        roles={[]}
+        initialRoleIds={undefined}
+        isLoading={false}
+        rolesError={false}
+        rolesDenied
+        userRolesError={false}
+        onClose={vi.fn()}
+        isPending={false}
+        onSave={vi.fn()}
+      />
+    )
+
+    await expect
+      .element(
+        deniedScreen.getByText(
+          'You do not have permission to view roles (role:read).'
+        )
+      )
+      .toBeInTheDocument()
+
+    await deniedScreen.unmount()
+
+    const rolesFailedScreen = await render(
+      <AssignUserRolesDialog
+        user={sampleUsers[0]}
+        roles={[]}
+        initialRoleIds={undefined}
+        isLoading={false}
+        rolesError
+        rolesDenied={false}
+        userRolesError={false}
+        onClose={vi.fn()}
+        isPending={false}
+        onSave={vi.fn()}
+      />
+    )
+
+    await expect
+      .element(rolesFailedScreen.getByText('Failed to load roles.'))
+      .toBeInTheDocument()
+  })
+
+  it('disables Save Roles until the selection changes and blocks assigning disabled roles', async () => {
+    const onSave = vi.fn()
+    const screen = await render(
+      <AssignUserRolesDialog
+        user={sampleUsers[0]}
+        roles={[...sampleRoles, sampleDisabledRole]}
+        initialRoleIds={['role-viewer']}
+        isLoading={false}
+        rolesError={false}
+        rolesDenied={false}
+        userRolesError={false}
+        onClose={vi.fn()}
+        isPending={false}
+        onSave={onSave}
+      />
+    )
+
+    const saveButton = screen.getByRole('button', { name: 'Save Roles' })
+    await expect.element(saveButton).toBeDisabled()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Legacy' }))
+      .toBeDisabled()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Admin' }))
+    await expect.element(saveButton).toBeEnabled()
+    await userEvent.click(saveButton)
+
+    await vi.waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith('user-1', [
+        'role-viewer',
+        'role-admin',
+      ])
+    )
   })
 })
 
@@ -292,8 +456,10 @@ describe('SystemUsersPage', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await setAppLocale('en-US')
+    authState.id = 'current-user'
     authState.roles = []
     authState.permissions = []
+    passwordPolicy.passwordMinLength = 8
     listUsersMock.mockResolvedValue({
       items: sampleUsers,
       pagination: { total: 2, page: 1, page_size: 20 },
@@ -321,6 +487,80 @@ describe('SystemUsersPage', () => {
     await expect
       .element(screen.getByRole('button', { name: 'Actions' }))
       .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Select row' }))
+      .not.toBeInTheDocument()
+  })
+
+  it('renders the forbidden page and skips loading data without user:read', async () => {
+    authState.permissions = []
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Access Forbidden'))
+      .toBeInTheDocument()
+    expect(listUsersMock).not.toHaveBeenCalled()
+  })
+
+  it('renders an error state with retry when the user list request fails', async () => {
+    authState.permissions = ['user:read']
+    listUsersMock
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({
+        items: sampleUsers,
+        pagination: { total: 2, page: 1, page_size: 20 },
+      })
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Failed to load users.'))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+  })
+
+  it('displays every assigned role and sorts server-side through query params', async () => {
+    authState.permissions = ['user:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+    await expect.element(screen.getByText('viewer')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Email' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Asc' }))
+
+    await vi.waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith({
+        search: undefined,
+        status: undefined,
+        sort: 'email',
+        order: 'asc',
+        page: 1,
+        page_size: 20,
+      })
+    )
   })
 
   it('prevents stale role response race across user switches and supports status filtering', async () => {
@@ -330,6 +570,7 @@ describe('SystemUsersPage', () => {
       'user:update',
       'user:delete',
       'user:assign',
+      'role:read',
     ]
 
     let resolveAlice!: (value: { role_ids: string[] }) => void
@@ -383,20 +624,28 @@ describe('SystemUsersPage', () => {
     // Resolve Alice's stale request after Bob's dialog is already open
     resolveAlice({ role_ids: ['role-admin'] })
 
-    // Save Bob's roles and confirm Alice's role did not leak into Bob
+    // Assign an extra role for Bob, then confirm Alice's role did not leak into Bob
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Admin' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save Roles' }))
     await vi.waitFor(() =>
-      expect(setUserRolesMock).toHaveBeenCalledWith('user-2', ['role-viewer'])
+      expect(setUserRolesMock).toHaveBeenCalledWith('user-2', [
+        'role-viewer',
+        'role-admin',
+      ])
     )
 
     // Filter by status=disabled
-    await userEvent.click(screen.getByRole('button', { name: 'Status' }))
-    await userEvent.click(screen.getByRole('option', { name: 'disabled' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Status' }).first()
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'Disabled' }))
 
     await vi.waitFor(() =>
       expect(listUsersMock).toHaveBeenLastCalledWith({
         search: undefined,
         status: 'disabled',
+        sort: undefined,
+        order: undefined,
         page: 1,
         page_size: 20,
       })
@@ -431,6 +680,132 @@ describe('SystemUsersPage', () => {
 
     await vi.waitFor(() =>
       expect(revokeUserSessionsMock).toHaveBeenCalledWith('user-1')
+    )
+  })
+
+  it('disables destructive actions for the current account row', async () => {
+    authState.id = 'user-1'
+    authState.permissions = [
+      'user:read',
+      'user:update',
+      'user:delete',
+      'user:assign',
+    ]
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(0)
+    )
+    await expect
+      .element(screen.getByText('Current account'))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Delete' }))
+      .toHaveAttribute('aria-disabled', 'true')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Force Sign Out' }))
+      .toHaveAttribute('aria-disabled', 'true')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Assign Roles' }))
+      .toHaveAttribute('aria-disabled', 'true')
+    await expect
+      .element(screen.getByRole('menuitem', { name: 'Edit' }))
+      .not.toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('bulk updates selected users and excludes the current account from selection', async () => {
+    authState.id = 'user-1'
+    authState.permissions = ['user:read', 'user:update']
+    updateUserMock.mockResolvedValue(sampleUsers[1])
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('bob@example.com'))
+      .toBeInTheDocument()
+
+    const rowCheckboxes = screen.getByRole('checkbox', { name: 'Select row' })
+    await expect.element(rowCheckboxes.nth(0)).toBeDisabled()
+    await expect.element(rowCheckboxes.nth(1)).toBeEnabled()
+
+    await userEvent.click(rowCheckboxes.nth(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Disable' }))
+
+    await vi.waitFor(() =>
+      expect(updateUserMock).toHaveBeenCalledWith('user-2', {
+        display_name: 'Bob',
+        status: 'disabled',
+      })
+    )
+  })
+
+  it('returns to the previous page after deleting the last row of a later page', async () => {
+    authState.permissions = ['user:read', 'user:delete']
+    listUsersMock.mockImplementation((params: { page?: number }) => {
+      if (params.page === 2) {
+        return Promise.resolve({
+          items: [sampleUsers[1]],
+          pagination: { total: 21, page: 2, page_size: 20 },
+        })
+      }
+      return Promise.resolve({
+        items: sampleUsers,
+        pagination: { total: 21, page: 1, page_size: 20 },
+      })
+    })
+    deleteUserMock.mockResolvedValue(undefined)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Go to page 2/ }))
+    await vi.waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith({
+        search: undefined,
+        status: undefined,
+        sort: undefined,
+        order: undefined,
+        page: 2,
+        page_size: 20,
+      })
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await vi.waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith({
+        search: undefined,
+        status: undefined,
+        sort: undefined,
+        order: undefined,
+        page: 1,
+        page_size: 20,
+      })
     )
   })
 })

@@ -10,6 +10,7 @@ const targetUser: UserItem = {
   email: 'bob@example.com',
   display_name: 'Bob',
   role: 'user',
+  role_codes: ['user'],
   status: 'active',
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
@@ -101,5 +102,32 @@ describe('ResetPasswordDialog', () => {
     await expect
       .element(screen.getByText('请再次确认新密码。'))
       .toBeInTheDocument()
+  })
+
+  it('enforces the dynamic password minimum length from public config', async () => {
+    const onSubmit = vi.fn()
+    const screen = await render(
+      <ResetPasswordDialog
+        user={targetUser}
+        onClose={vi.fn()}
+        isPending={false}
+        passwordMinLength={12}
+        onSubmit={onSubmit}
+      />
+    )
+
+    await userEvent.fill(screen.getByLabelText(/^New Password$/i), 'short-1234')
+    await userEvent.fill(
+      screen.getByLabelText(/^Confirm Password$/i),
+      'short-1234'
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Reset Password$/i })
+    )
+
+    await expect
+      .element(screen.getByText('Password must be at least 12 characters.'))
+      .toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 })

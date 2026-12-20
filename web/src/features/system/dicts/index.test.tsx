@@ -243,8 +243,14 @@ describe('SystemDictsPage', () => {
     )
 
     await userEvent.click(screen.getByRole('button', { name: '新增字典项' }))
-    await userEvent.fill(screen.getByLabelText('显示文本'), '待审')
-    await userEvent.fill(screen.getByLabelText('字典值'), 'pending')
+    await userEvent.fill(
+      screen.getByLabelText('显示文本', { exact: true }),
+      '待审'
+    )
+    await userEvent.fill(
+      screen.getByLabelText('字典值', { exact: true }),
+      'pending'
+    )
     await userEvent.fill(screen.getByLabelText('排序'), '1.5')
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
 

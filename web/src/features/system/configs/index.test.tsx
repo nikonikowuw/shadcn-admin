@@ -149,7 +149,7 @@ describe('SystemConfigsPage', () => {
     )
 
     await userEvent.click(screen.getByRole('button', { name: '新增参数' }))
-    const keyInput = screen.getByLabelText('参数键')
+    const keyInput = screen.getByLabelText('参数键', { exact: true })
     await userEvent.fill(keyInput, 'smtp.password')
     await expect
       .element(screen.getByText(/敏感参数键禁止设置为公开可见/))
@@ -157,7 +157,9 @@ describe('SystemConfigsPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '取消' }))
     await userEvent.click(screen.getByRole('button', { name: '新增参数' }))
-    await expect.element(screen.getByLabelText('参数键')).toHaveValue('')
+    await expect
+      .element(screen.getByLabelText('参数键', { exact: true }))
+      .toHaveValue('')
   })
 
   it('uses 6-column empty colSpan for read-only users', async () => {
@@ -282,7 +284,7 @@ describe('SystemConfigsPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '新增参数' }))
     await userEvent.fill(
-      screen.getByLabelText('参数键'),
+      screen.getByLabelText('参数键', { exact: true }),
       'security.password_min_length'
     )
     await userEvent.click(screen.getByRole('combobox', { name: '数据类型' }))

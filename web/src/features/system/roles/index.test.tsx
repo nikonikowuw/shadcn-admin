@@ -286,7 +286,7 @@ describe('EditRoleDialog', () => {
     await userEvent.clear(nameInput)
     await userEvent.fill(nameInput, 'Senior Editor')
     await userEvent.click(screen.getByRole('combobox'))
-    await userEvent.click(screen.getByRole('option', { name: 'disabled' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Disabled' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await vi.waitFor(() =>
@@ -558,8 +558,8 @@ describe('SystemRolesPage', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Status' }).first()
     )
-    await userEvent.click(screen.getByRole('option', { name: 'active' }))
-    await userEvent.click(screen.getByRole('option', { name: 'disabled' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Active' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Disabled' }))
     await userEvent.keyboard('{Escape}')
 
     await expect
@@ -626,7 +626,10 @@ describe('SystemRolesPage', () => {
 
     // Failed create mutation emits exactly one toast through MutationCache
     await userEvent.click(screen.getByRole('button', { name: '新增角色' }))
-    await userEvent.fill(screen.getByLabelText('角色编码'), 'dup_role')
+    await userEvent.fill(
+      screen.getByLabelText('角色编码', { exact: true }),
+      'dup_role'
+    )
     await userEvent.fill(screen.getByLabelText('角色名称'), '重复角色')
     await userEvent.click(screen.getByRole('button', { name: '创建' }))
 
