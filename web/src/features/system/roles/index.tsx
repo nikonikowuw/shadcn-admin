@@ -53,6 +53,7 @@ import { Main } from '@/components/layout/main'
 import { PermissionGuard } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { usePermission } from '@/components/use-permission'
+import { ForbiddenError } from '@/features/errors/forbidden'
 import { systemApi, type RoleItem } from '../api'
 import {
   AssignRolePermissionsDialog,
@@ -61,6 +62,14 @@ import {
 } from './components/role-dialogs'
 
 export function SystemRolesPage() {
+  const canReadRole = usePermission('role:read')
+  if (!canReadRole) {
+    return <ForbiddenError />
+  }
+  return <SystemRolesContent />
+}
+
+function SystemRolesContent() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [globalFilter, setGlobalFilter] = useState('')
@@ -180,6 +189,7 @@ export function SystemRolesPage() {
     },
     {
       accessorKey: 'description',
+      enableGlobalFilter: false,
       meta: { label: t('system.roles.roleDescription') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -195,6 +205,7 @@ export function SystemRolesPage() {
     },
     {
       accessorKey: 'status',
+      enableGlobalFilter: false,
       meta: { label: t('system.common.status') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -444,6 +455,11 @@ export function SystemRolesPage() {
           initialPermIds={rolePermissionsQuery.data}
           isLoading={permTreeQuery.isPending || rolePermissionsQuery.isPending}
           isError={permTreeQuery.isError || rolePermissionsQuery.isError}
+          onRetry={() => {
+            if (permTreeQuery.isError) void permTreeQuery.refetch()
+            if (rolePermissionsQuery.isError)
+              void rolePermissionsQuery.refetch()
+          }}
           onClose={() => setAssignRole(null)}
           isPending={assignMutation.isPending}
           onSave={(id, permIds) => assignMutation.mutate({ id, permIds })}

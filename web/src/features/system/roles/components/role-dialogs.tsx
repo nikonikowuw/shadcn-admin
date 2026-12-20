@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -44,6 +45,20 @@ import type { PermissionNode, RoleItem } from '../../api'
 
 const ROLE_CODE_PATTERN = /^[a-zA-Z0-9_:-]+$/
 
+function roleMetaFields(t: TFunction) {
+  return {
+    name: z
+      .string()
+      .trim()
+      .min(1, t('system.roles.validation.nameRequired'))
+      .max(100, t('system.roles.validation.nameMax', { max: 100 })),
+    description: z
+      .string()
+      .trim()
+      .max(255, t('system.roles.validation.descriptionMax', { max: 255 })),
+  }
+}
+
 function createRoleSchema(t: TFunction) {
   return z.object({
     code: z
@@ -53,15 +68,7 @@ function createRoleSchema(t: TFunction) {
       .min(2, t('system.roles.validation.codeMin', { min: 2 }))
       .max(50, t('system.roles.validation.codeMax', { max: 50 }))
       .regex(ROLE_CODE_PATTERN, t('system.roles.validation.codeInvalid')),
-    name: z
-      .string()
-      .trim()
-      .min(1, t('system.roles.validation.nameRequired'))
-      .max(100, t('system.roles.validation.nameMax', { max: 100 })),
-    description: z
-      .string()
-      .trim()
-      .max(255, t('system.roles.validation.descriptionMax', { max: 255 })),
+    ...roleMetaFields(t),
   })
 }
 
@@ -69,15 +76,7 @@ type CreateRoleFormValues = z.infer<ReturnType<typeof createRoleSchema>>
 
 function editRoleSchema(t: TFunction) {
   return z.object({
-    name: z
-      .string()
-      .trim()
-      .min(1, t('system.roles.validation.nameRequired'))
-      .max(100, t('system.roles.validation.nameMax', { max: 100 })),
-    description: z
-      .string()
-      .trim()
-      .max(255, t('system.roles.validation.descriptionMax', { max: 255 })),
+    ...roleMetaFields(t),
     status: z.enum(['active', 'disabled']),
   })
 }
@@ -146,7 +145,8 @@ function computeCheckStates(
     } else if (descSelected > 0) {
       states.set(node.id, 'indeterminate')
     } else {
-      states.set(node.id, isSelfSelected)
+      // 自身已选但没有任何子节点被选中时保持半选态，避免取消最后一个子节点后跳变为全选
+      states.set(node.id, isSelfSelected ? 'indeterminate' : false)
     }
 
     return {
@@ -178,6 +178,7 @@ function PermissionTreeCheckboxes({
   ancestorIds?: string[]
   depth?: number
 }) {
+  const { t } = useTranslation()
   return (
     <div className='space-y-1'>
       {nodes.map((node) => {
@@ -212,6 +213,11 @@ function PermissionTreeCheckboxes({
               <span className='text-xs text-muted-foreground'>
                 ({node.code})
               </span>
+              {node.status === 'disabled' && (
+                <Badge variant='secondary' className='ms-auto text-xs'>
+                  {t('system.common.disabled')}
+                </Badge>
+              )}
             </label>
             {node.children.length > 0 && (
               <PermissionTreeCheckboxes
@@ -468,6 +474,7 @@ export function AssignRolePermissionsDialog({
   initialPermIds,
   isLoading,
   isError,
+  onRetry,
   onClose,
   isPending,
   onSave,
@@ -477,6 +484,7 @@ export function AssignRolePermissionsDialog({
   initialPermIds?: string[]
   isLoading: boolean
   isError: boolean
+  onRetry?: () => void
   onClose: () => void
   isPending: boolean
   onSave: (roleId: string, permIds: string[]) => void
@@ -485,12 +493,16 @@ export function AssignRolePermissionsDialog({
   // 使用局部草稿态隔离角色切换前的未加载状态，防止旧角色权限残留或误覆盖
   const [draftPermIds, setDraftPermIds] = useState<string[] | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
+  const allNodesById = useMemo(() => indexPermissionNodes(permTree), [permTree])
   const selectedPermIds = useMemo(
-    () => draftPermIds ?? initialPermIds ?? [],
-    [draftPermIds, initialPermIds]
+    () =>
+      // 过滤已从权限树移除的陈旧缓存 ID，避免计数越界或提交触发外键错误
+      (draftPermIds ?? initialPermIds ?? []).filter((id) =>
+        allNodesById.has(id)
+      ),
+    [draftPermIds, initialPermIds, allNodesById]
   )
   const selectedSet = useMemo(() => new Set(selectedPermIds), [selectedPermIds])
-  const allNodesById = useMemo(() => indexPermissionNodes(permTree), [permTree])
   const visiblePermTree = useMemo(
     () => filterPermissionTree(permTree, searchTerm),
     [permTree, searchTerm]
@@ -569,9 +581,16 @@ export function AssignRolePermissionsDialog({
                 {t('system.common.loading')}
               </p>
             ) : isError ? (
-              <p className='py-6 text-center text-sm text-destructive'>
-                {t('system.roles.loadPermissionsError')}
-              </p>
+              <div className='flex flex-col items-center gap-2 py-6'>
+                <p className='text-sm text-destructive'>
+                  {t('system.roles.loadPermissionsError')}
+                </p>
+                {onRetry && (
+                  <Button size='sm' variant='outline' onClick={onRetry}>
+                    {t('system.roles.retry')}
+                  </Button>
+                )}
+              </div>
             ) : permTree.length === 0 ? (
               <p className='py-6 text-center text-sm text-muted-foreground'>
                 {t('system.roles.noPermissions')}

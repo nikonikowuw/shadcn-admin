@@ -186,6 +186,10 @@ export function SystemPermissionsPage() {
       void queryClient.invalidateQueries({
         queryKey: ['system-permissions-tree'],
       })
+      // 删除权限会级联清理 role_permissions，同步失效角色权限缓存避免保存时携带已删 ID
+      void queryClient.invalidateQueries({
+        queryKey: ['system-role-permissions'],
+      })
     },
   })
 

@@ -54,6 +54,15 @@ vi.mock('../api', () => ({
   },
 }))
 
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  return {
+    ...actual,
+    useNavigate: () => vi.fn(),
+    useRouter: () => ({ history: { go: vi.fn() } }),
+  }
+})
+
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: (
     selector: (state: {
@@ -340,6 +349,7 @@ describe('AssignRolePermissionsDialog', () => {
       .toBeDisabled()
     await loadingScreen.unmount()
 
+    const errorRetry = vi.fn()
     const errorScreen = await render(
       <AssignRolePermissionsDialog
         role={sampleRoles[1]}
@@ -347,6 +357,7 @@ describe('AssignRolePermissionsDialog', () => {
         initialPermIds={undefined}
         isLoading={false}
         isError
+        onRetry={errorRetry}
         onClose={vi.fn()}
         isPending={false}
         onSave={vi.fn()}
@@ -359,6 +370,8 @@ describe('AssignRolePermissionsDialog', () => {
     await expect
       .element(errorScreen.getByRole('button', { name: 'Save Permissions' }))
       .toBeDisabled()
+    await userEvent.click(errorScreen.getByRole('button', { name: 'Retry' }))
+    expect(errorRetry).toHaveBeenCalledTimes(1)
   })
 
   it('shows indeterminate state for partially selected parent and toggles descendants', async () => {
@@ -430,10 +443,75 @@ describe('AssignRolePermissionsDialog', () => {
     ])
 
     await userEvent.click(childCheckbox)
+    await expect
+      .element(parentCheckbox)
+      .toHaveAttribute('data-state', 'indeterminate')
     await userEvent.click(
       screen.getByRole('button', { name: 'Save Permissions' })
     )
     expect(onSave).toHaveBeenLastCalledWith('role-editor', ['perm-system'])
+  })
+
+  it('filters permission tree presentationally, drops stale IDs, and marks disabled nodes', async () => {
+    const onSave = vi.fn()
+    const treeWithDisabled: PermissionNode[] = [
+      {
+        ...samplePermTree[0],
+        children: [
+          samplePermTree[0].children[0],
+          {
+            ...samplePermTree[0].children[1],
+            status: 'disabled',
+          },
+        ],
+      },
+    ]
+
+    const screen = await render(
+      <AssignRolePermissionsDialog
+        role={sampleRoles[1]}
+        permTree={treeWithDisabled}
+        initialPermIds={['perm-role-read', 'perm-deleted-stale']}
+        isLoading={false}
+        isError={false}
+        onClose={vi.fn()}
+        isPending={false}
+        onSave={onSave}
+      />
+    )
+
+    // Stale ID not present in permTree is excluded from count and save payload
+    await expect
+      .element(screen.getByText('1 of 3 permissions selected.'))
+      .toBeInTheDocument()
+    await expect.element(screen.getByText('Disabled')).toBeInTheDocument()
+
+    const searchInput = screen.getByLabelText(
+      'Search permissions by name or code...'
+    )
+    await userEvent.fill(searchInput, 'no-such-perm')
+    await expect
+      .element(screen.getByText('No permissions match your search.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(searchInput, 'Read Roles')
+    await expect
+      .element(screen.getByRole('checkbox', { name: /System/ }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('checkbox', { name: /Update Roles/ }))
+      .not.toBeInTheDocument()
+
+    // Checking the filtered parent still includes its hidden descendant
+    await userEvent.click(screen.getByRole('checkbox', { name: /System/ }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save Permissions' })
+    )
+    expect(onSave).toHaveBeenCalledWith('role-editor', [
+      'perm-role-read',
+      'perm-system',
+      'perm-role-write',
+    ])
   })
 
   it('renders read-only mode for system roles', async () => {
@@ -477,6 +555,54 @@ describe('SystemRolesPage', () => {
     authState.permissions = []
     listRolesMock.mockResolvedValue(sampleRoles)
     listPermissionTreeMock.mockResolvedValue(samplePermTree)
+  })
+
+  it('renders forbidden view and skips loading roles without role:read', async () => {
+    authState.permissions = []
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemRolesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Access Forbidden'))
+      .toBeInTheDocument()
+    expect(listRolesMock).not.toHaveBeenCalled()
+  })
+
+  it('scopes global search to role code and name only', async () => {
+    authState.permissions = ['role:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemRolesPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('super_admin')).toBeInTheDocument()
+
+    const searchInput = screen.getByPlaceholder('Search by code or name...')
+    await userEvent.fill(searchInput, 'Content editor')
+    await expect
+      .element(screen.getByText('No roles found.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(searchInput, 'disabled')
+    await expect
+      .element(screen.getByText('No roles found.'))
+      .toBeInTheDocument()
+
+    await userEvent.fill(searchInput, 'auditor')
+    await expect
+      .element(screen.getByText('auditor', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('super_admin', { exact: true }))
+      .not.toBeInTheDocument()
   })
 
   it('does not fetch permission tree or render mutation actions for read-only viewers', async () => {
@@ -698,13 +824,17 @@ describe('SystemRolesPage', () => {
       screen.getByRole('button', { name: 'Actions' }).nth(2)
     )
     await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
-    await expect.element(screen.getByLabelText('Name')).toHaveValue('Auditor')
+    await expect
+      .element(screen.getByLabelText('Name', { exact: true }))
+      .toHaveValue('Auditor')
 
     // Resolving Editor's save must not close Auditor's dialog
     resolveEditorSave(sampleRoles[1])
     await vi.waitFor(() => expect(updateRoleMock).toHaveBeenCalledTimes(1))
     await expect.element(screen.getByRole('dialog')).toBeInTheDocument()
-    await expect.element(screen.getByLabelText('Name')).toHaveValue('Auditor')
+    await expect
+      .element(screen.getByLabelText('Name', { exact: true }))
+      .toHaveValue('Auditor')
   })
 
   it('shows error state with retry button when role list fails to load', async () => {
