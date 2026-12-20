@@ -26,6 +26,7 @@ server/configs/config.local.yaml
 /server/bin/
 /server/tmp/
 /server/data/
+/data/
 /server/uploads/
 *.exe
 *.exe~

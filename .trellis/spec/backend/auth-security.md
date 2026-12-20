@@ -21,6 +21,11 @@
 - 密码哈希统一使用 **`argon2id`**（使用 `crypto/rand` 生成随机盐，比较采用恒定时间比对）。
 - 底座采用纯数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），已移除遗留 `users.role` 列与 `RequireRole` 守卫；接口鉴权统一通过 `auth.RequirePermission` / `auth.RequireAnyPermission` 执行，JWT 与审计日志中的 `role` 标签由 `user_roles` 动态推导（`super_admin` > `admin` > 字典序首个启用角色，无角色时回退 `'user'`）。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
+- **动态安全策略契约**（`server/internal/platform/security/policy.go` + `app/adapters.go`）：
+  - **密码策略**：`security.password_min_length`（`[8, 72]`）与 4 个复杂度开关（大写/小写/数字/特殊符号，`is_public=true`）统一经 `security.ValidatePasswordPolicy` 在 `auth.Register`、`auth.ChangePassword`、`user.Create`、`user.ResetPassword` 执行强校验；密码长度上限统一为 `72`（与 `SetupRequest`/`user/dto.go` 一致）。读取策略失败必须 fail-closed 拒绝操作。
+  - **注册邮箱后缀白名单**：`security.allowed_email_domains`（`json` 小写域名数组，空数组不限，**`is_public=false`**）经 `NormalizeEmailDomain` 拒绝通配符/非法域名；必须同时拦截密码注册（`auth.Register`）与 OAuth 首次登录自动注册路径（返回 `403 AUTH_EMAIL_DOMAIN_NOT_ALLOWED`）。
+  - **连续登录失败锁定**：`loginGuard` 按 `(email, clientIP)` 键控并支持通过 `security.login_max_attempts`（`[3, 20]`）、`security.login_lock_base_seconds`（`[10, 600]`）、`security.login_lock_max_seconds`（`[base, 86400]`）热更新（均须 **`is_public=false`**）。注：当前 `loginGuard` 为进程内 map，多副本部署时实际允许错误次数会按副本数放大，横向扩容需迁移为共享存储。
+  - **会话有效期联动**：`auth.refresh_token_ttl_hours`（`[1, 720]`，`is_public=false`）同时驱动 Refresh Token DB 过期时间与 HttpOnly Cookie `MaxAge`，且 `SessionTTLDisplay` 优先由该值派生，避免展示标签与实际 TTL 脱节。
 
 ## 4. 个人 API Key 与 MCP 鉴权契约
 

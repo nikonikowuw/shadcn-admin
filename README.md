@@ -29,6 +29,7 @@ Tianshu 采用 **「垂直业务切片 + 独立 sqlc + 嵌入 goose 迁移 + 单
 - 🤖 **个人 API Key 与 MCP 协议端点**：支持签发带作用域（`scopes`）与过期时间的 `sk_` 密钥（SHA-256 哈希存储）；内置无状态 Streamable HTTP `/mcp` 端点，按 `API Key Scope ∩ RBAC 权限` 暴露只读系统 Tool。
 - 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），队列饱和时自动切换有界同步兜底写入（不静默丢审计），内置 90 天过期日志清理 Worker。
 - 📈 **可观测性与多副本扩展**：内置 Prometheus `GET /metrics`（HTTP 延迟/状态/路由、429、审计兜底与失败、SSE 订阅数、River 队列深度，可选 Bearer Token 保护）；`server.rate_limit_backend=postgres` 共享限流桶 + `storage.driver=s3`（S3 兼容对象存储，手写 SigV4 无 SDK）支撑多副本部署。
+- 🎛️ **双轨配置与动态安全策略**：`koanf/v2`（默认值 → YAML → `TIANSHU_*`）承载启动期基础设施与密钥并 fail-fast 校验；`sysconfig` 管理动态运行参数、枚举字典及结构化「安全与运行策略」面板（密码长度/复杂度、连续登录失败锁定、注册/OAuth 邮箱域名白名单、上传与头像上限、导出/任务产物 TTL、审计与通知保留期），内置范围与跨字段校验、敏感键禁公开与审计脱敏。
 - 🌐 **全链路双语与浏览器时区**：前后端 `en-US` / `zh-CN` 字典 100% 键对称（CI 强校验）；后端统一存储 UTC `TIMESTAMPTZ`，前端通过 `Intl` 自动按浏览器时区与当前语言格式化。
 - 🚦 **全套工程门禁与单二进制交付**：`sqlc diff`、`golangci-lint`（含 `depguard` 依赖边界守卫）、`govulncheck`、真实 PG 17 集成测试、Vitest 浏览器模式（Playwright Chromium）与多阶段 Docker 镜像一站齐备。
 
@@ -136,7 +137,8 @@ sequenceDiagram
 | 👥 `user` | `/api/v1/users/*` | `/system/users` | 用户分页检索、状态筛选与服务端排序（含多角色展示）、批量启停/强制下线/删除、创建/编辑/禁用（联动吊销会话与 Key）、重置密码、分配角色，并禁止对当前登录账号执行禁用/删除/重置密码/分配角色等自锁操作 |
 | 🎭 `role` | `/api/v1/roles/*` | `/system/roles` | 角色 CRUD、系统内置角色保护、权限树批量授权 |
 | 🌳 `permission` | `/api/v1/permissions/*` | `/system/permissions` | 菜单/按钮/API 权限树形结构维护 |
-| 📜 `auditlog` | `/api/v1/audit-logs/*` | `/system/audit-logs` | 操作日志与登录日志多维检索、脱敏请求体 JSON 预览 |
+| 📜 `auditlog` | `/api/v1/audit-logs/*` | `/system/audit-logs` | 操作日志与登录日志多维检索、脱敏请求体 JSON 预览与异步导出 |
+| 🎛️ `sysconfig` | `/api/v1/configs/*` · `/api/v1/dicts/*` | `/system/configs` · `/system/dicts` | 动态运行参数、结构化「安全与运行策略」面板、登录/OAuth 开关、数据字典维护与 `/configs/public` 缓存接口 |
 | 🗝️ `apikey` | `/api/v1/api-keys/*` | `/settings/api-keys` | 个人 `sk_` API Key 签发、作用域限制、过期设置与吊销 |
 | 🤖 `mcp` | `POST /mcp` | — | 无状态 Streamable HTTP MCP 服务（内置 `list_users`、`list_roles`、`list_audit_logs` 只读 Tool） |
 | 💓 探针 | `/healthz` · `/readyz` | — | 进程存活探针与 PostgreSQL 连通性就绪检查（不计入 API 限流） |
@@ -377,6 +379,7 @@ docker run -d --name tianshu \
 - **HTTP 与错误模型**：直接返回标准 HTTP 状态码（`200`/`201`/`204`/`4xx`/`5xx`），无 `{ data, meta, request_id }` 包装；所有响应携带 `X-Request-ID`；错误响应统一为 `{ "code": "...", "message": "...", "details"?: [...] }`。
 - **5 层错误处理**：`apperr` 领域错误 → `service` → `handler` → 中间件（统一 JSON、405/413、Recover/AccessLog、限流）→ 前端 `api-client` 错误码字典与本地化提示。
 - **架构边界**：`server/internal/platform/` 禁止反向依赖 `server/internal/modules/*`（由 `.golangci.yml` 的 `depguard` 强制拦截）。
+- **配置分层与动态策略**：`database.*`、`server.*` 拓扑/监听、`storage.driver`/`s3.*`、`auth.jwt_secret`/`cookie_secure` 等基础设施与密钥必须留在 YAML/环境变量并启动期 `Validate()`；运行期业务策略（密码策略、登录失败锁定、邮箱域名白名单、会话 TTL、上传上限、产物/导出 TTL、审计与通知保留天数）存入 `sys_configs` 并支持控制台热更新，读取失败或未配置时回退至 `config.Config` 默认值（注册与密码策略按 fail-closed 处理）。
 - **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；权限快照缓存 30s 并由角色/权限/用户 mutation hook 立即失效。
 
 ---

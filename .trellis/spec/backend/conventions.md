@@ -18,11 +18,16 @@
 - 业务 Handler 统一采用 `func(w http.ResponseWriter, r *http.Request) error` 经 `httpx.Wrap` 挂载，禁止在业务 Handler 内散落裸 `w.Write` / `json.NewEncoder`。
 - 参数绑定统一走 `httpx.BindJSON[T](r)`（含请求体大小限制防 OOM）与 `httpx.BindQuery[T](r)`，底层复用 `validator/v10`。`BindQuery` 底层使用 `go-playground/form/v4`（`SetTagName("form")`），查询结构体必须使用 `form:"..."` tag，禁止使用 `query:"..."`。
 
-## 3. 配置管理（`koanf/v2`）
+## 3. 配置管理（`koanf/v2` 与 `sysconfig` 双轨边界）
 
-- 使用 **`koanf/v2`** 分层加载配置，不使用带全局单例的 Viper。
+- 使用 **`koanf/v2`** 分层加载静态配置，不使用带全局单例的 Viper。
 - 加载优先级（从低到高）：结构体默认值 → `server/configs/config.yaml` → 环境变量覆盖（开发期允许加载 `.env`）。
-- 加载后立即执行 `validator/v10` 启动校验，缺失关键配置（如数据库连接串、JWT 密钥）须在启动阶段 `fail-fast` 退出。
+- 加载后立即执行 `validator/v10` 启动校验，缺失关键配置（如数据库连接串、JWT 密钥）或生产不变量不满足时须在启动阶段 `fail-fast` 退出。
+- **静态 vs 动态参数边界**：
+  - **必须留在静态配置**：数据库连接、监听地址与超时、可信代理、限流后端选型、CORS/CSRF、存储驱动与 S3 连接、`jwt_secret`/`jwt_issuer`/`cookie_secure` 等密钥与部署拓扑（`sys_configs` 为明文 KV，`IsSensitiveKey` 阻断敏感键公开曝光并驱动审计脱敏）。
+  - **已迁入 `sys_configs` 的动态运行策略**：`security.password_*`、`security.login_*`、`security.allowed_email_domains`、`auth.refresh_token_ttl_hours`、`storage.max_upload_bytes`、`storage.max_avatar_bytes`、`storage.default_export_ttl_hours`、`task.artifact_ttl_hours`、`retention.audit_log_days`、`retention.notification_days`（首次启动以当前 `config.Config` 作为 seed 默认值，不覆盖已有值）。
+- **类型化读取与兜底契约**：`sysconfig.Service` 提供进程内 30s TTL + generation counter 缓存的 `LookupString`/`LookupBool`/`LookupInt`/`LookupInt64`/`LookupStringSlice`；标量类型格式损坏返回 `found=false` 并回退至 `config.Config` 默认值，`LookupStringSlice` 在已有记录 JSON 损坏时返回错误以保证 `security.allowed_email_domains` 按 fail-closed 拦截注册；跨字段关系约束（`max_avatar_bytes <= max_upload_bytes`、`login_lock_base_seconds <= login_lock_max_seconds`）及危险下限（审计日志保留 `>= 30d`、通知保留 `>= 7d`）在写入校验与后台清理 worker 双重兜底。
+- **多副本同步注记**：当前 `sysconfig` 缓存为进程内 30s TTL（未接入 `pg_notify` 广播失效），多副本部署修改策略后最多存在 30s 生效延迟。
 
 ## 4. 日志、可观测与后台任务
 

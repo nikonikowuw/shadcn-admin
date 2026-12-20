@@ -40,6 +40,9 @@
   - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮需带 `-ms-3` 抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
 - **时间显示规范**：
   - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。
+- **动态运行策略表单与公开参数边界**：
+  - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威，注册与修改密码页复用 `getPasswordPolicyViolations` 同步提示复杂度规则（上限统一 `72`）。
+  - `/system/configs` 在保留通用 `parameters` KV 表与 `auth` Tab 的基础上，新增结构化 `policies` Tab（`PolicySettings`）：按安全策略、存储与任务策略、数据保留策略分卡片保存；每张卡片通过单次原子 `PUT /api/v1/configs/batch` 提交，由后端在事务提交前统一校验跨字段约束。
 
 ## 5. 表单校验策略（约定）
 
