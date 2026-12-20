@@ -18,14 +18,17 @@ import {
 import {
   Ban,
   Download,
+  Loader2,
   MoreHorizontal,
   RefreshCw,
   RotateCcw,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
 import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
+import { handleClientError } from '@/lib/query-client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -53,6 +56,8 @@ import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
 import { Search } from '@/components/search'
 import { usePermission } from '@/components/use-permission'
+import { extractSingleFilterValue } from '../audit-logs/audit-log-meta'
+import { formatFileSize } from '../files/api'
 import {
   type AsyncTaskDTO,
   type AsyncTaskSortBy,
@@ -64,13 +69,6 @@ import {
   retryTask,
 } from './api'
 import { useTaskEvents } from './use-task-events'
-
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 function statusBadgeVariant(
   status: AsyncTaskStatus
@@ -88,37 +86,6 @@ function statusBadgeVariant(
   }
 }
 
-// 后端仅接受单值 status，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
-function normalizeStatusFilter(
-  filters: ColumnFiltersState
-): ColumnFiltersState {
-  return filters.map((entry) => {
-    if (entry.id !== 'status' || !Array.isArray(entry.value)) return entry
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    if (values.length <= 1) return entry
-    return { ...entry, value: [values[values.length - 1]] }
-  })
-}
-
-function extractSingleFilterValue(
-  filters: ColumnFiltersState,
-  id: string
-): string | undefined {
-  const entry = filters.find((f) => f.id === id)
-  if (!entry) return undefined
-  if (Array.isArray(entry.value)) {
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    return values.length > 0 ? values[values.length - 1] : undefined
-  }
-  return typeof entry.value === 'string' && entry.value
-    ? entry.value
-    : undefined
-}
-
 const STATUS_FILTER_VALUES: AsyncTaskStatus[] = [
   'pending',
   'running',
@@ -130,6 +97,7 @@ const STATUS_FILTER_VALUES: AsyncTaskStatus[] = [
 export function SystemTasksPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const currentUserId = useAuthStore((state) => state.auth.user?.id)
   const canReadAll = usePermission('async_task:read_all')
   const canManage = usePermission('async_task:manage')
   const canDownloadAll = usePermission('async_task:download_all')
@@ -140,6 +108,7 @@ export function SystemTasksPage() {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [sorting, setSorting] = useState<SortingState>([])
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -149,15 +118,22 @@ export function SystemTasksPage() {
 
   useEffect(() => {
     const trimmed = globalFilter.trim()
+    if (trimmed === debouncedSearch) return
     if (!trimmed) {
       setDebouncedSearch('')
+      setPagination((prev) =>
+        prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }
+      )
       return
     }
     const timer = window.setTimeout(() => {
       setDebouncedSearch(trimmed)
+      setPagination((prev) =>
+        prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }
+      )
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [globalFilter])
+  }, [globalFilter, debouncedSearch])
 
   const effectiveScope = canReadAll ? scope : 'mine'
   const statusFilter = extractSingleFilterValue(columnFilters, 'status')
@@ -213,12 +189,20 @@ export function SystemTasksPage() {
   })
 
   const handleDownload = async (task: AsyncTaskDTO) => {
+    if (downloadingId === task.id) return
+    setDownloadingId(task.id)
     try {
       await downloadTaskArtifact(task)
     } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        handleClientError(err)
+        return
+      }
       toast.error(
         isApiError(err) ? err.message : t('system.tasks.toast.downloadFailed')
       )
+    } finally {
+      setDownloadingId((current) => (current === task.id ? null : current))
     }
   }
 
@@ -320,7 +304,7 @@ export function SystemTasksPage() {
             <div className='text-xs'>
               <div className='max-w-44 truncate'>{task.artifact_name}</div>
               <div className='text-muted-foreground'>
-                {formatBytes(task.artifact_size)}
+                {task.artifact_size ? formatFileSize(task.artifact_size) : ''}
               </div>
             </div>
           )
@@ -355,15 +339,18 @@ export function SystemTasksPage() {
       id: 'actions',
       cell: ({ row }) => {
         const task = row.original
-        const isMineScope = effectiveScope === 'mine'
+        const isOwner = Boolean(
+          currentUserId && task.created_by === currentUserId
+        )
+        const isDownloading = downloadingId === task.id
         const canCancel =
           (task.status === 'pending' || task.status === 'running') &&
           !task.cancel_requested &&
-          (isMineScope || canManage)
+          (isOwner || canManage)
         const canRetry =
           (task.status === 'failed' || task.status === 'cancelled') &&
-          (isMineScope || canManage)
-        const canDownload = task.has_artifact && (isMineScope || canDownloadAll)
+          (isOwner || canManage)
+        const canDownload = task.has_artifact && (isOwner || canDownloadAll)
         if (!canCancel && !canRetry && !canDownload) return null
         return (
           <div className='flex justify-end'>
@@ -376,8 +363,15 @@ export function SystemTasksPage() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='w-[180px]'>
                 {canDownload ? (
-                  <DropdownMenuItem onClick={() => void handleDownload(task)}>
-                    <Download className='mr-2 h-4 w-4' />
+                  <DropdownMenuItem
+                    disabled={isDownloading}
+                    onClick={() => void handleDownload(task)}
+                  >
+                    {isDownloading ? (
+                      <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                    ) : (
+                      <Download className='mr-2 h-4 w-4' />
+                    )}
                     {t('system.tasks.actions.download')}
                   </DropdownMenuItem>
                 ) : null}
@@ -430,17 +424,10 @@ export function SystemTasksPage() {
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
-      setColumnFilters((prev) =>
-        normalizeStatusFilter(
-          typeof updater === 'function' ? updater(prev) : updater
-        )
-      )
+      setColumnFilters(updater)
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
     },
-    onGlobalFilterChange: (updater) => {
-      setGlobalFilter(updater)
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-    },
+    onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
   })
 
@@ -496,10 +483,12 @@ export function SystemTasksPage() {
           <DataTableToolbar
             table={table}
             searchPlaceholder={t('system.tasks.filters.searchPlaceholder')}
+            searchMaxLength={100}
             filters={[
               {
                 columnId: 'status',
                 title: t('system.common.status'),
+                selectionMode: 'single',
                 options: STATUS_FILTER_VALUES.map((status) => ({
                   label: t(`system.tasks.status.${status}`),
                   value: status,
@@ -538,6 +527,26 @@ export function SystemTasksPage() {
                       className='h-24 text-center'
                     >
                       {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : tasksQuery.isError ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      <div className='flex flex-col items-center gap-2'>
+                        <p className='text-sm text-destructive'>
+                          {t('system.tasks.loadError')}
+                        </p>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => void tasksQuery.refetch()}
+                        >
+                          {t('system.tasks.retry')}
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : table.getRowModel().rows.length ? (

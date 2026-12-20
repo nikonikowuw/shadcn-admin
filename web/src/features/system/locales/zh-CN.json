@@ -556,6 +556,8 @@
     "title": "异步任务中心",
     "description": "实时跟踪后台导出与长耗时任务执行进度。",
     "empty": "暂无异步任务。",
+    "loadError": "异步任务列表加载失败。",
+    "retry": "重试",
     "cancelling": "取消中...",
     "artifactExpired": "已过期",
     "scope": {
@@ -588,7 +590,6 @@
     "toast": {
       "cancelRequested": "已请求取消任务。",
       "retryQueued": "已重新提交重试。",
-      "actionFailed": "任务操作失败。",
       "downloadFailed": "下载产物失败。"
     }
   },

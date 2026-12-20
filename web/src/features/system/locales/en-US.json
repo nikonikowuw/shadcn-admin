@@ -556,6 +556,8 @@
     "title": "Async Tasks",
     "description": "Track background exports and long-running jobs in real time.",
     "empty": "No async tasks found.",
+    "loadError": "Failed to load async tasks.",
+    "retry": "Retry",
     "cancelling": "Cancelling...",
     "artifactExpired": "Expired",
     "scope": {
@@ -588,7 +590,6 @@
     "toast": {
       "cancelRequested": "Cancellation requested.",
       "retryQueued": "Retry queued.",
-      "actionFailed": "Task action failed.",
       "downloadFailed": "Failed to download artifact."
     }
   },
