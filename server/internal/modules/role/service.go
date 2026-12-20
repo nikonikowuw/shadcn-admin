@@ -18,6 +18,7 @@ type Store interface {
 	Update(ctx context.Context, arg roledb.UpdateRoleParams) (roledb.Role, error)
 	Delete(ctx context.Context, id uuid.UUID) (int64, error)
 	ListPermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
+	ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error)
 	SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error
 }
 
@@ -163,12 +164,17 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 }
 
 // GetPermissions returns permission IDs assigned to a role.
+// super_admin bypasses role_permissions at runtime, so return all active permission IDs.
 func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
 		if isAppErrCode(err, apperr.CodeNotFound) {
 			return nil, errNotFound()
 		}
 		return nil, err
+	}
+	if strings.EqualFold(existing.Code, "super_admin") {
+		return s.repo.ListActivePermissionIDs(ctx)
 	}
 	return s.repo.ListPermissionIDs(ctx, id)
 }

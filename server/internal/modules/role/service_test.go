@@ -12,16 +12,18 @@ import (
 )
 
 type stubRoleStore struct {
-	roles        map[uuid.UUID]roledb.Role
-	perms        map[uuid.UUID][]uuid.UUID
-	createErr    error
-	getErr       error
-	listErr      error
-	updateErr    error
-	deleteErr    error
-	deleteRows   int64
-	listPermsErr error
-	setPermsErr  error
+	roles             map[uuid.UUID]roledb.Role
+	perms             map[uuid.UUID][]uuid.UUID
+	activePermIDs     []uuid.UUID
+	createErr         error
+	getErr            error
+	listErr           error
+	updateErr         error
+	deleteErr         error
+	deleteRows        int64
+	listPermsErr      error
+	listActivePermErr error
+	setPermsErr       error
 }
 
 func newStubRoleStore() *stubRoleStore {
@@ -112,6 +114,16 @@ func (s *stubRoleStore) ListPermissionIDs(_ context.Context, roleID uuid.UUID) (
 		return []uuid.UUID{}, nil
 	}
 	return ids, nil
+}
+
+func (s *stubRoleStore) ListActivePermissionIDs(_ context.Context) ([]uuid.UUID, error) {
+	if s.listActivePermErr != nil {
+		return nil, s.listActivePermErr
+	}
+	if s.activePermIDs == nil {
+		return []uuid.UUID{}, nil
+	}
+	return s.activePermIDs, nil
 }
 
 func (s *stubRoleStore) SetPermissions(_ context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error {
@@ -216,6 +228,51 @@ func TestServiceSystemRoleProtectionAndNotFoundMapping(t *testing.T) {
 	store.updateErr = apperr.NotFound(apperr.CodeNotFound, "missing")
 	if _, err := svc.Update(ctx, otherID, UpdateRequest{Name: "Editor 2", Status: StatusActive}); !isAppErrCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on concurrent update miss, got %v", CodeNotFound, err)
+	}
+}
+
+func TestServiceGetPermissionsSuperAdminReturnsAllActive(t *testing.T) {
+	ctx := context.Background()
+	store := newStubRoleStore()
+	svc := NewService(store)
+
+	permA := uuid.Must(uuid.NewV7())
+	permB := uuid.Must(uuid.NewV7())
+	store.activePermIDs = []uuid.UUID{permA, permB}
+
+	// Mixed-case code must still match super_admin case-insensitively.
+	superID := uuid.Must(uuid.NewV7())
+	store.roles[superID] = roledb.Role{
+		ID:       superID,
+		Code:     "Super_Admin",
+		Name:     "Super Admin",
+		IsSystem: true,
+		Status:   StatusActive,
+	}
+
+	editorID := uuid.Must(uuid.NewV7())
+	store.roles[editorID] = roledb.Role{
+		ID:     editorID,
+		Code:   "editor",
+		Name:   "Editor",
+		Status: StatusActive,
+	}
+	store.perms[editorID] = []uuid.UUID{permA}
+
+	gotSuper, err := svc.GetPermissions(ctx, superID)
+	if err != nil {
+		t.Fatalf("GetPermissions(super_admin) failed: %v", err)
+	}
+	if len(gotSuper) != 2 || gotSuper[0] != permA || gotSuper[1] != permB {
+		t.Fatalf("expected all active permissions for super_admin, got %v", gotSuper)
+	}
+
+	gotEditor, err := svc.GetPermissions(ctx, editorID)
+	if err != nil {
+		t.Fatalf("GetPermissions(editor) failed: %v", err)
+	}
+	if len(gotEditor) != 1 || gotEditor[0] != permA {
+		t.Fatalf("expected assigned permission for editor, got %v", gotEditor)
 	}
 }
 

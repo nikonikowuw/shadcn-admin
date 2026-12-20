@@ -38,6 +38,12 @@ SELECT permission_id
 FROM role_permissions
 WHERE role_id = $1;
 
+-- name: ListActivePermissionIDs :many
+SELECT id
+FROM permissions
+WHERE status = 'active'
+ORDER BY sort_order ASC;
+
 -- name: DeleteRolePermissions :exec
 DELETE FROM role_permissions
 WHERE role_id = $1;

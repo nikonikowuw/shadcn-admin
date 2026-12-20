@@ -76,7 +76,12 @@ export function SystemRolesPage() {
   const canDeleteRole = usePermission('role:delete')
   const hasRowActions = canAssignPermissions || canUpdateRole || canDeleteRole
 
-  const { data: roles = [], isLoading } = useQuery({
+  const {
+    data: roles = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ['system-roles'],
     queryFn: () => systemApi.listRoles(),
   })
@@ -111,18 +116,19 @@ export function SystemRolesPage() {
       id: string
       body: { name: string; description: string; status: string }
     }) => systemApi.updateRole(id, body),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       toast.success(t('system.roles.updated'))
-      setEditRole(null)
+      // 仅当当前打开的弹窗仍对应本次提交的角色时才关闭，避免慢请求误关其他角色弹窗
+      setEditRole((curr) => (curr?.id === variables.id ? null : curr))
       void queryClient.invalidateQueries({ queryKey: ['system-roles'] })
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: systemApi.deleteRole,
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       toast.success(t('system.roles.deleted'))
-      setDeleteRole(null)
+      setDeleteRole((curr) => (curr?.id === id ? null : curr))
       void queryClient.invalidateQueries({ queryKey: ['system-roles'] })
     },
   })
@@ -135,7 +141,7 @@ export function SystemRolesPage() {
       void queryClient.invalidateQueries({
         queryKey: ['system-role-permissions', variables.id],
       })
-      setAssignRole(null)
+      setAssignRole((curr) => (curr?.id === variables.id ? null : curr))
     },
   })
 
@@ -357,6 +363,26 @@ export function SystemRolesPage() {
                       className='h-24 text-center'
                     >
                       {t('system.common.loading')}
+                    </TableCell>
+                  </TableRow>
+                ) : isError ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={columns.length}
+                      className='h-24 text-center'
+                    >
+                      <div className='flex flex-col items-center gap-2'>
+                        <p className='text-sm text-destructive'>
+                          {t('system.roles.loadError')}
+                        </p>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => void refetch()}
+                        >
+                          {t('system.roles.retry')}
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : table.getRowModel().rows.length ? (

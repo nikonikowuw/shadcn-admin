@@ -110,6 +110,33 @@ func (q *Queries) GetRoleByID(ctx context.Context, id uuid.UUID) (Role, error) {
 	return i, err
 }
 
+const listActivePermissionIDs = `-- name: ListActivePermissionIDs :many
+SELECT id
+FROM permissions
+WHERE status = 'active'
+ORDER BY sort_order ASC
+`
+
+func (q *Queries) ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listActivePermissionIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRolePermissionIDs = `-- name: ListRolePermissionIDs :many
 SELECT permission_id
 FROM role_permissions

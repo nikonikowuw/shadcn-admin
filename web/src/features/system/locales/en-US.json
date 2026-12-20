@@ -117,6 +117,8 @@
     "deleted": "Role deleted",
     "permissionsUpdated": "Permissions updated",
     "noPermissions": "No permissions available.",
+    "loadError": "Failed to load roles.",
+    "retry": "Retry",
     "loadPermissionsError": "Failed to load permissions.",
     "systemRoleReadonlyHint": "System roles cannot be disabled, deleted, or have their permissions modified.",
     "validation": {

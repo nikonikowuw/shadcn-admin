@@ -83,6 +83,15 @@ func (r *Repo) ListPermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.
 	return ids, nil
 }
 
+// ListActivePermissionIDs returns IDs of all active permissions (used for super_admin).
+func (r *Repo) ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error) {
+	ids, err := r.queries.ListActivePermissionIDs(ctx)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return ids, nil
+}
+
 // SetPermissions atomically replaces all permissions assigned to a non-system role.
 func (r *Repo) SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error {
 	// 在同一事务内先对角色加行锁校验存在性与系统角色状态，再清空旧关联并批量写入新关联，消除 TOCTOU 竞态与 N+1 往返。

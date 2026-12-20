@@ -76,56 +76,73 @@ function editRoleSchema(t: TFunction) {
 
 type EditRoleFormValues = z.infer<ReturnType<typeof editRoleSchema>>
 
+type CheckState = boolean | 'indeterminate'
+
 function collectNodeIds(node: PermissionNode): string[] {
   return [node.id, ...node.children.flatMap(collectNodeIds)]
 }
 
-function collectDescendantIds(node: PermissionNode): string[] {
-  return node.children.flatMap(collectNodeIds)
-}
-
-function getNodeCheckState(
-  node: PermissionNode,
+function computeCheckStates(
+  nodes: PermissionNode[],
   selectedSet: ReadonlySet<string>
-): boolean | 'indeterminate' {
-  const descendantIds = collectDescendantIds(node)
-  if (descendantIds.length === 0) {
-    return selectedSet.has(node.id)
-  }
+): Map<string, CheckState> {
+  const states = new Map<string, CheckState>()
 
-  let selectedDescCount = 0
-  for (const id of descendantIds) {
-    if (selectedSet.has(id)) {
-      selectedDescCount += 1
+  // 自底向上一次遍历计算全部节点勾选态，避免渲染期重复遍历子树造成 O(N^2) 开销
+  const visit = (node: PermissionNode): { total: number; selected: number } => {
+    const isSelfSelected = selectedSet.has(node.id)
+    if (node.children.length === 0) {
+      states.set(node.id, isSelfSelected)
+      return { total: 1, selected: isSelfSelected ? 1 : 0 }
+    }
+
+    let descTotal = 0
+    let descSelected = 0
+    for (const child of node.children) {
+      const counts = visit(child)
+      descTotal += counts.total
+      descSelected += counts.selected
+    }
+
+    if (descSelected === descTotal) {
+      states.set(node.id, isSelfSelected ? true : 'indeterminate')
+    } else if (descSelected > 0) {
+      states.set(node.id, 'indeterminate')
+    } else {
+      states.set(node.id, isSelfSelected)
+    }
+
+    return {
+      total: descTotal + 1,
+      selected: descSelected + (isSelfSelected ? 1 : 0),
     }
   }
 
-  if (selectedDescCount === descendantIds.length) {
-    return selectedSet.has(node.id) ? true : 'indeterminate'
+  for (const node of nodes) {
+    visit(node)
   }
-  if (selectedDescCount > 0) {
-    return 'indeterminate'
-  }
-  return selectedSet.has(node.id)
+  return states
 }
 
 function PermissionTreeCheckboxes({
   nodes,
-  selectedSet,
+  checkStates,
   readOnly,
   onToggle,
+  ancestorIds = [],
   depth = 0,
 }: {
   nodes: PermissionNode[]
-  selectedSet: ReadonlySet<string>
+  checkStates: ReadonlyMap<string, CheckState>
   readOnly: boolean
   onToggle: (ids: string[], checked: boolean) => void
+  ancestorIds?: string[]
   depth?: number
 }) {
   return (
     <div className='space-y-1'>
       {nodes.map((node) => {
-        const checkState = getNodeCheckState(node, selectedSet)
+        const checkState = checkStates.get(node.id) ?? false
         return (
           <div key={node.id}>
             <label
@@ -140,9 +157,15 @@ function PermissionTreeCheckboxes({
               <Checkbox
                 checked={checkState}
                 disabled={readOnly}
-                onCheckedChange={(val) =>
-                  onToggle(collectNodeIds(node), Boolean(val))
-                }
+                onCheckedChange={(val) => {
+                  const checked = Boolean(val)
+                  const subtreeIds = collectNodeIds(node)
+                  // 勾选子节点时一并包含祖先节点，避免缺少父级菜单导致侧栏节点被提升为根节点
+                  onToggle(
+                    checked ? [...ancestorIds, ...subtreeIds] : subtreeIds,
+                    checked
+                  )
+                }}
               />
               <span className='text-sm font-medium'>{node.name}</span>
               <span className='text-xs text-muted-foreground'>
@@ -152,9 +175,10 @@ function PermissionTreeCheckboxes({
             {node.children.length > 0 && (
               <PermissionTreeCheckboxes
                 nodes={node.children}
-                selectedSet={selectedSet}
+                checkStates={checkStates}
                 readOnly={readOnly}
                 onToggle={onToggle}
+                ancestorIds={[...ancestorIds, node.id]}
                 depth={depth + 1}
               />
             )}
@@ -199,11 +223,7 @@ export function CreateRoleDialog({
   }, [open, form])
 
   const handleSubmit = (values: CreateRoleFormValues) => {
-    onSubmit({
-      code: values.code.trim(),
-      name: values.name.trim(),
-      description: values.description.trim(),
-    })
+    onSubmit(values)
   }
 
   return (
@@ -306,8 +326,8 @@ export function EditRoleDialog({
   const handleSubmit = (values: EditRoleFormValues) => {
     if (!role) return
     onSubmit(role.id, {
-      name: values.name.trim(),
-      description: values.description.trim(),
+      name: values.name,
+      description: values.description,
       // 系统内置角色不可被禁用，提交时保留原状态避免触发 403 ROLE_SYSTEM_IMMUTABLE
       status: role.is_system ? role.status : values.status,
     })
@@ -427,6 +447,10 @@ export function AssignRolePermissionsDialog({
     [draftPermIds, initialPermIds]
   )
   const selectedSet = useMemo(() => new Set(selectedPermIds), [selectedPermIds])
+  const checkStates = useMemo(
+    () => computeCheckStates(permTree, selectedSet),
+    [permTree, selectedSet]
+  )
   const isReadOnly = !!role?.is_system
   const canSave =
     !isReadOnly &&
@@ -480,7 +504,7 @@ export function AssignRolePermissionsDialog({
           ) : (
             <PermissionTreeCheckboxes
               nodes={permTree}
-              selectedSet={selectedSet}
+              checkStates={checkStates}
               readOnly={isReadOnly}
               onToggle={handleToggle}
             />

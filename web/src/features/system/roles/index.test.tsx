@@ -86,14 +86,6 @@ vi.mock('@/components/search', () => ({
   Search: () => null,
 }))
 
-vi.mock('@/components/language-switch', () => ({
-  LanguageSwitch: () => null,
-}))
-
-vi.mock('@/components/theme-switch', () => ({
-  ThemeSwitch: () => null,
-}))
-
 vi.mock('@/components/layout/header-actions', () => ({
   HeaderActions: () => null,
 }))
@@ -406,6 +398,44 @@ describe('AssignRolePermissionsDialog', () => {
     ])
   })
 
+  it('includes ancestor IDs when checking a child permission and leaves parent when unchecking', async () => {
+    const onSave = vi.fn()
+    const screen = await render(
+      <AssignRolePermissionsDialog
+        role={sampleRoles[1]}
+        permTree={samplePermTree}
+        initialPermIds={[]}
+        isLoading={false}
+        isError={false}
+        onClose={vi.fn()}
+        isPending={false}
+        onSave={onSave}
+      />
+    )
+
+    const childCheckbox = screen.getByRole('checkbox', { name: /Read Roles/ })
+    const parentCheckbox = screen.getByRole('checkbox', { name: /System/ })
+
+    await userEvent.click(childCheckbox)
+    await expect
+      .element(parentCheckbox)
+      .toHaveAttribute('data-state', 'indeterminate')
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save Permissions' })
+    )
+    expect(onSave).toHaveBeenLastCalledWith('role-editor', [
+      'perm-system',
+      'perm-role-read',
+    ])
+
+    await userEvent.click(childCheckbox)
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save Permissions' })
+    )
+    expect(onSave).toHaveBeenLastCalledWith('role-editor', ['perm-system'])
+  })
+
   it('renders read-only mode for system roles', async () => {
     const screen = await render(
       <AssignRolePermissionsDialog
@@ -635,5 +665,67 @@ describe('SystemRolesPage', () => {
 
     await vi.waitFor(() => expect(toastErrorSpy).toHaveBeenCalledTimes(1))
     toastErrorSpy.mockRestore()
+  })
+
+  it('keeps role B edit dialog open when a slow save for role A finishes', async () => {
+    authState.permissions = ['role:read', 'role:update']
+    let resolveEditorSave!: (value: RoleItem) => void
+    const editorSavePromise = new Promise<RoleItem>((resolve) => {
+      resolveEditorSave = resolve
+    })
+    updateRoleMock.mockReturnValueOnce(editorSavePromise)
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemRolesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('editor', { exact: true }))
+      .toBeInTheDocument()
+
+    // Submit save for Editor, close its dialog before it resolves, then open Auditor
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(1)
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(2)
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    await expect.element(screen.getByLabelText('Name')).toHaveValue('Auditor')
+
+    // Resolving Editor's save must not close Auditor's dialog
+    resolveEditorSave(sampleRoles[1])
+    await vi.waitFor(() => expect(updateRoleMock).toHaveBeenCalledTimes(1))
+    await expect.element(screen.getByRole('dialog')).toBeInTheDocument()
+    await expect.element(screen.getByLabelText('Name')).toHaveValue('Auditor')
+  })
+
+  it('shows error state with retry button when role list fails to load', async () => {
+    authState.permissions = ['role:read']
+    listRolesMock
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(sampleRoles)
+
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemRolesPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Failed to load roles.'))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await expect
+      .element(screen.getByText('super_admin', { exact: true }))
+      .toBeInTheDocument()
   })
 })
