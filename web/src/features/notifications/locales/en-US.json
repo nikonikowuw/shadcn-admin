@@ -3,7 +3,11 @@
   "description": "Review async task updates, security alerts, and system announcements.",
   "bellLabel": "Open notifications",
   "markAllRead": "Mark all read",
+  "markAllScope": "Marks personal notifications and system announcements as read.",
   "markRead": "Mark read",
+  "unread": "Unread",
+  "unreadBreakdown": "Personal notifications: {{notifications}} unread · announcements: {{announcements}} unread",
+  "otherAnnouncements": "Other announcements ({{total}})",
   "delete": "Delete",
   "viewAll": "View all",
   "openLink": "View details",
@@ -33,7 +37,7 @@
     "critical": "Critical"
   },
   "toast": {
-    "markAllSuccess": "All notifications marked as read.",
+    "markAllSuccess": "All personal notifications and system announcements marked as read.",
     "actionFailed": "Failed to update notification."
   },
   "templates": {

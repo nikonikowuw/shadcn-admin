@@ -3,7 +3,11 @@
   "description": "查看异步任务结果、安全告警与系统公告。",
   "bellLabel": "打开站内通知",
   "markAllRead": "全部已读",
+  "markAllScope": "个人通知与系统公告都会标为已读。",
   "markRead": "标为已读",
+  "unread": "未读",
+  "unreadBreakdown": "个人通知：{{notifications}} 条未读 · 系统公告：{{announcements}} 条未读",
+  "otherAnnouncements": "其他公告（{{total}}）",
   "delete": "删除",
   "viewAll": "查看全部",
   "openLink": "查看详情",
@@ -33,7 +37,7 @@
     "critical": "紧急"
   },
   "toast": {
-    "markAllSuccess": "已全部标为已读。",
+    "markAllSuccess": "已将个人通知与系统公告全部标为已读。",
     "actionFailed": "更新通知状态失败。"
   },
   "templates": {

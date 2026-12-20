@@ -5,6 +5,7 @@ import {
   Bell,
   Check,
   CheckCheck,
+  ChevronDown,
   ExternalLink,
   Megaphone,
   Pin,
@@ -25,6 +26,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
@@ -32,6 +38,7 @@ import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
 import { Search } from '@/components/search'
 import {
+  type ActiveAnnouncementItem,
   type NotificationItem,
   isSafeInternalPath,
   notificationKeys,
@@ -44,11 +51,17 @@ const PAGE_SIZE = 20
 
 function NotificationIcon({ item }: { item: NotificationItem }) {
   if (item.category === 'security') {
-    return <ShieldAlert className='mt-0.5 h-4 w-4 shrink-0 text-destructive' />
+    return (
+      <ShieldAlert
+        aria-hidden='true'
+        className='mt-0.5 h-4 w-4 shrink-0 text-destructive'
+      />
+    )
   }
   if (item.category === 'task') {
     return (
       <Sparkles
+        aria-hidden='true'
         className={cn(
           'mt-0.5 h-4 w-4 shrink-0',
           item.severity === 'warning' ? 'text-amber-500' : 'text-emerald-600'
@@ -56,7 +69,12 @@ function NotificationIcon({ item }: { item: NotificationItem }) {
       />
     )
   }
-  return <Bell className='mt-0.5 h-4 w-4 shrink-0 text-muted-foreground' />
+  return (
+    <Bell
+      aria-hidden='true'
+      className='mt-0.5 h-4 w-4 shrink-0 text-muted-foreground'
+    />
+  )
 }
 
 export function NotificationsPage() {
@@ -104,6 +122,15 @@ export function NotificationsPage() {
     return tab === 'unread' ? all.filter((a) => !a.is_read) : all
   }, [activeAnnouncements, tab])
 
+  const urgentAnnouncements = visibleAnnouncements.filter(
+    (announcement) =>
+      announcement.pinned || announcement.severity === 'critical'
+  )
+  const otherAnnouncements = visibleAnnouncements.filter(
+    (announcement) =>
+      !announcement.pinned && announcement.severity !== 'critical'
+  )
+
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
     void queryClient.invalidateQueries({
@@ -138,6 +165,65 @@ export function NotificationsPage() {
   const total = listData?.pagination.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const totalUnread = unread?.total ?? 0
+  const markAllReadLabel = `${t('notifications.markAllRead')}. ${t(
+    'notifications.markAllScope'
+  )}`
+
+  const renderAnnouncement = (ann: ActiveAnnouncementItem) => (
+    <article
+      key={ann.id}
+      className={cn(
+        'flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-start sm:justify-between',
+        !ann.is_read && 'bg-muted/25'
+      )}
+    >
+      <div className='min-w-0 flex-1 space-y-1.5'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='font-medium'>{ann.title}</span>
+          {ann.pinned && (
+            <Badge variant='outline' className='gap-1 text-xs'>
+              <Pin aria-hidden='true' className='h-3 w-3' />
+              {t('notifications.pinned')}
+            </Badge>
+          )}
+          <Badge
+            variant={
+              ann.severity === 'critical'
+                ? 'destructive'
+                : ann.severity === 'warning'
+                  ? 'secondary'
+                  : 'outline'
+            }
+            className='text-xs'
+          >
+            {t(`notifications.severity.${ann.severity}`)}
+          </Badge>
+          {!ann.is_read && (
+            <Badge variant='secondary' className='text-xs'>
+              {t('notifications.unread')}
+            </Badge>
+          )}
+        </div>
+        <p className='text-sm whitespace-pre-wrap text-muted-foreground'>
+          {ann.content}
+        </p>
+        <p className='text-xs text-muted-foreground'>
+          {formatDateTime(ann.created_at)}
+        </p>
+      </div>
+      {!ann.is_read && (
+        <Button
+          variant='ghost'
+          size='sm'
+          disabled={markAnnouncementReadMutation.isPending}
+          onClick={() => markAnnouncementReadMutation.mutate(ann.id)}
+        >
+          <Check aria-hidden='true' className='me-1 h-3.5 w-3.5' />
+          {t('notifications.markRead')}
+        </Button>
+      )}
+    </article>
+  )
 
   const handleTabChange = (next: string) => {
     setTab(next as InboxTab)
@@ -160,20 +246,35 @@ export function NotificationsPage() {
             <p className='text-muted-foreground'>
               {t('notifications.description')}
             </p>
+            {unread && (
+              <p role='status' className='text-sm text-muted-foreground'>
+                {t('notifications.unreadBreakdown', {
+                  notifications: unread.notifications,
+                  announcements: unread.announcements,
+                })}
+              </p>
+            )}
           </div>
-          <Button
-            variant='outline'
-            size='sm'
-            disabled={totalUnread === 0 || markAllReadMutation.isPending}
-            onClick={() => markAllReadMutation.mutate()}
-          >
-            <CheckCheck className='me-1.5 h-4 w-4' />
-            {t('notifications.markAllRead')}
-          </Button>
+          <div className='flex flex-col items-end gap-1'>
+            <Button
+              variant='outline'
+              size='sm'
+              aria-label={markAllReadLabel}
+              title={t('notifications.markAllScope')}
+              disabled={totalUnread === 0 || markAllReadMutation.isPending}
+              onClick={() => markAllReadMutation.mutate()}
+            >
+              <CheckCheck aria-hidden='true' className='me-1.5 h-4 w-4' />
+              {t('notifications.markAllRead')}
+            </Button>
+            <span className='max-w-56 text-end text-xs text-muted-foreground'>
+              {t('notifications.markAllScope')}
+            </span>
+          </div>
         </div>
 
         <Tabs value={tab} onValueChange={handleTabChange}>
-          <TabsList>
+          <TabsList className='h-auto max-w-full flex-wrap'>
             <TabsTrigger value='all'>{t('notifications.tabs.all')}</TabsTrigger>
             <TabsTrigger value='unread'>
               {t('notifications.tabs.unread')}
@@ -195,66 +296,31 @@ export function NotificationsPage() {
             <Card>
               <CardHeader className='pb-3'>
                 <CardTitle className='flex items-center gap-2 text-base'>
-                  <Megaphone className='h-4 w-4' />
+                  <Megaphone aria-hidden='true' className='h-4 w-4' />
                   {t('notifications.tabs.announcements')}
                 </CardTitle>
               </CardHeader>
               <CardContent className='divide-y p-0'>
-                {visibleAnnouncements.map((ann) => (
-                  <div
-                    key={ann.id}
-                    className={cn(
-                      'flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-start sm:justify-between',
-                      !ann.is_read && 'bg-muted/25'
-                    )}
-                  >
-                    <div className='min-w-0 flex-1 space-y-1.5'>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <span className='font-medium'>{ann.title}</span>
-                        {ann.pinned && (
-                          <Badge variant='outline' className='gap-1 text-xs'>
-                            <Pin className='h-3 w-3' />
-                            {t('notifications.pinned')}
-                          </Badge>
-                        )}
-                        <Badge
-                          variant={
-                            ann.severity === 'critical'
-                              ? 'destructive'
-                              : ann.severity === 'warning'
-                                ? 'secondary'
-                                : 'outline'
-                          }
-                          className='text-xs'
-                        >
-                          {t(`notifications.severity.${ann.severity}`)}
-                        </Badge>
-                        {!ann.is_read && (
-                          <span className='h-2 w-2 rounded-full bg-primary' />
-                        )}
-                      </div>
-                      <p className='text-sm whitespace-pre-wrap text-muted-foreground'>
-                        {ann.content}
-                      </p>
-                      <p className='text-xs text-muted-foreground'>
-                        {formatDateTime(ann.created_at)}
-                      </p>
-                    </div>
-                    {!ann.is_read && (
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        disabled={markAnnouncementReadMutation.isPending}
-                        onClick={() =>
-                          markAnnouncementReadMutation.mutate(ann.id)
-                        }
-                      >
-                        <Check className='me-1 h-3.5 w-3.5' />
-                        {t('notifications.markRead')}
-                      </Button>
-                    )}
-                  </div>
-                ))}
+                {urgentAnnouncements.map(renderAnnouncement)}
+                {otherAnnouncements.length > 0 &&
+                  (tab === 'announcements' ? (
+                    otherAnnouncements.map(renderAnnouncement)
+                  ) : (
+                    <Collapsible>
+                      <CollapsibleTrigger className='group flex min-h-11 w-full items-center justify-between px-6 py-3 text-start text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset'>
+                        {t('notifications.otherAnnouncements', {
+                          total: otherAnnouncements.length,
+                        })}
+                        <ChevronDown
+                          aria-hidden='true'
+                          className='h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180'
+                        />
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className='divide-y border-t'>
+                        {otherAnnouncements.map(renderAnnouncement)}
+                      </CollapsibleContent>
+                    </Collapsible>
+                  ))}
               </CardContent>
             </Card>
           ) : tab === 'announcements' ? (
@@ -314,7 +380,9 @@ export function NotificationsPage() {
                               {t(`notifications.category.${item.category}`)}
                             </Badge>
                             {!item.read_at && (
-                              <span className='h-2 w-2 rounded-full bg-primary' />
+                              <Badge variant='secondary' className='text-xs'>
+                                {t('notifications.unread')}
+                              </Badge>
                             )}
                           </div>
                           {body && (
@@ -339,7 +407,10 @@ export function NotificationsPage() {
                               void navigate({ to: item.action_url })
                             }}
                           >
-                            <ExternalLink className='me-1 h-3.5 w-3.5' />
+                            <ExternalLink
+                              aria-hidden='true'
+                              className='me-1 h-3.5 w-3.5'
+                            />
                             {t('notifications.openLink')}
                           </Button>
                         )}
@@ -350,7 +421,10 @@ export function NotificationsPage() {
                             disabled={markReadMutation.isPending}
                             onClick={() => markReadMutation.mutate(item.id)}
                           >
-                            <Check className='me-1 h-3.5 w-3.5' />
+                            <Check
+                              aria-hidden='true'
+                              className='me-1 h-3.5 w-3.5'
+                            />
                             {t('notifications.markRead')}
                           </Button>
                         )}
@@ -362,7 +436,7 @@ export function NotificationsPage() {
                           disabled={deleteMutation.isPending}
                           onClick={() => deleteMutation.mutate(item.id)}
                         >
-                          <Trash2 className='h-4 w-4' />
+                          <Trash2 aria-hidden='true' className='h-4 w-4' />
                         </Button>
                       </div>
                     </div>

@@ -31,11 +31,17 @@ import {
 
 function getNotificationIcon(item: NotificationItem) {
   if (item.category === 'security') {
-    return <ShieldAlert className='mt-0.5 h-4 w-4 shrink-0 text-destructive' />
+    return (
+      <ShieldAlert
+        aria-hidden='true'
+        className='mt-0.5 h-4 w-4 shrink-0 text-destructive'
+      />
+    )
   }
   if (item.category === 'task') {
     return (
       <Sparkles
+        aria-hidden='true'
         className={cn(
           'mt-0.5 h-4 w-4 shrink-0',
           item.severity === 'warning' ? 'text-amber-500' : 'text-emerald-600'
@@ -43,7 +49,12 @@ function getNotificationIcon(item: NotificationItem) {
       />
     )
   }
-  return <Bell className='mt-0.5 h-4 w-4 shrink-0 text-muted-foreground' />
+  return (
+    <Bell
+      aria-hidden='true'
+      className='mt-0.5 h-4 w-4 shrink-0 text-muted-foreground'
+    />
+  )
 }
 
 export function NotificationBell() {
@@ -101,6 +112,9 @@ export function NotificationBell() {
   })
 
   const totalUnread = unread?.total ?? 0
+  const markAllReadLabel = `${t('notifications.markAllRead')}. ${t(
+    'notifications.markAllScope'
+  )}`
   const badgeText = totalUnread > 99 ? '99+' : String(totalUnread)
   const items = recentNotifications?.items ?? []
 
@@ -129,9 +143,13 @@ export function NotificationBell() {
           variant='ghost'
           size='icon'
           className='relative h-8 w-8 rounded-full'
-          aria-label={t('notifications.bellLabel')}
+          aria-label={
+            totalUnread > 0
+              ? `${t('notifications.bellLabel')}. ${t('notifications.unreadBadge', { count: totalUnread })}`
+              : t('notifications.bellLabel')
+          }
         >
-          <Bell className='h-4 w-4' />
+          <Bell aria-hidden='true' className='h-4 w-4' />
           {totalUnread > 0 && (
             <span className='text-destructive-foreground absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold tabular-nums'>
               {badgeText}
@@ -140,25 +158,37 @@ export function NotificationBell() {
         </Button>
       </PopoverTrigger>
       <PopoverContent align='end' className='w-80 p-0 sm:w-96'>
-        <div className='flex items-center justify-between px-4 py-3'>
-          <div className='flex items-center gap-2'>
-            <span className='text-sm font-semibold'>
-              {t('notifications.title')}
-            </span>
-            {totalUnread > 0 && (
-              <Badge variant='secondary' className='text-xs tabular-nums'>
-                {t('notifications.unreadBadge', { count: totalUnread })}
-              </Badge>
+        <div className='flex items-center justify-between gap-3 px-4 py-3'>
+          <div className='min-w-0 flex-1'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <span className='text-sm font-semibold'>
+                {t('notifications.title')}
+              </span>
+              {totalUnread > 0 && (
+                <Badge variant='secondary' className='text-xs tabular-nums'>
+                  {t('notifications.unreadBadge', { count: totalUnread })}
+                </Badge>
+              )}
+            </div>
+            {unread && (
+              <p className='mt-0.5 text-[11px] text-muted-foreground'>
+                {t('notifications.unreadBreakdown', {
+                  notifications: unread.notifications,
+                  announcements: unread.announcements,
+                })}
+              </p>
             )}
           </div>
           <Button
             variant='ghost'
             size='sm'
-            className='h-7 px-2 text-xs'
+            className='h-8 shrink-0 px-2 text-xs'
+            aria-label={markAllReadLabel}
+            title={t('notifications.markAllScope')}
             disabled={totalUnread === 0 || markAllReadMutation.isPending}
             onClick={() => markAllReadMutation.mutate()}
           >
-            <CheckCheck className='me-1 h-3.5 w-3.5' />
+            <CheckCheck aria-hidden='true' className='me-1 h-3.5 w-3.5' />
             {t('notifications.markAllRead')}
           </Button>
         </div>
@@ -166,7 +196,7 @@ export function NotificationBell() {
         <ScrollArea className='max-h-96'>
           {unreadAnnouncements.length === 0 && items.length === 0 ? (
             <div className='flex flex-col items-center justify-center py-10 text-center text-sm text-muted-foreground'>
-              <Bell className='mb-2 h-6 w-6 opacity-40' />
+              <Bell aria-hidden='true' className='mb-2 h-6 w-6 opacity-40' />
               <p>{t('notifications.empty')}</p>
             </div>
           ) : (
@@ -179,6 +209,7 @@ export function NotificationBell() {
                   className='flex w-full items-start gap-3 bg-muted/30 px-4 py-3 text-start transition-colors hover:bg-muted/60'
                 >
                   <Megaphone
+                    aria-hidden='true'
                     className={cn(
                       'mt-0.5 h-4 w-4 shrink-0',
                       ann.severity === 'critical'
@@ -188,12 +219,20 @@ export function NotificationBell() {
                           : 'text-primary'
                     )}
                   />
+                  <span className='sr-only'>
+                    {t('notifications.tabs.announcements')}
+                  </span>
                   <div className='min-w-0 flex-1 space-y-1'>
                     <div className='flex items-center gap-1.5'>
                       <p className='truncate text-sm font-medium'>
                         {ann.title}
                       </p>
-                      <span className='h-1.5 w-1.5 shrink-0 rounded-full bg-primary' />
+                      <Badge
+                        variant='secondary'
+                        className='h-5 px-1.5 py-0 text-xs'
+                      >
+                        {t('notifications.unread')}
+                      </Badge>
                     </div>
                     <p className='line-clamp-2 text-xs whitespace-pre-wrap text-muted-foreground'>
                       {ann.content}
@@ -224,11 +263,19 @@ export function NotificationBell() {
                     )}
                   >
                     {getNotificationIcon(item)}
+                    <span className='sr-only'>
+                      {t(`notifications.category.${item.category}`)}
+                    </span>
                     <div className='min-w-0 flex-1 space-y-1'>
                       <div className='flex items-center gap-1.5'>
                         <p className='truncate text-sm font-medium'>{title}</p>
                         {!item.read_at && (
-                          <span className='h-1.5 w-1.5 shrink-0 rounded-full bg-primary' />
+                          <Badge
+                            variant='secondary'
+                            className='h-5 px-1.5 py-0 text-xs'
+                          >
+                            {t('notifications.unread')}
+                          </Badge>
                         )}
                       </div>
                       {body && (
