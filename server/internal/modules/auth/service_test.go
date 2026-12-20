@@ -20,7 +20,11 @@ import (
 
 type stubAuthStore struct {
 	createdUser     *authdb.CreateUserParams
+	createdIdentity *authdb.CreateUserIdentityParams
 	createdToken    *authdb.CreateRefreshTokenParams
+	oauthUser       authdb.User
+	oauthUserErr    error
+	superAdminCount int64
 	userByEmail     authdb.User
 	userByEmailEr   error
 	userByID        authdb.User
@@ -38,6 +42,31 @@ type stubAuthStore struct {
 	updatedPass     string
 	prevAvatarID    *uuid.UUID
 	updateAvatarErr error
+}
+
+func (s *stubAuthStore) CreateUserWithIdentityAndRefreshToken(
+	_ context.Context,
+	userParams *authdb.CreateUserParams,
+	identityParams *authdb.CreateUserIdentityParams,
+	tokenParams *authdb.CreateRefreshTokenParams,
+) (authdb.User, error) {
+	s.createdUser = userParams
+	s.createdIdentity = identityParams
+	s.createdToken = tokenParams
+	now := time.Now().UTC()
+	return authdb.User{
+		ID:           userParams.ID,
+		Email:        userParams.Email,
+		PasswordHash: userParams.PasswordHash,
+		DisplayName:  userParams.DisplayName,
+		Status:       "active",
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}, nil
+}
+
+func (s *stubAuthStore) GetUserByOAuthIdentity(_ context.Context, _, _ string) (authdb.User, error) {
+	return s.oauthUser, s.oauthUserErr
 }
 
 func (s *stubAuthStore) CreateUserWithRefreshToken(
@@ -162,7 +191,7 @@ func (s *stubAuthStore) ListAllActivePermissions(_ context.Context) ([]authdb.Li
 }
 
 func (s *stubAuthStore) CountSuperAdminUsers(_ context.Context) (int64, error) {
-	return 0, nil
+	return s.superAdminCount, nil
 }
 
 func (s *stubAuthStore) CreateSuperAdmin(_ context.Context, _ *authdb.CreateUserParams) (authdb.User, error) {
@@ -207,7 +236,7 @@ func TestServiceRegisterNormalizesAndHashes(t *testing.T) {
 	if store.createdUser.DisplayName != "Alice" {
 		t.Fatalf("expected trimmed display_name, got %q", store.createdUser.DisplayName)
 	}
-	if store.createdUser.PasswordHash == "MyS3cretPass!" {
+	if store.createdUser.PasswordHash == nil || *store.createdUser.PasswordHash == "MyS3cretPass!" {
 		t.Fatal("password must never be stored in plaintext")
 	}
 	if store.createdToken.TokenHash == res.RefreshToken || store.createdToken.TokenHash != security.HashToken(res.RefreshToken) {
@@ -237,7 +266,7 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 		userByEmail: authdb.User{
 			ID:           uid,
 			Email:        "bob@example.com",
-			PasswordHash: pwHash,
+			PasswordHash: &pwHash,
 			DisplayName:  "Bob",
 			Status:       "active",
 		},
@@ -289,7 +318,7 @@ func TestServiceLoginCancelledContextDoesNotReportInvalidCredentials(t *testing.
 		userByEmail: authdb.User{
 			ID:           uid,
 			Email:        "bob@example.com",
-			PasswordHash: pwHash,
+			PasswordHash: &pwHash,
 			DisplayName:  "Bob",
 			Status:       "active",
 		},
@@ -475,7 +504,7 @@ func TestServiceChangePassword(t *testing.T) {
 		userByID: authdb.User{
 			ID:           uid,
 			Email:        "alice@example.com",
-			PasswordHash: pwHash,
+			PasswordHash: &pwHash,
 			DisplayName:  "Alice",
 			Status:       "active",
 		},

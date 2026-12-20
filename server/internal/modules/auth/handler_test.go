@@ -158,7 +158,7 @@ func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
 		userByID: authdb.User{
 			ID:           uid,
 			Email:        "alice@example.com",
-			PasswordHash: pwHash,
+			PasswordHash: &pwHash,
 			DisplayName:  "Alice",
 			Status:       "active",
 		},

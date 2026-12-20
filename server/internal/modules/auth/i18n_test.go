@@ -31,6 +31,18 @@ func TestLocaleBundlesCoverAuthErrorCodes(t *testing.T) {
 		auth.CodeAvatarTooLarge,
 		auth.CodeAvatarInvalidMultipart,
 		auth.CodeAvatarMissing,
+		auth.CodeOAuthDisabled,
+		auth.CodeOAuthProviderNotFound,
+		auth.CodeOAuthStateInvalid,
+		auth.CodeOAuthCancelled,
+		auth.CodeOAuthFailed,
+		auth.CodeOAuthEmailRequired,
+		auth.CodeOAuthEmailUnverified,
+		auth.CodeOAuthAccountExists,
+		auth.CodeOAuthNotInitialized,
+		auth.CodeOAuthEncryptionKeyMissing,
+		auth.CodeOAuthBuiltinDelete,
+		auth.CodeOAuthSecretRequired,
 	}
 	byLocale := make(map[string]map[string]string, len(bundles))
 	for _, bundle := range bundles {
