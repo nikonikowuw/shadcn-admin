@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
@@ -30,6 +30,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
+import { handleClientError } from '@/lib/query-client'
 import { cn } from '@/lib/utils'
 import { useAuthenticatedObjectUrl } from '@/hooks/use-authenticated-object-url'
 import { Badge } from '@/components/ui/badge'
@@ -39,6 +40,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -49,6 +51,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -99,6 +102,8 @@ const CATEGORY_FILTER_VALUES: FileCategory[] = [
   'export',
 ]
 
+const SKELETON_ROW_COUNT = 5
+
 const EXPIRED_BADGE_CLASS =
   'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
 
@@ -121,20 +126,6 @@ function visibilityBadgeClass(visibility: FileVisibility): string {
   return visibility === 'authenticated'
     ? 'border-teal-500/25 bg-teal-500/10 text-teal-700 dark:text-teal-300'
     : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-}
-
-// 后端仅接受单值 category，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
-function normalizeCategoryFilter(
-  filters: ColumnFiltersState
-): ColumnFiltersState {
-  return filters.map((entry) => {
-    if (entry.id !== 'category' || !Array.isArray(entry.value)) return entry
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    if (values.length <= 1) return entry
-    return { ...entry, value: [values[values.length - 1]] }
-  })
 }
 
 function extractSingleFilterValue(
@@ -161,14 +152,24 @@ function ImagePreviewBody({ file }: { file: StoredFileDTO }) {
   )
   if (isLoading) {
     return (
-      <div className='flex h-64 items-center justify-center'>
-        <Loader2 className='h-6 w-6 animate-spin text-muted-foreground' />
+      <div
+        role='status'
+        className='flex h-64 items-center justify-center rounded-md border bg-muted/20'
+      >
+        <Loader2
+          className='h-6 w-6 animate-spin text-muted-foreground'
+          aria-hidden='true'
+        />
+        <span className='sr-only'>{t('system.common.loading')}</span>
       </div>
     )
   }
   if (error || !url) {
     return (
-      <div className='flex h-64 items-center justify-center rounded-md border bg-muted/30 px-4 text-center text-sm text-destructive'>
+      <div
+        role='alert'
+        className='flex h-64 items-center justify-center rounded-md border bg-muted/30 px-4 text-center text-sm text-destructive'
+      >
         {isApiError(error) ? error.message : t('system.files.previewFailed')}
       </div>
     )
@@ -217,6 +218,7 @@ export function SystemFilesPage() {
   }, [globalFilter])
 
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
 
   const [previewTarget, setPreviewTarget] = useState<StoredFileDTO | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<StoredFileDTO | null>(null)
@@ -274,9 +276,15 @@ export function SystemFilesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteFile(id),
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
       toast.success(t('system.files.toast.deleteSuccess'))
       setDeleteTarget(null)
+      setRowSelection((prev) => {
+        if (!(deletedId in prev)) return prev
+        const next = { ...prev }
+        delete next[deletedId]
+        return next
+      })
       // 删除当前页最后一条时回退一页，避免停留在一个空页上
       if (
         (filesQuery.data?.items.length ?? 0) === 1 &&
@@ -312,194 +320,239 @@ export function SystemFilesPage() {
     },
   })
 
-  const handleDownload = async (file: StoredFileDTO) => {
-    try {
-      await downloadFile(file)
-    } catch (err) {
-      toast.error(
-        isApiError(err) ? err.message : t('system.files.toast.downloadFailed')
-      )
-    }
-  }
+  const handleDownload = useCallback(
+    async (file: StoredFileDTO) => {
+      if (downloadingId === file.id) return
+      setDownloadingId(file.id)
+      try {
+        await downloadFile(file)
+      } catch (err) {
+        if (isApiError(err) && err.status === 401) {
+          handleClientError(err)
+          return
+        }
+        toast.error(
+          isApiError(err) ? err.message : t('system.files.toast.downloadFailed')
+        )
+      } finally {
+        setDownloadingId((current) => (current === file.id ? null : current))
+      }
+    },
+    [downloadingId, t]
+  )
 
-  const columns: ColumnDef<StoredFileDTO>[] = [
-    {
-      id: 'select',
-      header: ({ table }) => (
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label={t('system.files.selectAll')}
-          className='translate-y-[2px]'
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          disabled={!row.getCanSelect()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label={t('system.files.selectRow')}
-          className='translate-y-[2px]'
-        />
-      ),
-      enableSorting: false,
-      enableHiding: false,
-      meta: { className: 'w-9' },
-    },
-    {
-      accessorKey: 'original_name',
-      meta: { label: t('system.files.columns.name') },
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={t('system.files.columns.name')}
-        />
-      ),
-      cell: ({ row }) => (
-        <div className='max-w-[260px]'>
-          <div className='truncate font-medium'>
-            {row.original.original_name}
+  const columns = useMemo<ColumnDef<StoredFileDTO>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => {
+          const hasSelectableRows = table
+            .getRowModel()
+            .rows.some((row) => row.getCanSelect())
+          return (
+            <Checkbox
+              checked={
+                hasSelectableRows &&
+                (table.getIsAllPageRowsSelected() ||
+                  (table.getIsSomePageRowsSelected() && 'indeterminate'))
+              }
+              disabled={!hasSelectableRows}
+              onCheckedChange={(value) =>
+                table.toggleAllPageRowsSelected(!!value)
+              }
+              aria-label={t('system.files.selectAll')}
+              className='translate-y-[2px]'
+            />
+          )
+        },
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            disabled={!row.getCanSelect()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label={t('system.files.selectRow')}
+            className='translate-y-[2px]'
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        meta: { className: 'w-9' },
+      },
+      {
+        accessorKey: 'original_name',
+        meta: { label: t('system.files.columns.name') },
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('system.files.columns.name')}
+          />
+        ),
+        cell: ({ row }) => (
+          <div className='max-w-[260px]'>
+            <div
+              className='truncate font-medium'
+              title={row.original.original_name}
+            >
+              {row.original.original_name}
+            </div>
+            <div
+              className='font-mono text-xs text-muted-foreground'
+              title={row.original.sha256}
+            >
+              {row.original.sha256.slice(0, 12)}
+            </div>
           </div>
-          <div className='font-mono text-xs text-muted-foreground'>
-            {row.original.sha256.slice(0, 12)}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'category',
-      meta: { label: t('system.files.columns.category') },
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={t('system.files.columns.category')}
-        />
-      ),
-      cell: ({ row }) => (
-        <Badge
-          variant='outline'
-          className={categoryBadgeClass(row.original.category)}
-        >
-          {t(`system.files.category.${row.original.category}`)}
-        </Badge>
-      ),
-    },
-    {
-      accessorKey: 'mime_type',
-      meta: { label: t('system.files.columns.type') },
-      header: () => <div>{t('system.files.columns.type')}</div>,
-      cell: ({ row }) => (
-        <span className='text-xs text-muted-foreground'>
-          {row.original.mime_type}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'size_bytes',
-      meta: { label: t('system.files.columns.size') },
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={t('system.files.columns.size')}
-        />
-      ),
-      cell: ({ row }) => (
-        <span className='text-sm tabular-nums'>
-          {formatFileSize(row.original.size_bytes)}
-        </span>
-      ),
-    },
-    {
-      id: 'visibility',
-      meta: { label: t('system.files.columns.visibility') },
-      header: () => <div>{t('system.files.columns.visibility')}</div>,
-      cell: ({ row }) => (
-        <div className='flex flex-wrap items-center gap-1'>
+        ),
+      },
+      {
+        accessorKey: 'category',
+        meta: { label: t('system.files.columns.category') },
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('system.files.columns.category')}
+          />
+        ),
+        cell: ({ row }) => (
           <Badge
             variant='outline'
-            className={visibilityBadgeClass(row.original.visibility)}
+            className={categoryBadgeClass(row.original.category)}
           >
-            {t(`system.files.visibility.${row.original.visibility}`)}
+            {t(`system.files.category.${row.original.category}`)}
           </Badge>
-          {row.original.expired ? (
-            <Badge variant='outline' className={EXPIRED_BADGE_CLASS}>
-              {t('system.files.expired')}
-            </Badge>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'created_at',
-      enableSorting: true,
-      meta: { label: t('system.files.columns.createdAt') },
-      header: ({ column }) => (
-        <DataTableColumnHeader
-          column={column}
-          title={t('system.files.columns.createdAt')}
-        />
-      ),
-      cell: ({ row }) => (
-        <span className='text-sm whitespace-nowrap text-muted-foreground'>
-          {formatDateTime(row.original.created_at)}
-        </span>
-      ),
-    },
-    {
-      id: 'actions',
-      cell: ({ row }) => {
-        const file = row.original
-        const isOwner = !!currentUserId && file.uploaded_by === currentUserId
-        const canDownload =
-          !file.expired &&
-          (file.visibility === 'authenticated' || isOwner || canDownloadAll)
-        const canDelete = isOwner || canManage
-        const canPreview = canDownload && SAFE_PREVIEW_MIMES.has(file.mime_type)
-        if (!canPreview && !canDownload && !canDelete) return null
-        return (
-          <div className='flex justify-end'>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant='ghost' className='h-8 w-8 p-0'>
-                  <MoreHorizontal className='h-4 w-4' />
-                  <span className='sr-only'>{t('system.common.actions')}</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align='end' className='w-[160px]'>
-                {canPreview ? (
-                  <DropdownMenuItem onClick={() => setPreviewTarget(file)}>
-                    <Eye className='mr-2 h-4 w-4' />
-                    {t('system.files.actions.preview')}
-                  </DropdownMenuItem>
-                ) : null}
-                {canDownload ? (
-                  <DropdownMenuItem onClick={() => void handleDownload(file)}>
-                    <Download className='mr-2 h-4 w-4' />
-                    {t('system.files.actions.download')}
-                  </DropdownMenuItem>
-                ) : null}
-                {canDelete ? (
-                  <>
-                    {(canPreview || canDownload) && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      className='text-destructive focus:text-destructive'
-                      onClick={() => setDeleteTarget(file)}
-                    >
-                      <Trash2 className='mr-2 h-4 w-4' />
-                      {t('system.files.actions.delete')}
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )
+        ),
       },
-    },
-  ]
+      {
+        accessorKey: 'mime_type',
+        meta: { label: t('system.files.columns.type') },
+        header: () => <div>{t('system.files.columns.type')}</div>,
+        cell: ({ row }) => (
+          <span className='text-xs text-muted-foreground'>
+            {row.original.mime_type}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'size_bytes',
+        meta: { label: t('system.files.columns.size') },
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('system.files.columns.size')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='text-sm tabular-nums'>
+            {formatFileSize(row.original.size_bytes)}
+          </span>
+        ),
+      },
+      {
+        id: 'visibility',
+        meta: { label: t('system.files.columns.visibility') },
+        header: () => <div>{t('system.files.columns.visibility')}</div>,
+        cell: ({ row }) => (
+          <div className='flex flex-wrap items-center gap-1'>
+            <Badge
+              variant='outline'
+              className={visibilityBadgeClass(row.original.visibility)}
+            >
+              {t(`system.files.visibility.${row.original.visibility}`)}
+            </Badge>
+            {row.original.expired ? (
+              <Badge variant='outline' className={EXPIRED_BADGE_CLASS}>
+                {t('system.files.expired')}
+              </Badge>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'created_at',
+        enableSorting: true,
+        meta: { label: t('system.files.columns.createdAt') },
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title={t('system.files.columns.createdAt')}
+          />
+        ),
+        cell: ({ row }) => (
+          <span className='text-sm whitespace-nowrap text-muted-foreground'>
+            {formatDateTime(row.original.created_at)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        cell: ({ row }) => {
+          const file = row.original
+          const isOwner = !!currentUserId && file.uploaded_by === currentUserId
+          const canDownload =
+            !file.expired &&
+            (file.visibility === 'authenticated' || isOwner || canDownloadAll)
+          const canDelete = isOwner || canManage
+          const canPreview =
+            canDownload && SAFE_PREVIEW_MIMES.has(file.mime_type)
+          const isDownloading = downloadingId === file.id
+          if (!canPreview && !canDownload && !canDelete) return null
+          return (
+            <div className='flex justify-end'>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' className='h-8 w-8 p-0'>
+                    <MoreHorizontal className='h-4 w-4' aria-hidden='true' />
+                    <span className='sr-only'>
+                      {t('system.common.actions')}
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-[160px]'>
+                  {canPreview ? (
+                    <DropdownMenuItem onClick={() => setPreviewTarget(file)}>
+                      <Eye className='mr-2 h-4 w-4' aria-hidden='true' />
+                      {t('system.files.actions.preview')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canDownload ? (
+                    <DropdownMenuItem
+                      disabled={isDownloading}
+                      onClick={() => void handleDownload(file)}
+                    >
+                      {isDownloading ? (
+                        <Loader2
+                          className='mr-2 h-4 w-4 animate-spin'
+                          aria-hidden='true'
+                        />
+                      ) : (
+                        <Download className='mr-2 h-4 w-4' aria-hidden='true' />
+                      )}
+                      {isDownloading
+                        ? t('system.files.actions.downloading')
+                        : t('system.files.actions.download')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canDelete ? (
+                    <>
+                      {(canPreview || canDownload) && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        className='text-destructive focus:text-destructive'
+                        onClick={() => setDeleteTarget(file)}
+                      >
+                        <Trash2 className='mr-2 h-4 w-4' aria-hidden='true' />
+                        {t('system.files.actions.delete')}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+      },
+    ],
+    [canDownloadAll, canManage, currentUserId, downloadingId, handleDownload, t]
+  )
 
   const table = useReactTable({
     data: filesQuery.data?.items ?? [],
@@ -535,11 +588,7 @@ export function SystemFilesPage() {
     },
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
-      setColumnFilters((prev) =>
-        normalizeCategoryFilter(
-          typeof updater === 'function' ? updater(prev) : updater
-        )
-      )
+      setColumnFilters(updater)
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
       setRowSelection({})
     },
@@ -554,6 +603,11 @@ export function SystemFilesPage() {
   const selectedIds = table
     .getFilteredSelectedRowModel()
     .rows.map((row) => row.original.id)
+  const visibleColumnCount = table.getVisibleLeafColumns().length
+  const hasActiveFilters =
+    columnFilters.length > 0 || Boolean(globalFilter.trim())
+  const isPreviewDownloading =
+    !!previewTarget && downloadingId === previewTarget.id
 
   return (
     <>
@@ -587,12 +641,16 @@ export function SystemFilesPage() {
               disabled={filesQuery.isFetching}
             >
               <RefreshCw
-                className={`me-1.5 h-4 w-4 ${filesQuery.isFetching ? 'animate-spin' : ''}`}
+                className={cn(
+                  'me-1.5 h-4 w-4',
+                  filesQuery.isFetching && 'animate-spin'
+                )}
+                aria-hidden='true'
               />
               {t('system.files.actions.refresh')}
             </Button>
             <Button onClick={() => setUploadOpen(true)}>
-              <Upload className='me-1.5 h-4 w-4' />
+              <Upload className='me-1.5 h-4 w-4' aria-hidden='true' />
               {t('system.files.actions.upload')}
             </Button>
           </div>
@@ -626,6 +684,7 @@ export function SystemFilesPage() {
               {
                 columnId: 'category',
                 title: t('system.files.columns.category'),
+                selectionMode: 'single',
                 options: CATEGORY_FILTER_VALUES.map((category) => ({
                   label: t(`system.files.category.${category}`),
                   value: category,
@@ -666,18 +725,34 @@ export function SystemFilesPage() {
               </TableHeader>
               <TableBody>
                 {filesQuery.isLoading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columns.length}
-                      className='h-24 text-center'
-                    >
-                      {t('system.common.loading')}
-                    </TableCell>
-                  </TableRow>
+                  Array.from({ length: SKELETON_ROW_COUNT }, (_, rowIdx) => (
+                    <TableRow key={`skeleton-${rowIdx}`} aria-hidden='true'>
+                      {table.getVisibleLeafColumns().map((column) => (
+                        <TableCell
+                          key={column.id}
+                          className={
+                            column.id === 'select'
+                              ? 'w-9 ps-2.5'
+                              : 'first:ps-2.5'
+                          }
+                        >
+                          {column.id === 'select' ? (
+                            <Skeleton className='h-4 w-4' />
+                          ) : column.id === 'actions' ? (
+                            <div className='flex justify-end'>
+                              <Skeleton className='h-8 w-8' />
+                            </div>
+                          ) : (
+                            <Skeleton className='h-4 w-24' />
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
                 ) : filesQuery.isError ? (
                   <TableRow>
                     <TableCell
-                      colSpan={columns.length}
+                      colSpan={visibleColumnCount}
                       className='h-24 text-center'
                     >
                       <div className='flex flex-col items-center gap-2'>
@@ -720,10 +795,40 @@ export function SystemFilesPage() {
                 ) : (
                   <TableRow>
                     <TableCell
-                      colSpan={columns.length}
-                      className='h-24 text-center text-muted-foreground'
+                      colSpan={visibleColumnCount}
+                      className='h-32 text-center'
                     >
-                      {t('system.files.empty')}
+                      <div className='flex flex-col items-center justify-center gap-2'>
+                        <p className='text-sm text-muted-foreground'>
+                          {hasActiveFilters
+                            ? t('system.files.emptyFiltered')
+                            : t('system.files.empty')}
+                        </p>
+                        {hasActiveFilters ? (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            onClick={() => {
+                              table.resetColumnFilters()
+                              table.setGlobalFilter('')
+                            }}
+                          >
+                            {t('system.files.resetFilters')}
+                          </Button>
+                        ) : (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            onClick={() => setUploadOpen(true)}
+                          >
+                            <Upload
+                              className='me-1.5 h-3.5 w-3.5'
+                              aria-hidden='true'
+                            />
+                            {t('system.files.actions.upload')}
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 )}
@@ -741,7 +846,7 @@ export function SystemFilesPage() {
             disabled={batchDeleteMutation.isPending}
             onClick={() => setBulkDeleteOpen(true)}
           >
-            <Trash2 className='me-1.5 h-3.5 w-3.5' />
+            <Trash2 className='me-1.5 h-3.5 w-3.5' aria-hidden='true' />
             {t('system.files.bulk.delete')}
           </Button>
         </DataTableBulkActions>
@@ -763,7 +868,10 @@ export function SystemFilesPage() {
       >
         <DialogContent className='max-w-2xl'>
           <DialogHeader>
-            <DialogTitle className='truncate'>
+            <DialogTitle
+              className='truncate pe-6'
+              title={previewTarget?.original_name}
+            >
               {previewTarget?.original_name}
             </DialogTitle>
             <DialogDescription>
@@ -773,6 +881,27 @@ export function SystemFilesPage() {
             </DialogDescription>
           </DialogHeader>
           {previewTarget ? <ImagePreviewBody file={previewTarget} /> : null}
+          {previewTarget ? (
+            <DialogFooter>
+              <Button
+                variant='outline'
+                disabled={isPreviewDownloading}
+                onClick={() => void handleDownload(previewTarget)}
+              >
+                {isPreviewDownloading ? (
+                  <Loader2
+                    className='me-1.5 h-4 w-4 animate-spin'
+                    aria-hidden='true'
+                  />
+                ) : (
+                  <Download className='me-1.5 h-4 w-4' aria-hidden='true' />
+                )}
+                {isPreviewDownloading
+                  ? t('system.files.actions.downloading')
+                  : t('system.files.actions.download')}
+              </Button>
+            </DialogFooter>
+          ) : null}
         </DialogContent>
       </Dialog>
 
