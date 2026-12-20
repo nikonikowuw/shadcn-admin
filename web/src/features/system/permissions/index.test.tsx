@@ -158,7 +158,7 @@ describe('PermissionFormDialog', () => {
     await setAppLocale('en-US')
   })
 
-  it('validates code, name, and integer sort order and submits normalized payload', async () => {
+  it('validates code, name, and integer sort order, selects icon, updates title with parent, and submits normalized payload', async () => {
     const onCreate = vi.fn()
     const screen = await render(
       <PermissionFormDialog
@@ -172,6 +172,10 @@ describe('PermissionFormDialog', () => {
         onUpdate={vi.fn()}
       />
     )
+
+    await expect
+      .element(screen.getByRole('heading', { name: 'Create Permission' }))
+      .toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -199,6 +203,19 @@ describe('PermissionFormDialog', () => {
       .toBeInTheDocument()
     expect(onCreate).not.toHaveBeenCalled()
 
+    // Changing parent updates dialog title dynamically
+    await userEvent.click(screen.getByLabelText('Parent Node'))
+    await userEvent.click(
+      screen.getByRole('option', { name: /Reports \(reports\)/i })
+    )
+    await expect
+      .element(screen.getByRole('heading', { name: 'Add Child to Reports' }))
+      .toBeInTheDocument()
+
+    // Select a registered icon from the picker
+    await userEvent.click(screen.getByLabelText('Icon'))
+    await userEvent.click(screen.getByRole('option', { name: 'Users' }))
+
     await userEvent.clear(screen.getByLabelText('Code'))
     await userEvent.fill(screen.getByLabelText('Code'), 'Reports:Download')
     await userEvent.clear(screen.getByLabelText('Sort'))
@@ -207,21 +224,20 @@ describe('PermissionFormDialog', () => {
 
     await vi.waitFor(() =>
       expect(onCreate).toHaveBeenCalledWith({
-        parent_id: null,
+        parent_id: 'perm-custom-parent',
         code: 'reports:download',
         name: 'Export Data',
         type: 'menu',
         path: '',
-        icon: '',
+        icon: 'Users',
         sort_order: 10,
         status: 'active',
       })
     )
   })
 
-  it('locks status for system permissions and localizes zh-CN labels', async () => {
+  it('shows read-only code, locks status for system permissions, disables actions while pending, and localizes zh-CN labels', async () => {
     await setAppLocale('zh-CN')
-    const onUpdate = vi.fn()
     const screen = await render(
       <PermissionFormDialog
         open
@@ -231,7 +247,7 @@ describe('PermissionFormDialog', () => {
         tree={sampleTree}
         isPending={false}
         onCreate={vi.fn()}
-        onUpdate={onUpdate}
+        onUpdate={vi.fn()}
       />
     )
 
@@ -239,6 +255,13 @@ describe('PermissionFormDialog', () => {
     await expect
       .element(screen.getByText('系统内置权限状态不可修改。'))
       .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('权限编码创建后不可修改。'))
+      .toBeInTheDocument()
+
+    const codeInput = screen.getByLabelText('权限编码')
+    await expect.element(codeInput).toHaveValue('system')
+    await expect.element(codeInput).toHaveAttribute('readonly')
 
     const statusTrigger = screen.getByLabelText('状态')
     await expect.element(statusTrigger).toBeDisabled()
@@ -255,6 +278,28 @@ describe('PermissionFormDialog', () => {
       .element(screen.getByRole('option', { name: /Reports \(reports\)/i }))
       .toBeInTheDocument()
   })
+
+  it('disables submit and cancel buttons with saving feedback while pending', async () => {
+    const screen = await render(
+      <PermissionFormDialog
+        open
+        onOpenChange={vi.fn()}
+        editing={null}
+        parentId={null}
+        tree={sampleTree}
+        isPending
+        onCreate={vi.fn()}
+        onUpdate={vi.fn()}
+      />
+    )
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Saving...' }))
+      .toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'Cancel' }))
+      .toBeDisabled()
+  })
 })
 
 describe('SystemPermissionsPage', () => {
@@ -264,6 +309,8 @@ describe('SystemPermissionsPage', () => {
     authState.roles = []
     authState.permissions = []
     listPermissionTreeMock.mockResolvedValue(sampleTree)
+    createPermissionMock.mockResolvedValue(sampleTree[1].children[0])
+    updatePermissionMock.mockResolvedValue(sampleTree[1].children[0])
     deletePermissionMock.mockResolvedValue(undefined)
   })
 
@@ -284,11 +331,102 @@ describe('SystemPermissionsPage', () => {
       .element(screen.getByRole('button', { name: 'New Root Node' }))
       .not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'Actions' }))
+      .element(
+        screen.getByRole('button', { name: 'Actions for System Management' })
+      )
       .not.toBeInTheDocument()
   })
 
-  it('supports expand/collapse, protects system/parent nodes, and deletes leaf nodes with localized confirmation', async () => {
+  it('renders error recovery state and retries loading permission tree', async () => {
+    authState.permissions = ['permission:read']
+    listPermissionTreeMock
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(sampleTree)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemPermissionsPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Failed to load permission tree.'))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('No permissions found.'))
+      .not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await expect
+      .element(screen.getByText('System Management'))
+      .toBeInTheDocument()
+    expect(listPermissionTreeMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('supports search, type filtering, reset, and expand/collapse all', async () => {
+    authState.permissions = ['permission:read']
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemPermissionsPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .toBeInTheDocument()
+
+    // Collapse all hides child nodes
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse All' }))
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .not.toBeInTheDocument()
+
+    // Searching auto-expands matching ancestor without losing manual collapse state
+    const searchInput = screen.getByLabelText(
+      'Search by name, code, or path...'
+    )
+    await userEvent.fill(searchInput, 'audit')
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Reports', { exact: true }))
+      .not.toBeInTheDocument()
+
+    // Clearing via Reset restores the pre-filter collapsed tree
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await expect
+      .element(screen.getByText('Reports', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .not.toBeInTheDocument()
+
+    // Expand all restores children
+    await userEvent.click(screen.getByRole('button', { name: 'Expand All' }))
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .toBeInTheDocument()
+
+    // Filter by type=button keeps ancestor Reports + leaf Export Reports only
+    await userEvent.click(screen.getByLabelText('Type', { exact: true }))
+    await userEvent.click(screen.getByRole('option', { name: 'Button' }))
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('System Management', { exact: true }))
+      .not.toBeInTheDocument()
+  })
+
+  it('supports expand/collapse, protects system/parent nodes, creates child, edits to root, and deletes leaf nodes', async () => {
     authState.permissions = [
       'permission:read',
       'permission:create',
@@ -303,35 +441,89 @@ describe('SystemPermissionsPage', () => {
       </QueryClientProvider>
     )
 
-    await expect.element(screen.getByText('Export Reports')).toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .toBeInTheDocument()
 
-    // Collapse System Management node and verify its child hides
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Collapse' }).nth(0)
-    )
-    await expect.element(screen.getByText('Audit Logs')).not.toBeInTheDocument()
+    // Collapse System Management node and verify aria-expanded & hidden child
+    const collapseBtn = screen.getByRole('button', {
+      name: 'Collapse System Management',
+    })
+    await expect.element(collapseBtn).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(collapseBtn)
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: 'Expand System Management' }))
+      .toHaveAttribute('aria-expanded', 'false')
 
-    // System node omits Delete menu item
+    // System node omits Delete menu item; adding a child auto-expands it
     await userEvent.click(
-      screen.getByRole('button', { name: 'Actions' }).nth(0)
+      screen.getByRole('button', { name: 'Actions for System Management' })
     )
     await expect
       .element(screen.getByRole('menuitem', { name: 'Delete' }))
       .not.toBeInTheDocument()
-    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add Child' }))
+    const createDialog = screen.getByRole('dialog')
+    await expect
+      .element(
+        createDialog.getByRole('heading', {
+          name: 'Add Child to System Management',
+        })
+      )
+      .toBeInTheDocument()
+    await userEvent.fill(createDialog.getByLabelText('Code'), 'system:metrics')
+    await userEvent.fill(createDialog.getByLabelText('Name'), 'Metrics')
+    await userEvent.click(createDialog.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() =>
+      expect(createPermissionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parent_id: 'perm-sys',
+          code: 'system:metrics',
+          name: 'Metrics',
+        }),
+        expect.anything()
+      )
+    )
+    await expect
+      .element(screen.getByText('Audit Logs', { exact: true }))
+      .toBeInTheDocument()
 
-    // Custom parent node with children disables Delete menu item
+    // Custom parent node with children disables Delete and shows explanation hint
     await userEvent.click(
-      screen.getByRole('button', { name: 'Actions' }).nth(1)
+      screen.getByRole('button', { name: 'Actions for Reports' })
     )
     await expect
       .element(screen.getByRole('menuitem', { name: 'Delete' }))
       .toHaveAttribute('aria-disabled', 'true')
+    await expect
+      .element(screen.getByText('Delete or move child nodes first.'))
+      .toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
+
+    // Edit custom leaf node and promote it to Root Node
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions for Export Reports' })
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    await userEvent.click(screen.getByLabelText('Parent Node'))
+    await userEvent.click(screen.getByRole('option', { name: 'Root Node' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() =>
+      expect(updatePermissionMock).toHaveBeenCalledWith(
+        'perm-custom-leaf',
+        expect.objectContaining({
+          parent_id: null,
+          name: 'Export Reports',
+        })
+      )
+    )
 
     // Custom leaf node allows deletion and shows localized ConfirmDialog buttons
     await userEvent.click(
-      screen.getByRole('button', { name: 'Actions' }).nth(2)
+      screen.getByRole('button', { name: 'Actions for Export Reports' })
     )
     await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
 
