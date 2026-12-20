@@ -273,6 +273,10 @@
   "configs": {
     "title": "系统参数",
     "description": "维护动态 KV 运行参数、功能开关与公开站点配置。",
+    "tabs": {
+      "parameters": "系统参数",
+      "auth": "登录与 OAuth"
+    },
     "newConfig": "新增参数",
     "searchPlaceholder": "按参数键或描述搜索...",
     "empty": "暂无系统参数。",
@@ -314,6 +318,48 @@
       "numberInvalid": "请输入合法的有限十进制数字。",
       "passwordMinLengthRange": "密码最小长度须为 8 至 72 之间的整数。",
       "jsonInvalid": "请输入合法的 JSON。"
+    }
+  },
+  "oauth": {
+    "accessTitle": "登录与注册开关",
+    "accessDescription": "统一控制是否开放用户自助注册以及第三方 OAuth/OIDC 登录。",
+    "registrationSwitch": "允许用户自助注册",
+    "registrationSwitchDesc": "对应参数 feature.registration_enabled，关闭后隐藏注册入口并拒绝新用户注册。",
+    "oauthSwitch": "启用 OAuth / OIDC 登录",
+    "oauthSwitchDesc": "对应参数 feature.oauth_enabled，开启后已配置的提供商将立即展示在登录页。",
+    "encryptionMissingTitle": "服务端尚未配置加密主密钥",
+    "encryptionMissingDesc": "生产环境保存 OAuth Client Secret 前，请先在服务端配置 auth.oauth.encryption_key（至少 32 位）。",
+    "providersTitle": "OAuth / OIDC 提供商",
+    "providersDescription": "配置内置的 GitHub、Google，或自由新增任意标准 OIDC 提供商（Keycloak、Authentik、Casdoor、Logto 等）。",
+    "addProvider": "新增 OIDC 提供商",
+    "empty": "暂无 OAuth 提供商。",
+    "secretConfigured": "已配置密钥",
+    "secretMissing": "未配置密钥",
+    "callbackCopied": "回调地址已复制",
+    "createTitle": "新增 OIDC 提供商",
+    "editTitle": "配置 {{name}}",
+    "dialogDescription": "Client Secret 将使用 AES-256-GCM 加密落库，且接口永远不会回显明文。",
+    "providerKey": "提供商标识",
+    "type": "适配类型",
+    "displayName": "显示名称",
+    "sortOrder": "排序",
+    "enableProvider": "启用此提供商",
+    "enableProviderDesc": "仅当已启用且配置了有效的 Client ID 与 Secret 时才会出现在登录页。",
+    "clientId": "Client ID",
+    "clientSecret": "Client Secret",
+    "secretKeepPlaceholder": "留空以保持现有密钥（{{hint}}）",
+    "secretEnterPlaceholder": "请输入 Client Secret",
+    "issuerUrl": "Issuer URL",
+    "redirectUrl": "回调地址覆盖（可选）",
+    "redirectUrlPlaceholder": "留空时自动根据 callback_base_url 生成",
+    "scopes": "授权范围（逗号分隔）",
+    "saved": "OAuth 提供商已保存",
+    "deleted": "OAuth 提供商已删除",
+    "confirmDelete": "确定删除 OAuth 提供商 {{name}} 吗？",
+    "validation": {
+      "keyInvalid": "提供商标识须以小写字母或数字开头，且仅包含 a-z、0-9、_ 或 -。",
+      "displayNameRequired": "请输入显示名称。",
+      "issuerRequired": "OIDC 提供商必须填写 Issuer URL。"
     }
   },
   "dicts": {

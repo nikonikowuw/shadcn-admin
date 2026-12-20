@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   DataTableColumnHeader,
@@ -48,6 +49,7 @@ import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { type SysConfigItem, sysconfigApi } from '../sysconfig-api'
+import { AuthOAuthSettings } from './components/auth-oauth-settings'
 import { ConfigDialog } from './components/config-dialog'
 import {
   SYSTEM_BADGE_CLASS,
@@ -64,6 +66,9 @@ export function SystemConfigsPage() {
   const canUpdate = usePermission('config:update')
   const canDelete = usePermission('config:delete')
 
+  const [activeTab, setActiveTab] = useState<'parameters' | 'auth'>(
+    'parameters'
+  )
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [sorting, setSorting] = useState<SortingState>([])
@@ -351,91 +356,115 @@ export function SystemConfigsPage() {
               {t('system.configs.description')}
             </p>
           </div>
-          <PermissionGuard code='config:create'>
-            <Button onClick={() => setCreateOpen(true)} className='space-x-1'>
-              <span>{t('system.configs.newConfig')}</span>
-              <Plus size={18} />
-            </Button>
-          </PermissionGuard>
+          {activeTab === 'parameters' && (
+            <PermissionGuard code='config:create'>
+              <Button onClick={() => setCreateOpen(true)} className='space-x-1'>
+                <span>{t('system.configs.newConfig')}</span>
+                <Plus size={18} />
+              </Button>
+            </PermissionGuard>
+          )}
         </div>
 
-        <div className='flex flex-1 flex-col gap-4'>
-          <DataTableToolbar
-            table={table}
-            searchPlaceholder={t('system.configs.searchPlaceholder')}
-            filters={[
-              {
-                columnId: 'group_name',
-                title: t('system.configs.group'),
-                options: groups.map((group) => ({
-                  label: group,
-                  value: group,
-                })),
-              },
-            ]}
-          />
+        <Tabs
+          value={activeTab}
+          onValueChange={(val) => setActiveTab(val as 'parameters' | 'auth')}
+          className='flex flex-1 flex-col gap-4'
+        >
+          <TabsList className='w-fit'>
+            <TabsTrigger value='parameters'>
+              {t('system.configs.tabs.parameters')}
+            </TabsTrigger>
+            <TabsTrigger value='auth'>
+              {t('system.configs.tabs.auth')}
+            </TabsTrigger>
+          </TabsList>
 
-          <div className='overflow-hidden rounded-md border'>
-            <Table>
-              <TableHeader>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <TableHead
-                        key={header.id}
-                        colSpan={header.colSpan}
-                        className='first:ps-2.5'
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {configsQuery.isLoading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columns.length}
-                      className='h-24 text-center'
-                    >
-                      {t('system.common.loading')}
-                    </TableCell>
-                  </TableRow>
-                ) : table.getRowModel().rows.length ? (
-                  table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id} className='first:ps-2.5'>
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext()
-                          )}
-                        </TableCell>
+          <TabsContent
+            value='parameters'
+            className='flex flex-1 flex-col gap-4'
+          >
+            <DataTableToolbar
+              table={table}
+              searchPlaceholder={t('system.configs.searchPlaceholder')}
+              filters={[
+                {
+                  columnId: 'group_name',
+                  title: t('system.configs.group'),
+                  options: groups.map((group) => ({
+                    label: group,
+                    value: group,
+                  })),
+                },
+              ]}
+            />
+
+            <div className='overflow-hidden rounded-md border'>
+              <Table>
+                <TableHeader>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <TableRow key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <TableHead
+                          key={header.id}
+                          colSpan={header.colSpan}
+                          className='first:ps-2.5'
+                        >
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(
+                                header.column.columnDef.header,
+                                header.getContext()
+                              )}
+                        </TableHead>
                       ))}
                     </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columns.length}
-                      className='h-24 text-center'
-                    >
-                      {t('system.configs.empty')}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                  ))}
+                </TableHeader>
+                <TableBody>
+                  {configsQuery.isLoading ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={columns.length}
+                        className='h-24 text-center'
+                      >
+                        {t('system.common.loading')}
+                      </TableCell>
+                    </TableRow>
+                  ) : table.getRowModel().rows.length ? (
+                    table.getRowModel().rows.map((row) => (
+                      <TableRow key={row.id}>
+                        {row.getVisibleCells().map((cell) => (
+                          <TableCell key={cell.id} className='first:ps-2.5'>
+                            {flexRender(
+                              cell.column.columnDef.cell,
+                              cell.getContext()
+                            )}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell
+                        colSpan={columns.length}
+                        className='h-24 text-center'
+                      >
+                        {t('system.configs.empty')}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
 
-          <DataTablePagination table={table} className='mt-auto' />
-        </div>
+            <DataTablePagination table={table} className='mt-auto' />
+          </TabsContent>
+
+          <TabsContent value='auth'>
+            <AuthOAuthSettings configs={items} />
+          </TabsContent>
+        </Tabs>
 
         {createOpen && (
           <ConfigDialog

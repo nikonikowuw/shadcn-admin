@@ -273,6 +273,10 @@
   "configs": {
     "title": "System Parameters",
     "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
+    "tabs": {
+      "parameters": "Parameters",
+      "auth": "Auth & OAuth"
+    },
     "newConfig": "New Parameter",
     "searchPlaceholder": "Search by key or description...",
     "empty": "No system parameters found.",
@@ -314,6 +318,48 @@
       "numberInvalid": "Please enter a valid finite decimal number.",
       "passwordMinLengthRange": "Password minimum length must be an integer between 8 and 72.",
       "jsonInvalid": "Please enter valid JSON."
+    }
+  },
+  "oauth": {
+    "accessTitle": "Sign-in & Registration",
+    "accessDescription": "Control user self-service registration and third-party OAuth/OIDC sign-in globally.",
+    "registrationSwitch": "Allow user self-registration",
+    "registrationSwitchDesc": "Controls feature.registration_enabled. Turning this off hides the sign-up link and blocks new registrations.",
+    "oauthSwitch": "Enable OAuth / OIDC sign-in",
+    "oauthSwitchDesc": "Controls feature.oauth_enabled. Enabled providers appear on the sign-in page immediately.",
+    "encryptionMissingTitle": "Server encryption key not configured",
+    "encryptionMissingDesc": "Configure auth.oauth.encryption_key (min 32 chars) on the server before saving OAuth client secrets in production.",
+    "providersTitle": "OAuth / OIDC Providers",
+    "providersDescription": "Configure GitHub, Google, or add any standard OIDC provider (Keycloak, Authentik, Casdoor, Logto, etc.).",
+    "addProvider": "Add OIDC Provider",
+    "empty": "No OAuth providers configured.",
+    "secretConfigured": "Secret set",
+    "secretMissing": "No secret",
+    "callbackCopied": "Callback URL copied",
+    "createTitle": "Add OIDC Provider",
+    "editTitle": "Configure {{name}}",
+    "dialogDescription": "Client secrets are encrypted with AES-256-GCM at rest and never returned in API responses.",
+    "providerKey": "Provider Key",
+    "type": "Adapter Type",
+    "displayName": "Display Name",
+    "sortOrder": "Sort Order",
+    "enableProvider": "Enable this provider",
+    "enableProviderDesc": "Only enabled providers with valid Client ID and Secret appear on the sign-in page.",
+    "clientId": "Client ID",
+    "clientSecret": "Client Secret",
+    "secretKeepPlaceholder": "Leave blank to keep existing ({{hint}})",
+    "secretEnterPlaceholder": "Enter client secret",
+    "issuerUrl": "Issuer URL",
+    "redirectUrl": "Redirect URL Override (Optional)",
+    "redirectUrlPlaceholder": "Auto-derived from callback base URL when empty",
+    "scopes": "Scopes (comma-separated)",
+    "saved": "OAuth provider saved",
+    "deleted": "OAuth provider deleted",
+    "confirmDelete": "Delete OAuth provider {{name}}?",
+    "validation": {
+      "keyInvalid": "Provider key must start with lowercase letter/digit and contain only a-z, 0-9, '_', or '-'.",
+      "displayNameRequired": "Please enter a display name.",
+      "issuerRequired": "Issuer URL is required for OIDC providers."
     }
   },
   "dicts": {
