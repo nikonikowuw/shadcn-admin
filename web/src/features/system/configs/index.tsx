@@ -36,6 +36,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
   DataTableColumnHeader,
@@ -51,6 +56,7 @@ import { ForbiddenError } from '@/features/errors/forbidden'
 import {
   MANAGED_SITE_LOGO_KEYS,
   type SysConfigItem,
+  isSensitiveConfigKey,
   sysconfigApi,
 } from '../sysconfig-api'
 import { AuthOAuthSettings } from './components/auth-oauth-settings'
@@ -58,23 +64,54 @@ import { BrandingSettings } from './components/branding-settings'
 import { ConfigDialog } from './components/config-dialog'
 import { PolicySettings } from './components/policy-settings'
 import {
+  type ConfigsTab,
   SYSTEM_BADGE_CLASS,
   configTypeBadgeClass,
   visibilityBadgeClass,
 } from './config-meta'
 
 const EMPTY_GROUPS: string[] = []
+const EMPTY_CONFIGS: SysConfigItem[] = []
 
-export function SystemConfigsPage() {
+interface SystemConfigsPageProps {
+  initialTab?: ConfigsTab
+  onTabChange?: (tab: ConfigsTab) => void
+}
+
+export function SystemConfigsPage({
+  initialTab,
+  onTabChange,
+}: SystemConfigsPageProps = {}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const canRead = usePermission('config:read')
   const canUpdate = usePermission('config:update')
   const canDelete = usePermission('config:delete')
 
-  const [activeTab, setActiveTab] = useState<
-    'parameters' | 'branding' | 'policies' | 'auth'
-  >('parameters')
+  const [localTab, setLocalTab] = useState<ConfigsTab>(
+    initialTab ?? 'parameters'
+  )
+  const activeTab = initialTab ?? localTab
+
+  const [visitedTabs, setVisitedTabs] = useState<Set<ConfigsTab>>(
+    () => new Set([initialTab ?? 'parameters'])
+  )
+
+  const handleTabChange = (val: string) => {
+    const next = val as ConfigsTab
+    setLocalTab(next)
+    setVisitedTabs((prev) => {
+      if (prev.has(next)) return prev
+      const copy = new Set(prev)
+      copy.add(next)
+      return copy
+    })
+    onTabChange?.(next)
+  }
+
+  const isTabMounted = (tab: ConfigsTab) =>
+    activeTab === tab || visitedTabs.has(tab)
+
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [sorting, setSorting] = useState<SortingState>([])
@@ -96,8 +133,13 @@ export function SystemConfigsPage() {
   })
 
   const groups = groupsQuery.data ?? EMPTY_GROUPS
-  const items = configsQuery.data ?? []
+  const items = configsQuery.data ?? EMPTY_CONFIGS
   const showActions = canUpdate || canDelete
+
+  const retryConfigs = () => {
+    void configsQuery.refetch()
+    void groupsQuery.refetch()
+  }
 
   // 分组筛选可能引用已被删除的分组（例如外部刷新后 groups 变化），此时清理失效选项避免出现空结果
   useEffect(() => {
@@ -190,11 +232,39 @@ export function SystemConfigsPage() {
           title={t('system.configs.value')}
         />
       ),
-      cell: ({ row }) => (
-        <code className='block max-w-[220px] truncate font-mono text-xs'>
-          {row.original.value}
-        </code>
-      ),
+      cell: ({ row }) => {
+        const isSensitive = isSensitiveConfigKey(row.original.key)
+        if (isSensitive) {
+          return (
+            <span
+              className='font-mono text-xs text-muted-foreground'
+              aria-label={t('system.configs.sensitiveValueMasked')}
+            >
+              {row.original.value ? '••••••••' : '-'}
+            </span>
+          )
+        }
+        const val = row.original.value
+        if (val.length > 36) {
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <code className='block max-w-[220px] cursor-help truncate font-mono text-xs'>
+                  {val}
+                </code>
+              </TooltipTrigger>
+              <TooltipContent className='max-w-sm font-mono text-xs break-all'>
+                {val}
+              </TooltipContent>
+            </Tooltip>
+          )
+        }
+        return (
+          <code className='block max-w-[220px] truncate font-mono text-xs'>
+            {val}
+          </code>
+        )
+      },
     },
     {
       accessorKey: 'value_type',
@@ -286,7 +356,10 @@ export function SystemConfigsPage() {
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <Button variant='ghost' className='h-8 w-8 p-0'>
-                        <MoreHorizontal className='h-4 w-4' />
+                        <MoreHorizontal
+                          className='h-4 w-4'
+                          aria-hidden='true'
+                        />
                         <span className='sr-only'>
                           {t('system.common.actions')}
                         </span>
@@ -295,7 +368,7 @@ export function SystemConfigsPage() {
                     <DropdownMenuContent align='end' className='w-[160px]'>
                       {canEditRow ? (
                         <DropdownMenuItem onClick={() => setEditTarget(item)}>
-                          <Pencil className='mr-2 h-4 w-4' />
+                          <Pencil className='me-2 h-4 w-4' aria-hidden='true' />
                           {t('system.common.edit')}
                         </DropdownMenuItem>
                       ) : null}
@@ -306,7 +379,10 @@ export function SystemConfigsPage() {
                             className='text-destructive focus:text-destructive'
                             onClick={() => setDeleteTarget(item)}
                           >
-                            <Trash2 className='mr-2 h-4 w-4' />
+                            <Trash2
+                              className='me-2 h-4 w-4'
+                              aria-hidden='true'
+                            />
                             {t('system.common.delete')}
                           </DropdownMenuItem>
                         </>
@@ -371,9 +447,9 @@ export function SystemConfigsPage() {
           </div>
           {activeTab === 'parameters' && (
             <PermissionGuard code='config:create'>
-              <Button onClick={() => setCreateOpen(true)} className='space-x-1'>
+              <Button onClick={() => setCreateOpen(true)} className='gap-1'>
                 <span>{t('system.configs.newConfig')}</span>
-                <Plus size={18} />
+                <Plus size={18} aria-hidden='true' />
               </Button>
             </PermissionGuard>
           )}
@@ -381,12 +457,10 @@ export function SystemConfigsPage() {
 
         <Tabs
           value={activeTab}
-          onValueChange={(val) =>
-            setActiveTab(val as 'parameters' | 'branding' | 'policies' | 'auth')
-          }
+          onValueChange={handleTabChange}
           className='flex flex-1 flex-col gap-4'
         >
-          <TabsList className='w-fit'>
+          <TabsList className='max-w-full justify-start overflow-x-auto'>
             <TabsTrigger value='parameters'>
               {t('system.configs.tabs.parameters')}
             </TabsTrigger>
@@ -401,97 +475,161 @@ export function SystemConfigsPage() {
             </TabsTrigger>
           </TabsList>
 
+          {/* 首次访问后保留挂载以维持筛选与未保存草稿状态；未访问标签页延迟挂载避免无谓请求与隐藏弹窗节点 */}
           <TabsContent
             value='parameters'
-            className='flex flex-1 flex-col gap-4'
+            forceMount
+            hidden={activeTab !== 'parameters'}
+            className='flex flex-1 flex-col gap-4 data-[state=inactive]:hidden'
           >
-            <DataTableToolbar
-              table={table}
-              searchPlaceholder={t('system.configs.searchPlaceholder')}
-              filters={[
-                {
-                  columnId: 'group_name',
-                  title: t('system.configs.group'),
-                  options: groups.map((group) => ({
-                    label: group,
-                    value: group,
-                  })),
-                },
-              ]}
-            />
+            {isTabMounted('parameters') && (
+              <>
+                <DataTableToolbar
+                  table={table}
+                  searchPlaceholder={t('system.configs.searchPlaceholder')}
+                  filters={[
+                    {
+                      columnId: 'group_name',
+                      title: t('system.configs.group'),
+                      options: groups.map((group) => ({
+                        label: group,
+                        value: group,
+                      })),
+                    },
+                  ]}
+                />
 
-            <div className='overflow-hidden rounded-md border'>
-              <Table>
-                <TableHeader>
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <TableRow key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <TableHead
-                          key={header.id}
-                          colSpan={header.colSpan}
-                          className='first:ps-2.5'
-                        >
-                          {header.isPlaceholder
-                            ? null
-                            : flexRender(
-                                header.column.columnDef.header,
-                                header.getContext()
-                              )}
-                        </TableHead>
+                <div className='overflow-hidden rounded-md border'>
+                  <Table>
+                    <TableHeader>
+                      {table.getHeaderGroups().map((headerGroup) => (
+                        <TableRow key={headerGroup.id}>
+                          {headerGroup.headers.map((header) => (
+                            <TableHead
+                              key={header.id}
+                              colSpan={header.colSpan}
+                              className='first:ps-2.5'
+                            >
+                              {header.isPlaceholder
+                                ? null
+                                : flexRender(
+                                    header.column.columnDef.header,
+                                    header.getContext()
+                                  )}
+                            </TableHead>
+                          ))}
+                        </TableRow>
                       ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {configsQuery.isLoading ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={columns.length}
-                        className='h-24 text-center'
-                      >
-                        {t('system.common.loading')}
-                      </TableCell>
-                    </TableRow>
-                  ) : table.getRowModel().rows.length ? (
-                    table.getRowModel().rows.map((row) => (
-                      <TableRow key={row.id}>
-                        {row.getVisibleCells().map((cell) => (
-                          <TableCell key={cell.id} className='first:ps-2.5'>
-                            {flexRender(
-                              cell.column.columnDef.cell,
-                              cell.getContext()
-                            )}
+                    </TableHeader>
+                    <TableBody>
+                      {configsQuery.isLoading ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={columns.length}
+                            className='h-24 text-center'
+                          >
+                            {t('system.common.loading')}
                           </TableCell>
-                        ))}
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell
-                        colSpan={columns.length}
-                        className='h-24 text-center'
-                      >
-                        {t('system.configs.empty')}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                        </TableRow>
+                      ) : configsQuery.isError ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={columns.length}
+                            className='h-24 text-center'
+                          >
+                            <div className='flex flex-col items-center gap-2'>
+                              <p className='text-sm text-destructive'>
+                                {t('system.configs.loadError')}
+                              </p>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                onClick={retryConfigs}
+                              >
+                                {t('system.configs.retry')}
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : table.getRowModel().rows.length ? (
+                        table.getRowModel().rows.map((row) => (
+                          <TableRow key={row.id}>
+                            {row.getVisibleCells().map((cell) => (
+                              <TableCell key={cell.id} className='first:ps-2.5'>
+                                {flexRender(
+                                  cell.column.columnDef.cell,
+                                  cell.getContext()
+                                )}
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={columns.length}
+                            className='h-24 text-center'
+                          >
+                            {t('system.configs.empty')}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
 
-            <DataTablePagination table={table} className='mt-auto' />
+                <DataTablePagination table={table} className='mt-auto' />
+              </>
+            )}
           </TabsContent>
 
-          <TabsContent value='branding'>
-            <BrandingSettings configs={items} />
+          <TabsContent
+            value='branding'
+            forceMount
+            hidden={activeTab !== 'branding'}
+            className='data-[state=inactive]:hidden'
+          >
+            {isTabMounted('branding') && (
+              <BrandingSettings
+                configs={items}
+                configsLoading={configsQuery.isLoading}
+                configsError={configsQuery.isError}
+                onRetryConfigs={retryConfigs}
+              />
+            )}
           </TabsContent>
 
-          <TabsContent value='policies'>
-            <PolicySettings configs={items} />
+          <TabsContent
+            value='policies'
+            forceMount
+            hidden={activeTab !== 'policies'}
+            className='data-[state=inactive]:hidden'
+          >
+            {isTabMounted('policies') && (
+              <PolicySettings
+                configs={items}
+                configsLoading={configsQuery.isLoading}
+                configsError={configsQuery.isError}
+                onRetryConfigs={retryConfigs}
+              />
+            )}
           </TabsContent>
 
-          <TabsContent value='auth'>
-            <AuthOAuthSettings configs={items} />
+          <TabsContent
+            value='auth'
+            forceMount
+            hidden={activeTab !== 'auth'}
+            className='data-[state=inactive]:hidden'
+          >
+            {isTabMounted('auth') && (
+              <AuthOAuthSettings
+                configs={items}
+                configsLoading={configsQuery.isLoading}
+                configsError={configsQuery.isError}
+                onRetryConfigs={retryConfigs}
+                queryEnabled={activeTab === 'auth'}
+              />
+            )}
           </TabsContent>
         </Tabs>
 

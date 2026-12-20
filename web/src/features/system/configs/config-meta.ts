@@ -1,4 +1,20 @@
+import { z } from 'zod'
 import type { ConfigValueType } from '../sysconfig-api'
+
+export const CONFIGS_TABS = [
+  'parameters',
+  'branding',
+  'policies',
+  'auth',
+] as const
+
+export type ConfigsTab = (typeof CONFIGS_TABS)[number]
+
+export const configsSearchSchema = z.object({
+  tab: z.enum(CONFIGS_TABS).optional().catch(undefined),
+})
+
+export type ConfigsSearchParams = z.infer<typeof configsSearchSchema>
 
 export const SYSTEM_BADGE_CLASS =
   'border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
