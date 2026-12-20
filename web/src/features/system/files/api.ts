@@ -33,7 +33,7 @@ export interface FileListResponse {
   }
 }
 
-export type FileSortBy = 'created_at' | 'size_bytes' | 'original_name'
+export type FileSortBy = 'created_at'
 export type FileSortOrder = 'asc' | 'desc'
 
 export interface FileListParams {

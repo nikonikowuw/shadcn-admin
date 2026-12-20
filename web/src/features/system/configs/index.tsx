@@ -152,6 +152,7 @@ export function SystemConfigsPage() {
   const columns: ColumnDef<SysConfigItem>[] = [
     {
       accessorKey: 'key',
+      enableSorting: true,
       meta: { label: t('system.configs.key') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -210,6 +211,7 @@ export function SystemConfigsPage() {
     },
     {
       accessorKey: 'group_name',
+      enableSorting: true,
       meta: { label: t('system.configs.group') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -313,6 +315,7 @@ export function SystemConfigsPage() {
   const table = useReactTable({
     data: items,
     columns,
+    defaultColumn: { enableSorting: false },
     state: { globalFilter, columnFilters, sorting, columnVisibility },
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,

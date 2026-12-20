@@ -26,7 +26,7 @@ type DTO struct {
 type ListQuery struct {
 	Search   string `form:"search" validate:"omitempty,max=100"`
 	Status   string `form:"status" validate:"omitempty,oneof=active disabled"`
-	Sort     string `form:"sort" validate:"omitempty,oneof=created_at updated_at email display_name status"`
+	Sort     string `form:"sort" validate:"omitempty,oneof=created_at email"`
 	Order    string `form:"order" validate:"omitempty,oneof=asc desc"`
 	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	PageSize int    `form:"page_size" validate:"omitempty,min=1,max=100"`

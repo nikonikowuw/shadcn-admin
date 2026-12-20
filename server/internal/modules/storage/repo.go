@@ -13,10 +13,19 @@ import (
 	"tianshu/server/internal/platform/database"
 )
 
-var fileSortAllowlist = map[string]string{
-	"created_at":    "created_at",
-	"size_bytes":    "size_bytes",
-	"original_name": "original_name",
+// resolveFileListOrder maps API sort_by/sort_order values onto static SQL
+// fragments matching idx_stored_files_active_created_id (created_at DESC, id DESC)
+// in both forward and backward index scan directions.
+func resolveFileListOrder(sortBy, sortOrder string) string {
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "", "created_at":
+		if strings.EqualFold(strings.TrimSpace(sortOrder), "asc") {
+			return "created_at ASC, id ASC"
+		}
+		return "created_at DESC, id DESC"
+	default:
+		return "created_at DESC, id DESC"
+	}
 }
 
 // ListFilter describes normalized filters passed to Repo.List.
@@ -132,7 +141,7 @@ func (r *Repo) List(ctx context.Context, filter *ListFilter) ([]storagedb.Stored
 	}
 
 	_, pageSize, offset := database.NormalizePagination(filter.Page, filter.PageSize)
-	orderBy := database.ResolveOrderBy(filter.SortBy, filter.SortOrder, fileSortAllowlist, "created_at DESC")
+	orderBy := resolveFileListOrder(filter.SortBy, filter.SortOrder)
 	args["limit"] = pageSize
 	args["offset"] = offset
 
@@ -157,7 +166,7 @@ func (r *Repo) List(ctx context.Context, filter *ListFilter) ([]storagedb.Stored
 			updated_at
 		FROM stored_files
 		%s
-		ORDER BY %s, id DESC
+		ORDER BY %s
 		LIMIT @limit OFFSET @offset
 	`, whereSQL, orderBy)
 

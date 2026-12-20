@@ -647,6 +647,27 @@ describe('SystemUsersPage', () => {
         page_size: 20,
       })
     )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Created At' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Desc' }))
+
+    await vi.waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith({
+        search: undefined,
+        status: undefined,
+        sort: 'created_at',
+        order: 'desc',
+        page: 1,
+        page_size: 20,
+      })
+    )
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Display Name' }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: 'Updated At' }))
+      .not.toBeInTheDocument()
   })
 
   it('prevents stale role response race across user switches and supports status filtering', async () => {

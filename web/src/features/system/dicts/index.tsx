@@ -83,6 +83,7 @@ export function SystemDictsPage() {
   const typeColumns: ColumnDef<DictTypeItem>[] = [
     {
       accessorKey: 'name',
+      enableSorting: true,
       meta: { label: t('system.dicts.name') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('system.dicts.name')} />
@@ -100,6 +101,7 @@ export function SystemDictsPage() {
     },
     {
       accessorKey: 'code',
+      enableSorting: true,
       meta: { label: t('system.dicts.code') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('system.dicts.code')} />
@@ -125,6 +127,7 @@ export function SystemDictsPage() {
     },
     {
       accessorKey: 'item_count',
+      enableSorting: true,
       meta: { label: t('system.dicts.itemCountColumn') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -226,6 +229,7 @@ export function SystemDictsPage() {
   const typesTable = useReactTable({
     data: typesQuery.data ?? [],
     columns: typeColumns,
+    defaultColumn: { enableSorting: false },
     state: {
       globalFilter,
       columnFilters,

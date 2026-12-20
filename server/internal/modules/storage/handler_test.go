@@ -177,3 +177,58 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 		t.Fatalf("expected 413 for oversized upload, got %d: %s", bigRec.Code, bigRec.Body.String())
 	}
 }
+
+func TestHandlerListSortValidationAndOrder(t *testing.T) {
+	userID := uuid.New()
+	svc, _, _, _ := newTestService(t, stubPerms{allow: map[string]bool{}})
+	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	authMW := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := security.WithPrincipal(r.Context(), security.Principal{
+				UserID: userID,
+				Role:   "user",
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+
+	h := NewHandler(svc, res, authMW, nil)
+	router := chi.NewRouter()
+	h.RegisterRoutes(router)
+
+	for _, rejected := range []string{"size_bytes", "original_name", "mime_type"} {
+		req := httptest.NewRequest(http.MethodGet, "/files?sort_by="+rejected+"&sort_order=asc", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected 422 for sort_by=%s, got %d: %s", rejected, rec.Code, rec.Body.String())
+		}
+	}
+
+	okReq := httptest.NewRequest(http.MethodGet, "/files?sort_by=created_at&sort_order=asc", nil)
+	okRec := httptest.NewRecorder()
+	router.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for sort_by=created_at&sort_order=asc, got %d: %s", okRec.Code, okRec.Body.String())
+	}
+
+	tests := []struct {
+		name      string
+		sortBy    string
+		sortOrder string
+		want      string
+	}{
+		{name: "default", sortBy: "", sortOrder: "", want: "created_at DESC, id DESC"},
+		{name: "created_at asc aligns tie-breaker direction", sortBy: "created_at", sortOrder: "asc", want: "created_at ASC, id ASC"},
+		{name: "created_at desc", sortBy: "created_at", sortOrder: "desc", want: "created_at DESC, id DESC"},
+		{name: "disallowed sort_by falls back to default", sortBy: "size_bytes", sortOrder: "asc", want: "created_at DESC, id DESC"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveFileListOrder(tc.sortBy, tc.sortOrder); got != tc.want {
+				t.Fatalf("resolveFileListOrder(%q, %q) = %q, want %q", tc.sortBy, tc.sortOrder, got, tc.want)
+			}
+		})
+	}
+}

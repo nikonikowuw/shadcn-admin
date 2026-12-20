@@ -218,7 +218,7 @@ describe('SystemFilesPage', () => {
       .toBeInTheDocument()
   })
 
-  it('sorts server-side through sort_by and sort_order query params', async () => {
+  it('sorts server-side only by indexed created_at column', async () => {
     const queryClient = createTestQueryClient()
 
     const screen = await render(
@@ -229,24 +229,14 @@ describe('SystemFilesPage', () => {
 
     await expect.element(screen.getByText('report.pdf')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Size' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Desc' }))
+    await expect
+      .element(screen.getByRole('button', { name: 'Size' }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('button', { name: 'File', exact: true }))
+      .not.toBeInTheDocument()
 
-    await vi.waitFor(() =>
-      expect(listFilesMock).toHaveBeenLastCalledWith({
-        scope: 'mine',
-        category: '',
-        search: '',
-        sort_by: 'size_bytes',
-        sort_order: 'desc',
-        page: 1,
-        page_size: 20,
-      })
-    )
-
-    await userEvent.click(
-      screen.getByRole('button', { name: 'File', exact: true })
-    )
+    await userEvent.click(screen.getByRole('button', { name: 'Uploaded' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Asc' }))
 
     await vi.waitFor(() =>
@@ -254,8 +244,23 @@ describe('SystemFilesPage', () => {
         scope: 'mine',
         category: '',
         search: '',
-        sort_by: 'original_name',
+        sort_by: 'created_at',
         sort_order: 'asc',
+        page: 1,
+        page_size: 20,
+      })
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Uploaded' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Desc' }))
+
+    await vi.waitFor(() =>
+      expect(listFilesMock).toHaveBeenLastCalledWith({
+        scope: 'mine',
+        category: '',
+        search: '',
+        sort_by: 'created_at',
+        sort_order: 'desc',
         page: 1,
         page_size: 20,
       })

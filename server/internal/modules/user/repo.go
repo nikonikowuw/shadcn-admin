@@ -46,27 +46,22 @@ func (r *Repo) GetByID(ctx context.Context, id uuid.UUID) (userdb.GetUserByIDRow
 	return u, nil
 }
 
-// resolveUserListOrder maps API sort/order values onto static SQL fragments.
-// Only allowlisted column identifiers ever reach the query string.
-func resolveUserListOrder(sort, order string) (column, direction string) {
-	column = "created_at"
+// resolveUserListOrder maps API sort/order values onto static SQL expressions
+// backed by indexes on users (idx_users_created_id, idx_users_status_created_id,
+// and users_email_lower_uq). Only allowlisted SQL expressions ever reach the query.
+func resolveUserListOrder(sort, order string) (expr, direction string) {
+	expr = "u.created_at"
 	switch strings.ToLower(strings.TrimSpace(sort)) {
 	case "email":
-		column = "email"
-	case "display_name":
-		column = "display_name"
-	case "status":
-		column = "status"
-	case "updated_at":
-		column = "updated_at"
+		expr = "lower(u.email)"
 	case "created_at":
-		column = "created_at"
+		expr = "u.created_at"
 	}
 	direction = "DESC"
 	if strings.EqualFold(strings.TrimSpace(order), "asc") {
 		direction = "ASC"
 	}
-	return column, direction
+	return expr, direction
 }
 
 // List returns paginated users matching optional search and status filters.
@@ -88,7 +83,7 @@ func (r *Repo) List(ctx context.Context, search, status, sort, order string, pag
 		return nil, 0, database.MapError(err)
 	}
 
-	sortColumn, direction := resolveUserListOrder(sort, order)
+	sortExpr, direction := resolveUserListOrder(sort, order)
 	args["limit"] = limit
 	args["offset"] = (page - 1) * limit
 	listSQL := fmt.Sprintf(`
@@ -126,9 +121,9 @@ func (r *Repo) List(ctx context.Context, search, status, sort, order string, pag
 			u.updated_at
 		FROM users u
 		%s
-		ORDER BY u.%s %s, u.id %s
+		ORDER BY %s %s, u.id %s
 		LIMIT @limit OFFSET @offset
-	`, whereSQL, sortColumn, direction, direction)
+	`, whereSQL, sortExpr, direction, direction)
 
 	rows, err := r.pool.Query(ctx, listSQL, args)
 	if err != nil {

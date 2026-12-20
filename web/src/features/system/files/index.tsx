@@ -348,7 +348,6 @@ export function SystemFilesPage() {
     },
     {
       accessorKey: 'original_name',
-      enableSorting: true,
       meta: { label: t('system.files.columns.name') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -397,7 +396,6 @@ export function SystemFilesPage() {
     },
     {
       accessorKey: 'size_bytes',
-      enableSorting: true,
       meta: { label: t('system.files.columns.size') },
       header: ({ column }) => (
         <DataTableColumnHeader

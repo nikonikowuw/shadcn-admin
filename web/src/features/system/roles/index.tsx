@@ -148,6 +148,7 @@ export function SystemRolesPage() {
   const columns: ColumnDef<RoleItem>[] = [
     {
       accessorKey: 'code',
+      enableSorting: true,
       meta: { label: t('system.roles.code') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('system.roles.code')} />
@@ -160,6 +161,7 @@ export function SystemRolesPage() {
     },
     {
       accessorKey: 'name',
+      enableSorting: true,
       meta: { label: t('system.roles.name') },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('system.roles.name')} />
@@ -281,6 +283,7 @@ export function SystemRolesPage() {
   const table = useReactTable({
     data: roles,
     columns,
+    defaultColumn: { enableSorting: false },
     state: { globalFilter, columnFilters, sorting, columnVisibility },
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,

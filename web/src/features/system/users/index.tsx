@@ -64,7 +64,7 @@ import { Main } from '@/components/layout/main'
 import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
-import { systemApi, type UserItem } from '../api'
+import { systemApi, type UserItem, type UserSortBy } from '../api'
 import {
   AssignUserRolesDialog,
   CreateUserDialog,
@@ -172,7 +172,7 @@ function SystemUsersContent() {
 
   const statusFilter = extractSingleStatusFilter(columnFilters)
   const activeSort = sorting[0]
-  const sortParam = activeSort?.id
+  const sortParam = activeSort?.id as UserSortBy | undefined
   const orderParam: 'asc' | 'desc' | undefined = activeSort
     ? activeSort.desc
       ? 'desc'
@@ -446,7 +446,6 @@ function SystemUsersContent() {
     },
     {
       accessorKey: 'display_name',
-      enableSorting: true,
       meta: { label: t('system.users.displayName') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -484,7 +483,6 @@ function SystemUsersContent() {
     },
     {
       accessorKey: 'status',
-      enableSorting: true,
       meta: { label: t('system.common.status') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -519,7 +517,6 @@ function SystemUsersContent() {
     },
     {
       accessorKey: 'updated_at',
-      enableSorting: true,
       meta: { label: t('system.common.updatedAt') },
       header: ({ column }) => (
         <DataTableColumnHeader

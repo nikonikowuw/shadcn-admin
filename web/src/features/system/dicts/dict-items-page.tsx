@@ -99,6 +99,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   const itemColumns: ColumnDef<DictItem>[] = [
     {
       accessorKey: 'label',
+      enableSorting: true,
       meta: { label: t('system.dicts.label') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -127,6 +128,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
     },
     {
       accessorKey: 'value',
+      enableSorting: true,
       meta: { label: t('system.dicts.value') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -140,6 +142,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
     },
     {
       accessorKey: 'sort_order',
+      enableSorting: true,
       meta: { label: t('system.dicts.sortOrder') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -238,6 +241,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
   const itemsTable = useReactTable({
     data: itemsQuery.data ?? [],
     columns: itemColumns,
+    defaultColumn: { enableSorting: false },
     state: {
       globalFilter,
       columnFilters,

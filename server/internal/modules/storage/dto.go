@@ -37,7 +37,7 @@ type ListQuery struct {
 	Search    string `form:"search" validate:"omitempty,max=100"`
 	Page      int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	PageSize  int    `form:"page_size" validate:"omitempty,min=1,max=100"`
-	SortBy    string `form:"sort_by" validate:"omitempty,oneof=created_at size_bytes original_name"`
+	SortBy    string `form:"sort_by" validate:"omitempty,oneof=created_at"`
 	SortOrder string `form:"sort_order" validate:"omitempty,oneof=asc desc"`
 }
 
