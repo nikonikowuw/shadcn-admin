@@ -74,7 +74,7 @@ INSERT INTO sys_configs (
   is_public,
   is_system
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, FALSE
+  $1, $2, $3, $4, $5, $6, $7, $8
 )
 RETURNING
   id,

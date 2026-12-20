@@ -4,20 +4,39 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tianshu/server/internal/modules/sysconfig/internal/sysconfigdb"
 	"tianshu/server/internal/platform/database"
 )
 
+// configPolicyLockID serializes paired cross-field policy checks and batch config upserts.
+const configPolicyLockID int64 = 0x5449414e53485501
+
 // Repo provides PostgreSQL persistence for system parameters and dictionaries.
 type Repo struct {
+	pool    *pgxpool.Pool
 	queries *sysconfigdb.Queries
 }
 
 // NewRepo constructs a sysconfig repository.
 func NewRepo(pool *pgxpool.Pool) *Repo {
-	return &Repo{queries: sysconfigdb.New(pool)}
+	return &Repo{pool: pool, queries: sysconfigdb.New(pool)}
+}
+
+// WithConfigLock executes fn inside a PostgreSQL transaction guarded by an advisory lock
+// so paired policy constraints and batch upserts remain atomic across replicas.
+func (r *Repo) WithConfigLock(ctx context.Context, fn func(s Store) error) error {
+	if r.pool == nil {
+		return fn(r)
+	}
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", configPolicyLockID); err != nil {
+			return database.MapError(err)
+		}
+		return fn(&Repo{queries: sysconfigdb.New(tx)})
+	})
 }
 
 // ListConfigs returns system parameters matching optional group and search filters.

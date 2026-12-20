@@ -23,7 +23,7 @@ INSERT INTO sys_configs (
   is_public,
   is_system
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, FALSE
+  $1, $2, $3, $4, $5, $6, $7, $8
 )
 RETURNING
   id,
@@ -46,6 +46,7 @@ type CreateConfigParams struct {
 	GroupName   string    `json:"group_name"`
 	Description string    `json:"description"`
 	IsPublic    bool      `json:"is_public"`
+	IsSystem    bool      `json:"is_system"`
 }
 
 func (q *Queries) CreateConfig(ctx context.Context, arg CreateConfigParams) (SysConfig, error) {
@@ -57,6 +58,7 @@ func (q *Queries) CreateConfig(ctx context.Context, arg CreateConfigParams) (Sys
 		arg.GroupName,
 		arg.Description,
 		arg.IsPublic,
+		arg.IsSystem,
 	)
 	var i SysConfig
 	err := row.Scan(

@@ -83,6 +83,21 @@ type UpdateConfigRequest struct {
 	IsPublic    bool   `json:"is_public"`
 }
 
+// BatchUpsertConfigItem represents a single parameter updated in an atomic policy batch save.
+type BatchUpsertConfigItem struct {
+	Key         string `json:"key" validate:"required,min=2,max=100"`
+	Value       string `json:"value" validate:"max=4096"`
+	ValueType   string `json:"value_type" validate:"required,oneof=string number boolean json"`
+	GroupName   string `json:"group_name" validate:"omitempty,max=64"`
+	Description string `json:"description" validate:"omitempty,max=255"`
+	IsPublic    *bool  `json:"is_public,omitempty"`
+}
+
+// BatchUpsertConfigsRequest atomically updates existing parameters or initializes known policy keys.
+type BatchUpsertConfigsRequest struct {
+	Items []BatchUpsertConfigItem `json:"items" validate:"required,min=1,max=50,dive"`
+}
+
 // DictTypeDTO represents a dictionary category with its item count.
 type DictTypeDTO struct {
 	ID          uuid.UUID `json:"id"`

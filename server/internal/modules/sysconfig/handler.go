@@ -124,6 +124,20 @@ func (h *Handler) UpdateConfig(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// BatchUpsertConfigs handles PUT /api/v1/configs/batch.
+func (h *Handler) BatchUpsertConfigs(w http.ResponseWriter, r *http.Request) error {
+	req, err := httpx.BindJSON[BatchUpsertConfigsRequest](w, r)
+	if err != nil {
+		return err
+	}
+	items, err := h.svc.BatchUpsertConfigs(r.Context(), &req)
+	if err != nil {
+		return err
+	}
+	httpx.OK(w, ConfigListResponse{Items: items})
+	return nil
+}
+
 // DeleteConfig handles DELETE /api/v1/configs/{id}.
 func (h *Handler) DeleteConfig(w http.ResponseWriter, r *http.Request) error {
 	id, err := parseUUIDParam(r, "id")
