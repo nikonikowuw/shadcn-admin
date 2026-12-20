@@ -343,21 +343,39 @@ func (s *Service) OpenForDownload(ctx context.Context, actorID, fileID uuid.UUID
 	}, nil
 }
 
-// OpenBrandingAsset opens a system-managed branding image stream without requiring
-// caller authentication. It strictly enforces CategoryBranding and safe raster MIME
-// types so private or non-image files can never be exposed through public branding endpoints.
-func (s *Service) OpenBrandingAsset(ctx context.Context, fileID uuid.UUID) (DownloadResult, error) {
+func (s *Service) getBrandingRow(ctx context.Context, fileID uuid.UUID) (storagedb.StoredFile, time.Time, error) {
 	row, err := s.getActiveRow(ctx, fileID)
 	if err != nil {
-		return DownloadResult{}, err
+		return storagedb.StoredFile{}, time.Time{}, err
 	}
 	if row.Category != CategoryBranding || !platformstorage.IsSafeInlineImage(row.MimeType) {
-		return DownloadResult{}, errFileNotFound()
+		return storagedb.StoredFile{}, time.Time{}, errFileNotFound()
 	}
 
 	now := time.Now().UTC()
 	if row.ExpiresAt != nil && !row.ExpiresAt.After(now) {
-		return DownloadResult{}, errFileExpired()
+		return storagedb.StoredFile{}, time.Time{}, errFileExpired()
+	}
+	return row, now, nil
+}
+
+// GetBrandingAssetMeta returns metadata for a system-managed branding image without opening
+// the underlying object stream, enabling cheap conditional 304 checks.
+func (s *Service) GetBrandingAssetMeta(ctx context.Context, fileID uuid.UUID) (FileDTO, error) {
+	row, now, err := s.getBrandingRow(ctx, fileID)
+	if err != nil {
+		return FileDTO{}, err
+	}
+	return toFileDTO(&row, now), nil
+}
+
+// OpenBrandingAsset opens a system-managed branding image stream without requiring
+// caller authentication. It strictly enforces CategoryBranding and safe raster MIME
+// types so private or non-image files can never be exposed through public branding endpoints.
+func (s *Service) OpenBrandingAsset(ctx context.Context, fileID uuid.UUID) (DownloadResult, error) {
+	row, now, err := s.getBrandingRow(ctx, fileID)
+	if err != nil {
+		return DownloadResult{}, err
 	}
 
 	rc, err := s.backend.Open(ctx, row.StorageKey)
