@@ -1,4 +1,4 @@
-import { apiFetchResponse, apiRequest, type ApiUser } from '@/lib/api-client'
+import { apiRequest, downloadApiFile, type ApiUser } from '@/lib/api-client'
 
 export type FileCategory =
   | 'avatar'
@@ -100,22 +100,13 @@ export function batchDeleteFiles(ids: string[]): Promise<BatchResultResponse> {
   })
 }
 
-export async function downloadFile(
+export function downloadFile(
   file: Pick<StoredFileDTO, 'id' | 'original_name'>
 ): Promise<void> {
-  const res = await apiFetchResponse(
+  return downloadApiFile(
     `/files/${encodeURIComponent(file.id)}/download`,
-    { method: 'GET' }
+    file.original_name || `file-${file.id}`
   )
-  const blob = await res.blob()
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = file.original_name || `file-${file.id}`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
 }
 
 export function uploadMyAvatar(file: File): Promise<ApiUser> {

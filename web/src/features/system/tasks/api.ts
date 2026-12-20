@@ -1,4 +1,5 @@
-import { apiFetchResponse, apiRequest, isApiError } from '@/lib/api-client'
+import { apiRequest, downloadApiFile } from '@/lib/api-client'
+import { streamSSE } from '@/lib/sse'
 
 export type AsyncTaskStatus =
   | 'pending'
@@ -122,22 +123,13 @@ export function createAuditLogExport(
   })
 }
 
-export async function downloadTaskArtifact(
+export function downloadTaskArtifact(
   task: Pick<AsyncTaskDTO, 'id' | 'artifact_name'>
 ): Promise<void> {
-  const res = await apiFetchResponse(
+  return downloadApiFile(
     `/tasks/${encodeURIComponent(task.id)}/artifact`,
-    { method: 'GET' }
+    task.artifact_name || `task-${task.id}.bin`
   )
-  const blob = await res.blob()
-  const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = task.artifact_name || `task-${task.id}.bin`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
 }
 
 export interface TaskEventStreamOptions {
@@ -147,92 +139,24 @@ export interface TaskEventStreamOptions {
   onResync?: () => void
 }
 
-function parseSSEBlock(block: string): { event: string; data: string } | null {
-  const lines = block.split(/\r?\n/)
-  let eventName = 'message'
-  const dataLines: string[] = []
-  for (const line of lines) {
-    if (!line || line.startsWith(':')) continue
-    if (line.startsWith('event:')) {
-      eventName = line.slice(6).trim()
-    } else if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart())
-    }
-  }
-  if (dataLines.length === 0) return null
-  return { event: eventName, data: dataLines.join('\n') }
-}
+const TASK_SSE_EVENTS = ['task'] as const
 
 /**
  * Connects to GET /api/v1/tasks/events using fetch streaming so the in-memory
  * Access JWT is sent via Authorization header rather than query parameters.
  */
-export async function streamTaskEvents({
+export function streamTaskEvents({
   signal,
   onOpen,
   onEvent,
   onResync,
 }: TaskEventStreamOptions): Promise<void> {
-  let attempt = 0
-  while (!signal.aborted) {
-    try {
-      const res = await apiFetchResponse('/tasks/events', {
-        method: 'GET',
-        headers: { Accept: 'text/event-stream' },
-        signal,
-      })
-      if (!res.body) {
-        throw new Error('SSE response body missing')
-      }
-      attempt = 0
-      onOpen?.()
-
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (!signal.aborted) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const parts = buffer.split(/\r?\n\r?\n/)
-        buffer = parts.pop() ?? ''
-
-        for (const rawBlock of parts) {
-          const parsed = parseSSEBlock(rawBlock)
-          if (!parsed) continue
-          if (parsed.event === 'resync') {
-            onResync?.()
-            continue
-          }
-          if (parsed.event === 'task') {
-            try {
-              onEvent(JSON.parse(parsed.data) as AsyncTaskEvent)
-            } catch {
-              // Ignore malformed frames; next resync/refresh reconciles state.
-            }
-          }
-        }
-      }
-    } catch (err) {
-      if (signal.aborted) return
-      if (isApiError(err) && (err.status === 401 || err.status === 403)) {
-        return
-      }
-    }
-
-    const delayMs = Math.min(10_000, 500 * 2 ** attempt)
-    attempt += 1
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, delayMs)
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer)
-          resolve()
-        },
-        { once: true }
-      )
-    })
-  }
+  return streamSSE<AsyncTaskEvent>({
+    path: '/tasks/events',
+    events: TASK_SSE_EVENTS,
+    signal,
+    onOpen,
+    onEvent,
+    onResync,
+  })
 }

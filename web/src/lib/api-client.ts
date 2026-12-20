@@ -392,3 +392,19 @@ export async function apiRequest<T>(
 
   return (await res.json()) as T
 }
+
+export async function downloadApiFile(
+  path: string,
+  fallbackFilename: string
+): Promise<void> {
+  const res = await apiFetchResponse(path, { method: 'GET' })
+  const blob = await res.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = fallbackFilename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+}
