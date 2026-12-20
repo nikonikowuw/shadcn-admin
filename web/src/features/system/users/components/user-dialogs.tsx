@@ -3,7 +3,10 @@ import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { TFunction } from 'i18next'
+import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -33,7 +36,7 @@ import {
 import { PasswordInput } from '@/components/password-input'
 import type { RoleItem, UserItem } from '../../api'
 
-function createUserSchema(t: TFunction) {
+function createUserSchema(t: TFunction, passwordMinLength: number) {
   return z.object({
     email: z
       .string()
@@ -49,7 +52,10 @@ function createUserSchema(t: TFunction) {
     password: z
       .string()
       .min(1, t('system.users.validation.passwordRequired'))
-      .min(8, t('system.users.validation.passwordMin', { min: 8 }))
+      .min(
+        passwordMinLength,
+        t('system.users.validation.passwordMin', { min: passwordMinLength })
+      )
       .max(72, t('system.users.validation.passwordMax', { max: 72 })),
   })
 }
@@ -73,11 +79,13 @@ export function CreateUserDialog({
   open,
   onOpenChange,
   isPending,
+  passwordMinLength = 8,
   onSubmit,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   isPending: boolean
+  passwordMinLength?: number
   onSubmit: (body: {
     email: string
     password: string
@@ -85,7 +93,10 @@ export function CreateUserDialog({
   }) => void
 }) {
   const { t } = useTranslation()
-  const formSchema = useMemo(() => createUserSchema(t), [t])
+  const formSchema = useMemo(
+    () => createUserSchema(t, passwordMinLength),
+    [t, passwordMinLength]
+  )
 
   const form = useForm<CreateUserFormValues>({
     resolver: zodResolver(formSchema),
@@ -116,10 +127,18 @@ export function CreateUserDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // 提交中禁止关闭，避免请求成功前用户误以为已取消
+        if (!next && isPending) return
+        onOpenChange(next)
+      }}
+    >
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('system.users.createTitle')}</DialogTitle>
+          <DialogDescription>{t('system.users.createDesc')}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
@@ -170,11 +189,18 @@ export function CreateUserDialog({
               <Button
                 type='button'
                 variant='outline'
+                disabled={isPending}
                 onClick={() => onOpenChange(false)}
               >
                 {t('system.common.cancel')}
               </Button>
               <Button type='submit' disabled={isPending}>
+                {isPending ? (
+                  <Loader2
+                    className='me-1.5 h-4 w-4 animate-spin'
+                    aria-hidden='true'
+                  />
+                ) : null}
                 {t('system.common.create')}
               </Button>
             </DialogFooter>
@@ -187,11 +213,13 @@ export function CreateUserDialog({
 
 export function EditUserDialog({
   user,
+  isSelf = false,
   onClose,
   isPending,
   onSubmit,
 }: {
   user: UserItem | null
+  isSelf?: boolean
   onClose: () => void
   isPending: boolean
   onSubmit: (id: string, body: { display_name: string; status: string }) => void
@@ -216,10 +244,16 @@ export function EditUserDialog({
   }
 
   return (
-    <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined}>
+    <Dialog
+      open={!!user}
+      onOpenChange={(open) => {
+        if (!open && !isPending) onClose()
+      }}
+    >
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('system.users.editTitle')}</DialogTitle>
+          <DialogDescription>{t('system.users.editDesc')}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
@@ -246,7 +280,11 @@ export function EditUserDialog({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>{t('system.common.status')}</FormLabel>
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    disabled={isSelf}
+                  >
                     <FormControl>
                       <SelectTrigger className='w-full'>
                         <SelectValue />
@@ -261,15 +299,31 @@ export function EditUserDialog({
                       </SelectItem>
                     </SelectContent>
                   </Select>
+                  {isSelf ? (
+                    <p className='text-xs text-muted-foreground'>
+                      {t('system.users.cannotDisableSelf')}
+                    </p>
+                  ) : null}
                   <FormMessage />
                 </FormItem>
               )}
             />
             <DialogFooter>
-              <Button type='button' variant='outline' onClick={onClose}>
+              <Button
+                type='button'
+                variant='outline'
+                disabled={isPending}
+                onClick={onClose}
+              >
                 {t('system.common.cancel')}
               </Button>
               <Button type='submit' disabled={isPending}>
+                {isPending ? (
+                  <Loader2
+                    className='me-1.5 h-4 w-4 animate-spin'
+                    aria-hidden='true'
+                  />
+                ) : null}
                 {t('system.common.save')}
               </Button>
             </DialogFooter>
@@ -285,7 +339,9 @@ export function AssignUserRolesDialog({
   roles,
   initialRoleIds,
   isLoading,
-  isError,
+  rolesError,
+  rolesDenied,
+  userRolesError,
   onClose,
   isPending,
   onSave,
@@ -294,7 +350,9 @@ export function AssignUserRolesDialog({
   roles: RoleItem[]
   initialRoleIds?: string[]
   isLoading: boolean
-  isError: boolean
+  rolesError: boolean
+  rolesDenied: boolean
+  userRolesError: boolean
   onClose: () => void
   isPending: boolean
   onSave: (userId: string, roleIds: string[]) => void
@@ -302,26 +360,58 @@ export function AssignUserRolesDialog({
   const { t } = useTranslation()
   // 使用局部草稿态隔离用户切换前的未加载状态，避免将上一个用户的角色或空数组误写入当前用户
   const [draftRoleIds, setDraftRoleIds] = useState<string[] | null>(null)
-  const selectedRoleIds = draftRoleIds ?? initialRoleIds ?? []
+  const selectedRoleIds = useMemo(
+    () => draftRoleIds ?? initialRoleIds ?? [],
+    [draftRoleIds, initialRoleIds]
+  )
+
+  const errorMessage = rolesDenied
+    ? t('system.users.loadRolesListError')
+    : rolesError
+      ? t('system.users.loadRolesOptionsError')
+      : userRolesError
+        ? t('system.users.loadRolesError')
+        : null
+
+  // 仅当选择与已加载的初始角色不一致时才允许保存，避免无意义 PUT
+  const isDirty = useMemo(() => {
+    if (initialRoleIds === undefined) return false
+    if (initialRoleIds.length !== selectedRoleIds.length) return true
+    const initial = new Set(initialRoleIds)
+    return selectedRoleIds.some((id) => !initial.has(id))
+  }, [initialRoleIds, selectedRoleIds])
+
   const canSave =
-    !isPending && !isLoading && !isError && initialRoleIds !== undefined
+    !isPending &&
+    !isLoading &&
+    !errorMessage &&
+    initialRoleIds !== undefined &&
+    isDirty
 
   return (
-    <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined}>
+    <Dialog
+      open={!!user}
+      onOpenChange={(open) => {
+        if (!open && !isPending) onClose()
+      }}
+    >
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>
             {t('system.users.assignRoles')} — {user?.email}
           </DialogTitle>
+          <DialogDescription>
+            {t('system.users.assignDesc', { email: user?.email ?? '' })}
+          </DialogDescription>
         </DialogHeader>
         <div className='grid max-h-72 gap-2 overflow-y-auto py-2'>
           {isLoading ? (
             <p className='py-6 text-center text-sm text-muted-foreground'>
               {t('system.common.loading')}
             </p>
-          ) : isError ? (
+          ) : errorMessage ? (
             <p className='py-6 text-center text-sm text-destructive'>
-              {t('system.users.loadRolesError')}
+              {errorMessage}
             </p>
           ) : roles.length === 0 ? (
             <p className='py-6 text-center text-sm text-muted-foreground'>
@@ -330,13 +420,21 @@ export function AssignUserRolesDialog({
           ) : (
             roles.map((role) => {
               const checked = selectedRoleIds.includes(role.id)
+              const disabledRole = role.status === 'disabled'
+              // 禁用角色不可新分配；若历史上已分配则保留可取消勾选，避免无法清理
+              const checkboxDisabled = disabledRole && !checked
               return (
                 <label
                   key={role.id}
-                  className='flex cursor-pointer items-center gap-2 rounded-md border p-2'
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 rounded-md border p-2',
+                    checkboxDisabled && 'cursor-not-allowed opacity-60'
+                  )}
                 >
                   <Checkbox
+                    aria-label={role.name}
                     checked={checked}
+                    disabled={checkboxDisabled}
                     onCheckedChange={(val) =>
                       setDraftRoleIds(
                         val
@@ -345,11 +443,26 @@ export function AssignUserRolesDialog({
                       )
                     }
                   />
-                  <div>
-                    <div className='text-sm font-medium'>{role.name}</div>
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex items-center gap-2 text-sm font-medium'>
+                      <span className='truncate'>{role.name}</span>
+                      {disabledRole ? (
+                        <Badge
+                          variant='outline'
+                          className='border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        >
+                          {t('system.common.disabled')}
+                        </Badge>
+                      ) : null}
+                    </div>
                     <div className='text-xs text-muted-foreground'>
                       {role.code}
                     </div>
+                    {role.description ? (
+                      <div className='text-xs text-muted-foreground'>
+                        {role.description}
+                      </div>
+                    ) : null}
                   </div>
                 </label>
               )
@@ -357,7 +470,12 @@ export function AssignUserRolesDialog({
           )}
         </div>
         <DialogFooter>
-          <Button type='button' variant='outline' onClick={onClose}>
+          <Button
+            type='button'
+            variant='outline'
+            disabled={isPending}
+            onClick={onClose}
+          >
             {t('system.common.cancel')}
           </Button>
           <Button
@@ -365,6 +483,12 @@ export function AssignUserRolesDialog({
             disabled={!canSave}
             onClick={() => user && onSave(user.id, selectedRoleIds)}
           >
+            {isPending ? (
+              <Loader2
+                className='me-1.5 h-4 w-4 animate-spin'
+                aria-hidden='true'
+              />
+            ) : null}
             {t('system.users.saveRoles')}
           </Button>
         </DialogFooter>
@@ -373,13 +497,16 @@ export function AssignUserRolesDialog({
   )
 }
 
-function resetPasswordSchema(t: TFunction) {
+function resetPasswordSchema(t: TFunction, passwordMinLength: number) {
   return z
     .object({
       new_password: z
         .string()
         .min(1, t('system.users.validation.passwordRequired'))
-        .min(8, t('system.users.validation.passwordMin', { min: 8 }))
+        .min(
+          passwordMinLength,
+          t('system.users.validation.passwordMin', { min: passwordMinLength })
+        )
         .max(72, t('system.users.validation.passwordMax', { max: 72 })),
       confirm_password: z
         .string()
@@ -397,15 +524,20 @@ export function ResetPasswordDialog({
   user,
   onClose,
   isPending,
+  passwordMinLength = 8,
   onSubmit,
 }: {
   user: UserItem | null
   onClose: () => void
   isPending: boolean
+  passwordMinLength?: number
   onSubmit: (id: string, body: { new_password: string }) => void
 }) {
   const { t } = useTranslation()
-  const schema = useMemo(() => resetPasswordSchema(t), [t])
+  const schema = useMemo(
+    () => resetPasswordSchema(t, passwordMinLength),
+    [t, passwordMinLength]
+  )
 
   const form = useForm<ResetPasswordFormValues>({
     resolver: zodResolver(schema),
@@ -415,8 +547,23 @@ export function ResetPasswordDialog({
     },
   })
 
+  // 关闭后清空两份明文密码，避免残留在组件状态中
+  useEffect(() => {
+    if (!user) {
+      form.reset({
+        new_password: '',
+        confirm_password: '',
+      })
+    }
+  }, [user, form])
+
   return (
-    <Dialog open={!!user} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={!!user}
+      onOpenChange={(open) => {
+        if (!open && !isPending) onClose()
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('system.users.resetPasswordTitle')}</DialogTitle>
@@ -470,10 +617,21 @@ export function ResetPasswordDialog({
               )}
             />
             <DialogFooter>
-              <Button type='button' variant='outline' onClick={onClose}>
+              <Button
+                type='button'
+                variant='outline'
+                disabled={isPending}
+                onClick={onClose}
+              >
                 {t('system.common.cancel')}
               </Button>
               <Button type='submit' disabled={isPending}>
+                {isPending ? (
+                  <Loader2
+                    className='me-1.5 h-4 w-4 animate-spin'
+                    aria-hidden='true'
+                  />
+                ) : null}
                 {t('system.users.resetPasswordBtn')}
               </Button>
             </DialogFooter>

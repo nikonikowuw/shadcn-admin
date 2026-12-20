@@ -5,6 +5,7 @@ export interface UserItem {
   email: string
   display_name: string
   role: string
+  role_codes: string[]
   status: 'active' | 'disabled'
   created_at: string
   updated_at: string
@@ -99,12 +100,16 @@ export const systemApi = {
   listUsers: (params?: {
     search?: string
     status?: string
+    sort?: string
+    order?: 'asc' | 'desc'
     page?: number
     page_size?: number
   }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.status) sp.set('status', params.status)
+    if (params?.sort) sp.set('sort', params.sort)
+    if (params?.order) sp.set('order', params.order)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.page_size) sp.set('page_size', String(params.page_size))
     const qs = sp.toString()

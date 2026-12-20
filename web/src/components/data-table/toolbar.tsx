@@ -10,6 +10,7 @@ type DataTableToolbarProps<TData> = {
   table: Table<TData>
   searchPlaceholder?: string
   searchKey?: string
+  searchMaxLength?: number
   filters?: {
     columnId: string
     title: string
@@ -25,6 +26,7 @@ export function DataTableToolbar<TData>({
   table,
   searchPlaceholder = 'Filter...',
   searchKey,
+  searchMaxLength,
   filters = [],
 }: DataTableToolbarProps<TData>) {
   const { t } = useTranslation()
@@ -37,6 +39,8 @@ export function DataTableToolbar<TData>({
         {searchKey ? (
           <Input
             placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+            maxLength={searchMaxLength}
             value={
               (table.getColumn(searchKey)?.getFilterValue() as string) ?? ''
             }
@@ -48,6 +52,8 @@ export function DataTableToolbar<TData>({
         ) : (
           <Input
             placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+            maxLength={searchMaxLength}
             value={table.getState().globalFilter ?? ''}
             onChange={(event) => table.setGlobalFilter(event.target.value)}
             className='h-8 w-37.5 lg:w-62.5'
