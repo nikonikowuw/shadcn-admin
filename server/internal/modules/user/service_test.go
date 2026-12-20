@@ -236,3 +236,43 @@ func TestServiceListNormalizesSortOrder(t *testing.T) {
 		t.Fatalf("expected normalized sort/order, got sort=%q order=%q", store.listSort, store.listOrder)
 	}
 }
+
+func TestServiceWithPasswordPolicy(t *testing.T) {
+	store := &stubUserStore{
+		userByID: userdb.GetUserByIDRow{
+			ID:     uuid.New(),
+			Email:  "alice@example.com",
+			Status: "active",
+		},
+		updateRows: 1,
+	}
+	svc := NewService(store).WithPasswordPolicy(func(_ context.Context) (security.PasswordPolicy, error) {
+		return security.PasswordPolicy{
+			MinLength:        10,
+			RequireUppercase: true,
+			RequireDigit:     true,
+			RequireSymbol:    true,
+		}, nil
+	})
+
+	_, err := svc.Create(context.Background(), CreateRequest{
+		Email:       "new@example.com",
+		Password:    "alllowercase",
+		DisplayName: "New User",
+	})
+	if appErr, ok := apperr.As(err); !ok || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected VALIDATION_FAILED on weak password in Create, got %v", err)
+	}
+
+	if err = svc.ResetPassword(context.Background(), uuid.New(), store.userByID.ID, ResetPasswordRequest{
+		NewPassword: "alllowercase",
+	}); err == nil {
+		t.Fatal("expected ResetPassword to reject password violating complexity policy")
+	}
+
+	if err = svc.ResetPassword(context.Background(), uuid.New(), store.userByID.ID, ResetPasswordRequest{
+		NewPassword: "Strong!1234",
+	}); err != nil {
+		t.Fatalf("expected compliant password to succeed in ResetPassword, got %v", err)
+	}
+}

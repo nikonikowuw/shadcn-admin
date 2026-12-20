@@ -445,3 +445,26 @@ func TestBatchDeleteRespectsOwnershipManageAndAvatarGuard(t *testing.T) {
 		t.Fatal("avatarFile must be excluded from batch delete even for admin")
 	}
 }
+
+func TestServiceWithDynamicLimits(t *testing.T) {
+	svc, _, _, _ := newTestService(t, stubPerms{allow: map[string]bool{}})
+	svc.WithDynamicLimits(func(_ context.Context) DynamicLimits {
+		return DynamicLimits{
+			MaxUploadBytes:   8192,
+			MaxAvatarBytes:   2048,
+			DefaultExportTTL: 48 * time.Hour,
+		}
+	})
+
+	if got := svc.MaxUploadBytesContext(context.Background()); got != 8192 {
+		t.Fatalf("MaxUploadBytesContext = %d, want 8192", got)
+	}
+	avatarPol, ok := svc.PolicyForContext(context.Background(), CategoryAvatar)
+	if !ok || avatarPol.MaxBytes != 2048 {
+		t.Fatalf("avatar policy = %+v (ok=%v), want MaxBytes=2048", avatarPol, ok)
+	}
+	exportPol, ok := svc.PolicyForContext(context.Background(), CategoryExport)
+	if !ok || exportPol.MaxBytes != 8192 || exportPol.DefaultTTL != 48*time.Hour {
+		t.Fatalf("export policy = %+v (ok=%v), want MaxBytes=8192 DefaultTTL=48h", exportPol, ok)
+	}
+}

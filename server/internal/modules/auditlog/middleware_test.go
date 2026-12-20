@@ -285,6 +285,10 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	// Case-insensitive "Value" / "VALUE" variants must also be redacted.
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/configs", strings.NewReader(`{"Key":"auth.jwt_secret","Value":"case-bypass-secret","VALUE":"upper-secret"}`)))
 	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPatch, "/api/v1/configs/"+secretID.String(), strings.NewReader(`{"Value":"patch-case-secret"}`)))
+	// PUT /configs/batch preserves non-sensitive items, redacts when any item is sensitive, and fails closed on invalid JSON.
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/configs/batch", strings.NewReader(`{"items":[{"key":"storage.max_upload_bytes","value":"10485760"}]}`)))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/configs/batch", strings.NewReader(`{"items":[{"key":"site.name","value":"Acme"},{"key":"auth.jwt_secret","value":"batch-secret-xyz"}]}`)))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPut, "/api/v1/configs/batch", strings.NewReader(`{invalid`)))
 
 	cancel()
 	<-done
@@ -292,8 +296,8 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	writer.mu.Lock()
 	defer writer.mu.Unlock()
 
-	if len(writer.ops) != 7 {
-		t.Fatalf("expected 7 operation logs, got %d", len(writer.ops))
+	if len(writer.ops) != 10 {
+		t.Fatalf("expected 10 operation logs, got %d", len(writer.ops))
 	}
 	if strings.Contains(writer.ops[0].RequestBody, "top-secret-123") || !strings.Contains(writer.ops[0].RequestBody, "[REDACTED]") {
 		t.Fatalf("POST sensitive config leaked value: %s", writer.ops[0].RequestBody)
@@ -315,6 +319,15 @@ func TestMiddlewareRedactsSensitiveConfigValues(t *testing.T) {
 	}
 	if strings.Contains(writer.ops[6].RequestBody, "patch-case-secret") || !strings.Contains(writer.ops[6].RequestBody, "[REDACTED]") {
 		t.Fatalf("PATCH sensitive config leaked case-variant value: %s", writer.ops[6].RequestBody)
+	}
+	if !strings.Contains(writer.ops[7].RequestBody, "10485760") {
+		t.Fatalf("PUT batch non-sensitive configs should preserve value: %s", writer.ops[7].RequestBody)
+	}
+	if strings.Contains(writer.ops[8].RequestBody, "batch-secret-xyz") || !strings.Contains(writer.ops[8].RequestBody, "[REDACTED]") {
+		t.Fatalf("PUT batch with sensitive config leaked value: %s", writer.ops[8].RequestBody)
+	}
+	if writer.ops[9].RequestBody != redactedUnparsableBodyText {
+		t.Fatalf("PUT batch malformed JSON should fail closed: %s", writer.ops[9].RequestBody)
 	}
 }
 

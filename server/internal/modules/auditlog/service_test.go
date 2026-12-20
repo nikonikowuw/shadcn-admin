@@ -275,3 +275,56 @@ func TestRecorderFallbackCountsMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupWorkerDynamicClampsAndSkipsZero(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	// Zero retention must skip purging instead of deleting all logs.
+	var zeroCalled atomic.Int32
+	zeroCtx, zeroCancel := context.WithCancel(context.Background())
+	doneZero := make(chan struct{})
+	go func() {
+		defer close(doneZero)
+		NewCleanupWorkerDynamic(retentionPurgerFunc(func(_ context.Context, _ time.Time) (int64, error) {
+			zeroCalled.Add(1)
+			return 0, nil
+		}), log, 10*time.Millisecond, func(context.Context) time.Duration {
+			return 0
+		})(zeroCtx)
+	}()
+	time.Sleep(35 * time.Millisecond)
+	zeroCancel()
+	<-doneZero
+	if zeroCalled.Load() != 0 {
+		t.Fatalf("expected 0 purge calls for zero retention, got %d", zeroCalled.Load())
+	}
+
+	// Sub-30d retention must be clamped up to 30 days.
+	cutoffCh := make(chan time.Time, 1)
+	clampCtx, clampCancel := context.WithCancel(context.Background())
+	doneClamp := make(chan struct{})
+	start := time.Now().UTC()
+	go func() {
+		defer close(doneClamp)
+		NewCleanupWorkerDynamic(retentionPurgerFunc(func(_ context.Context, cutoff time.Time) (int64, error) {
+			select {
+			case cutoffCh <- cutoff:
+			default:
+			}
+			return 0, nil
+		}), log, 10*time.Millisecond, func(context.Context) time.Duration {
+			return 24 * time.Hour
+		})(clampCtx)
+	}()
+	select {
+	case cutoff := <-cutoffCh:
+		age := start.Sub(cutoff)
+		if age < 30*24*time.Hour-time.Minute {
+			t.Fatalf("expected audit retention clamped to >=30d, got age=%v", age)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for cleanup worker tick")
+	}
+	clampCancel()
+	<-doneClamp
+}

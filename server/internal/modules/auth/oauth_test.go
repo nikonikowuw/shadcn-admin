@@ -19,6 +19,7 @@ import (
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/security"
 )
 
 type stubOAuthProvider struct {
@@ -46,7 +47,13 @@ type stubPolicy struct {
 
 func (p stubPolicy) RegistrationEnabled(_ context.Context) (bool, error) { return p.regEnabled, nil }
 func (p stubPolicy) PasswordMinLength(_ context.Context) (int, error)    { return 8, nil }
-func (p stubPolicy) SessionTTLDisplay(_ context.Context) string          { return "7d" }
+func (p stubPolicy) PasswordPolicy(_ context.Context) (security.PasswordPolicy, error) {
+	return security.PasswordPolicy{MinLength: 8}, nil
+}
+func (p stubPolicy) AllowedEmailDomains(_ context.Context) ([]string, error) { return nil, nil }
+func (p stubPolicy) LoginGuardPolicy(_ context.Context) LoginGuardPolicy     { return LoginGuardPolicy{} }
+func (p stubPolicy) RefreshTokenTTL(_ context.Context) time.Duration         { return 0 }
+func (p stubPolicy) SessionTTLDisplay(_ context.Context) string              { return "7d" }
 
 func TestSanitizeOAuthRedirectPath(t *testing.T) {
 	cases := map[string]string{

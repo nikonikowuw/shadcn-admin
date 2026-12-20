@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auth/internal/authdb"
+	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/security"
@@ -659,6 +660,10 @@ type stubPolicyReader struct {
 	registrationErr     error
 	passwordMinLength   int
 	passwordMinErr      error
+	passwordPolicy      security.PasswordPolicy
+	allowedEmailDomains []string
+	loginGuardPolicy    LoginGuardPolicy
+	refreshTTL          time.Duration
 	sessionTTLDisplay   string
 }
 
@@ -668,6 +673,29 @@ func (p stubPolicyReader) RegistrationEnabled(_ context.Context) (bool, error) {
 
 func (p stubPolicyReader) PasswordMinLength(_ context.Context) (int, error) {
 	return p.passwordMinLength, p.passwordMinErr
+}
+
+func (p stubPolicyReader) PasswordPolicy(_ context.Context) (security.PasswordPolicy, error) {
+	if p.passwordMinErr != nil {
+		return security.PasswordPolicy{}, p.passwordMinErr
+	}
+	pol := p.passwordPolicy
+	if pol.MinLength == 0 {
+		pol.MinLength = p.passwordMinLength
+	}
+	return pol, nil
+}
+
+func (p stubPolicyReader) AllowedEmailDomains(_ context.Context) ([]string, error) {
+	return p.allowedEmailDomains, nil
+}
+
+func (p stubPolicyReader) LoginGuardPolicy(_ context.Context) LoginGuardPolicy {
+	return p.loginGuardPolicy
+}
+
+func (p stubPolicyReader) RefreshTokenTTL(_ context.Context) time.Duration {
+	return p.refreshTTL
 }
 
 func (p stubPolicyReader) SessionTTLDisplay(_ context.Context) string { return p.sessionTTLDisplay }
@@ -745,6 +773,118 @@ func TestServicePolicyEnforcement(t *testing.T) {
 	}
 }
 
+func TestServiceExtendedSecurityPolicies(t *testing.T) {
+	store := &stubAuthStore{}
+	svc, _ := newUnitAuthService(t, store)
+	svc.WithPolicyReader(stubPolicyReader{
+		registrationEnabled: true,
+		passwordMinLength:   8,
+		passwordPolicy: security.PasswordPolicy{
+			MinLength:        10,
+			RequireUppercase: true,
+			RequireDigit:     true,
+			RequireSymbol:    true,
+		},
+		allowedEmailDomains: []string{"corp.com"},
+		loginGuardPolicy: LoginGuardPolicy{
+			MaxAttempts: 3,
+			BaseDelay:   30 * time.Second,
+			MaxDelay:    2 * time.Minute,
+		},
+		refreshTTL: 12 * time.Hour,
+	})
+
+	// Password complexity blocks weak passwords.
+	_, err := svc.Register(context.Background(), RegisterRequest{
+		Email:       "alice@corp.com",
+		Password:    "alllowercase",
+		DisplayName: "Alice",
+	}, SessionMetadata{})
+	if appErr, ok := apperr.As(err); !ok || appErr.Code != apperr.CodeValidationFailed {
+		t.Fatalf("expected VALIDATION_FAILED for missing complexity, got %v", err)
+	}
+
+	// Email allowlist blocks non-approved domains on password registration.
+	_, err = svc.Register(context.Background(), RegisterRequest{
+		Email:       "alice@outside.org",
+		Password:    "Strong!1234",
+		DisplayName: "Alice",
+	}, SessionMetadata{})
+	if appErr, ok := apperr.As(err); !ok || appErr.Code != CodeEmailDomainNotAllowed {
+		t.Fatalf("expected AUTH_EMAIL_DOMAIN_NOT_ALLOWED, got %v", err)
+	}
+
+	// Valid registration succeeds and carries dynamic RefreshTTL.
+	res, err := svc.Register(context.Background(), RegisterRequest{
+		Email:       "alice@CORP.com",
+		Password:    "Strong!1234",
+		DisplayName: "Alice",
+	}, SessionMetadata{})
+	if err != nil {
+		t.Fatalf("Register valid failed: %v", err)
+	}
+	if res.RefreshTTL != 12*time.Hour {
+		t.Fatalf("expected dynamic RefreshTTL=12h, got %v", res.RefreshTTL)
+	}
+
+	// Dynamic login guard threshold (3) locks out on the 4th attempt.
+	meta := SessionMetadata{IPAddress: "198.51.100.7"}
+	for range 3 {
+		_, _ = svc.Login(context.Background(), LoginRequest{Email: "no@corp.com", Password: "wrong"}, meta)
+	}
+	_, err = svc.Login(context.Background(), LoginRequest{Email: "no@corp.com", Password: "wrong"}, meta)
+	if appErr, ok := apperr.As(err); !ok || appErr.HTTPStatus != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after 3 dynamic threshold failures, got %v", err)
+	}
+
+	// OAuth first-time registration respects the email domain allowlist.
+	oauthStore := &stubAuthStore{
+		superAdminCount: 1,
+		oauthUserErr:    apperr.NotFound(apperr.CodeNotFound, "not found"),
+		userByEmailEr:   apperr.NotFound(apperr.CodeNotFound, "not found"),
+	}
+	oauthSvc, _ := newUnitAuthService(t, oauthStore)
+	oauthSvc.WithPolicyReader(stubPolicyReader{
+		registrationEnabled: true,
+		passwordMinLength:   8,
+		allowedEmailDomains: []string{"corp.com"},
+		refreshTTL:          12 * time.Hour,
+	})
+	_, err = oauthSvc.CompleteOAuthLogin(context.Background(), oauthp.Identity{
+		Provider:      "github",
+		Subject:       "sub-new-outside",
+		Email:         "new@outside.org",
+		EmailVerified: true,
+		DisplayName:   "Outside User",
+	}, SessionMetadata{})
+	if appErr, ok := apperr.As(err); !ok || appErr.Code != CodeEmailDomainNotAllowed {
+		t.Fatalf("expected AUTH_EMAIL_DOMAIN_NOT_ALLOWED for new OAuth user, got %v", err)
+	}
+
+	// Existing OAuth users bypass the allowlist so domain tightening never locks them out.
+	existingID := uuid.New()
+	oauthStore.oauthUserErr = nil
+	oauthStore.oauthUser = authdb.User{
+		ID:          existingID,
+		Email:       "legacy@outside.org",
+		DisplayName: "Legacy User",
+		Status:      "active",
+	}
+	oauthRes, err := oauthSvc.CompleteOAuthLogin(context.Background(), oauthp.Identity{
+		Provider:      "github",
+		Subject:       "sub-existing-outside",
+		Email:         "legacy@outside.org",
+		EmailVerified: true,
+		DisplayName:   "Legacy User",
+	}, SessionMetadata{})
+	if err != nil {
+		t.Fatalf("expected existing OAuth user to sign in, got %v", err)
+	}
+	if oauthRes.RefreshTTL != 12*time.Hour {
+		t.Fatalf("expected dynamic RefreshTTL=12h for existing OAuth user, got %v", oauthRes.RefreshTTL)
+	}
+}
+
 type stubAvatarManager struct {
 	maxBytes    int64
 	uploadedID  uuid.UUID
@@ -766,7 +906,7 @@ func (m *stubAvatarManager) UploadAvatar(_ context.Context, _ uuid.UUID, _ strin
 	return m.uploadedID, nil
 }
 
-func (m *stubAvatarManager) MaxAvatarBytes() int64 {
+func (m *stubAvatarManager) MaxAvatarBytes(_ context.Context) int64 {
 	return m.maxBytes
 }
 
