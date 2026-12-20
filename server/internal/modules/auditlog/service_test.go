@@ -44,8 +44,8 @@ func (s *stubStore) GetOperationLogByID(_ context.Context, _ uuid.UUID) (Operati
 	return s.opItem, nil
 }
 
-func (s *stubStore) ListLoginLogs(_ context.Context, f LoginLogFilter) ([]LoginLogDTO, int64, error) {
-	s.lastLoginFilter = f
+func (s *stubStore) ListLoginLogs(_ context.Context, f *LoginLogFilter) ([]LoginLogDTO, int64, error) {
+	s.lastLoginFilter = *f
 	return []LoginLogDTO{s.loginItem}, 1, nil
 }
 
@@ -99,7 +99,7 @@ func TestServiceNormalizationAndNotFoundMapping(t *testing.T) {
 		t.Fatalf("unexpected normalized op filter: %+v", store.lastOpFilter)
 	}
 
-	loginResp, err := svc.ListLoginLogs(ctx, LoginLogFilter{
+	loginResp, err := svc.ListLoginLogs(ctx, &LoginLogFilter{
 		Search: " alice ",
 		Event:  "LOGIN",
 		Status: "FAILED",
@@ -200,6 +200,89 @@ func TestHandlerQueryValidationAndRBAC(t *testing.T) {
 	r.ServeHTTP(forbidRec, httptest.NewRequest(http.MethodGet, "/audit-logs/operations", nil))
 	if forbidRec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", forbidRec.Code)
+	}
+}
+
+func TestTimeRangeValidationAndNormalization(t *testing.T) {
+	store := &stubStore{
+		opItem:    OperationLogDTO{ID: uuid.New(), Method: "POST", Path: "/api/v1/users"},
+		loginItem: LoginLogDTO{ID: uuid.New(), Event: "login", Status: "success"},
+	}
+	svc := NewService(store)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	res := httpx.NewResponder(log, newTestCatalog(t))
+	pass := func(next http.Handler) http.Handler { return next }
+	h := NewHandler(svc, res, pass, func(string) func(http.Handler) http.Handler { return pass })
+	r := chi.NewRouter()
+	h.RegisterRoutes(r)
+
+	// Invalid RFC3339 or reversed/equal ranges must return 422 VALIDATION_FAILED.
+	badTargets := []string{
+		"/audit-logs/operations?start_at=not-a-date",
+		"/audit-logs/operations?end_at=2026-01-01",
+		"/audit-logs/operations?start_at=2026-01-02T00:00:00Z&end_at=2026-01-02T00:00:00Z",
+		"/audit-logs/operations?start_at=2026-01-03T00:00:00Z&end_at=2026-01-02T00:00:00Z",
+		"/audit-logs/logins?start_at=bad",
+		"/audit-logs/logins?start_at=2026-01-03T00:00:00Z&end_at=2026-01-02T00:00:00Z",
+	}
+	for _, target := range badTargets {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("GET %s expected 422, got %d: %s", target, rec.Code, rec.Body.String())
+		}
+		var errBody apperr.AppError
+		if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+			t.Fatalf("decode 422 body: %v", err)
+		}
+		if errBody.Code != apperr.CodeValidationFailed {
+			t.Fatalf("GET %s expected %s, got %+v", target, apperr.CodeValidationFailed, errBody)
+		}
+	}
+
+	// Offset and fractional timestamps normalize to UTC.
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(
+		http.MethodGet,
+		"/audit-logs/operations?start_at=2026-01-01T08:00:00%2B08:00&end_at=2026-01-02T00:00:00.500Z",
+		nil,
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	wantStart := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	wantEnd := time.Date(2026, 1, 2, 0, 0, 0, 500_000_000, time.UTC)
+	if store.lastOpFilter.StartAt == nil || !store.lastOpFilter.StartAt.Equal(wantStart) {
+		t.Fatalf("expected op start_at=%v, got %v", wantStart, store.lastOpFilter.StartAt)
+	}
+	if store.lastOpFilter.EndAt == nil || !store.lastOpFilter.EndAt.Equal(wantEnd) {
+		t.Fatalf("expected op end_at=%v, got %v", wantEnd, store.lastOpFilter.EndAt)
+	}
+
+	loginRec := httptest.NewRecorder()
+	r.ServeHTTP(loginRec, httptest.NewRequest(
+		http.MethodGet,
+		"/audit-logs/logins?start_at=2026-01-01T00:00:00Z&end_at=2026-01-02T00:00:00Z",
+		nil,
+	))
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", loginRec.Code, loginRec.Body.String())
+	}
+	if store.lastLoginFilter.StartAt == nil || !store.lastLoginFilter.StartAt.Equal(wantStart) {
+		t.Fatalf("expected login start_at=%v, got %v", wantStart, store.lastLoginFilter.StartAt)
+	}
+	if store.lastLoginFilter.EndAt == nil || store.lastLoginFilter.EndAt.UTC() != time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC) {
+		t.Fatalf("expected login end_at=2026-01-02T00:00:00Z, got %v", store.lastLoginFilter.EndAt)
+	}
+
+	// Direct service call also rejects inverted range.
+	start := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	if _, err := svc.ListOperationLogs(context.Background(), &OperationLogFilter{StartAt: &start, EndAt: &end}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+		t.Fatalf("expected VALIDATION_FAILED from ListOperationLogs, got %v", err)
+	}
+	if _, err := svc.ListLoginLogs(context.Background(), &LoginLogFilter{StartAt: &start, EndAt: &end}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+		t.Fatalf("expected VALIDATION_FAILED from ListLoginLogs, got %v", err)
 	}
 }
 

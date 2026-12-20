@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type { LoginLogItem, OperationLogItem } from '../api'
+import { toUtcHalfOpenRange } from './audit-log-meta'
 import { JsonViewer } from './components/json-viewer'
 import { SystemAuditLogsPage } from './index'
 
@@ -329,5 +330,61 @@ describe('SystemAuditLogsPage', () => {
     await expect.element(screen.getByText('操作日志详情')).toBeInTheDocument()
     await expect.element(screen.getByText('创建')).toBeInTheDocument()
     await expect.element(screen.getByText('管理员')).toBeInTheDocument()
+  })
+
+  it('converts local date range selections into UTC half-open bounds and resets cleanly', async () => {
+    expect(toUtcHalfOpenRange(undefined)).toEqual({})
+    const singleDay = toUtcHalfOpenRange({
+      from: new Date(2026, 2, 15, 14, 30),
+    })
+    expect(singleDay.start_at).toBe(new Date(2026, 2, 15).toISOString())
+    expect(singleDay.end_at).toBe(new Date(2026, 2, 16).toISOString())
+
+    authState.permissions = ['audit_log:read']
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+
+    await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Time Range' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Today', exact: true })
+    )
+
+    const now = new Date()
+    const expectedStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate()
+    ).toISOString()
+    const expectedEnd = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1
+    ).toISOString()
+
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          start_at: expectedStart,
+          end_at: expectedEnd,
+          page: 1,
+        })
+      )
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          start_at: undefined,
+          end_at: undefined,
+        })
+      )
+    )
   })
 })

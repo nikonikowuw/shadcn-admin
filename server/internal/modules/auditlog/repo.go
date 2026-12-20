@@ -189,7 +189,18 @@ func buildOperationLogWhere(f *OperationLogFilter) *database.WhereBuilder {
 	case "failed":
 		wb.And("status_code >= @err_code", "err_code", 400)
 	}
+	applyTimeRange(wb, f.StartAt, f.EndAt)
 	return wb
+}
+
+func applyTimeRange(wb *database.WhereBuilder, startAt, endAt *time.Time) {
+	// Left-closed, right-open [start_at, end_at) avoids microsecond gaps or double counting across adjacent windows.
+	if startAt != nil {
+		wb.And("created_at >= @start_at", "start_at", startAt.UTC())
+	}
+	if endAt != nil {
+		wb.And("created_at < @end_at", "end_at", endAt.UTC())
+	}
 }
 
 // InsertLoginLog persists a single login log entry.
@@ -221,7 +232,7 @@ func (r *Repo) GetLoginLogByID(ctx context.Context, id uuid.UUID) (LoginLogDTO, 
 }
 
 // ListLoginLogs returns paginated login logs matching optional filters.
-func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogDTO, int64, error) {
+func (r *Repo) ListLoginLogs(ctx context.Context, f *LoginLogFilter) ([]LoginLogDTO, int64, error) {
 	wb := database.NewWhereBuilder()
 	if f.Search != "" {
 		wb.And(`(email ILIKE @search ESCAPE '\' OR client_ip ILIKE @search ESCAPE '\' OR request_id ILIKE @search ESCAPE '\' OR fail_reason ILIKE @search ESCAPE '\')`, "search", "%"+database.EscapeLikePattern(f.Search)+"%")
@@ -232,6 +243,7 @@ func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogD
 	if f.Status != "" {
 		wb.And("status = @status", "status", f.Status)
 	}
+	applyTimeRange(wb, f.StartAt, f.EndAt)
 
 	whereSQL := wb.SQL()
 	args := wb.Args()

@@ -72,6 +72,8 @@ export interface AuditLogExportRequest {
   module?: string
   method?: string
   status?: string
+  start_at?: string
+  end_at?: string
 }
 
 export function listTasks(

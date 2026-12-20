@@ -20,6 +20,9 @@ type DataTableToolbarProps<TData> = {
       icon?: React.ComponentType<{ className?: string }>
     }[]
   }[]
+  extraFilters?: React.ReactNode
+  hasExtraFilters?: boolean
+  onResetExtraFilters?: () => void
 }
 
 export function DataTableToolbar<TData>({
@@ -28,10 +31,15 @@ export function DataTableToolbar<TData>({
   searchKey,
   searchMaxLength,
   filters = [],
+  extraFilters,
+  hasExtraFilters = false,
+  onResetExtraFilters,
 }: DataTableToolbarProps<TData>) {
   const { t } = useTranslation()
   const isFiltered =
-    table.getState().columnFilters.length > 0 || table.getState().globalFilter
+    table.getState().columnFilters.length > 0 ||
+    Boolean(table.getState().globalFilter) ||
+    hasExtraFilters
 
   return (
     <div className='flex items-center justify-between'>
@@ -59,7 +67,7 @@ export function DataTableToolbar<TData>({
             className='h-8 w-37.5 lg:w-62.5'
           />
         )}
-        <div className='flex gap-x-2'>
+        <div className='flex flex-wrap gap-2'>
           {filters.map((filter) => {
             const column = table.getColumn(filter.columnId)
             if (!column) return null
@@ -72,6 +80,7 @@ export function DataTableToolbar<TData>({
               />
             )
           })}
+          {extraFilters}
         </div>
         {isFiltered && (
           <Button
@@ -79,6 +88,7 @@ export function DataTableToolbar<TData>({
             onClick={() => {
               table.resetColumnFilters()
               table.setGlobalFilter('')
+              onResetExtraFilters?.()
             }}
             className='h-8 px-2 lg:px-3'
           >

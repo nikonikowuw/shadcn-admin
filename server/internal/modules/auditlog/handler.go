@@ -36,14 +36,20 @@ func (h *Handler) ListOperations(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	tr, err := parseTimeRange(q.StartAt, q.EndAt)
+	if err != nil {
+		return err
+	}
 
 	resp, err := h.svc.ListOperationLogs(r.Context(), &OperationLogFilter{
-		Search: q.Search,
-		Module: q.Module,
-		Method: q.Method,
-		Status: q.Status,
-		Page:   q.Page,
-		Limit:  q.Limit,
+		Search:  q.Search,
+		Module:  q.Module,
+		Method:  q.Method,
+		Status:  q.Status,
+		StartAt: tr.start,
+		EndAt:   tr.end,
+		Page:    q.Page,
+		Limit:   q.Limit,
 	})
 	if err != nil {
 		return err
@@ -72,8 +78,20 @@ func (h *Handler) ListLogins(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	tr, err := parseTimeRange(q.StartAt, q.EndAt)
+	if err != nil {
+		return err
+	}
 
-	resp, err := h.svc.ListLoginLogs(r.Context(), LoginLogFilter(q))
+	resp, err := h.svc.ListLoginLogs(r.Context(), &LoginLogFilter{
+		Search:  q.Search,
+		Event:   q.Event,
+		Status:  q.Status,
+		StartAt: tr.start,
+		EndAt:   tr.end,
+		Page:    q.Page,
+		Limit:   q.Limit,
+	})
 	if err != nil {
 		return err
 	}

@@ -198,7 +198,12 @@
       "allEvents": "All Events",
       "allStatus": "All Status",
       "success": "Success",
-      "failed": "Failed"
+      "failed": "Failed",
+      "timeRange": "Time Range",
+      "presetToday": "Today",
+      "presetLast7Days": "Last 7 days",
+      "presetLast30Days": "Last 30 days",
+      "clearTimeRange": "Clear"
     },
     "columns": {
       "time": "Time",

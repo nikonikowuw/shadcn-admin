@@ -31,6 +31,13 @@ export function formatShortMonth(date: Date): string {
   )
 }
 
+export function formatShortDate(date: Date): string {
+  return new Intl.DateTimeFormat(getActiveLocale(), {
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
 export function formatRelativeTime(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value
   if (Number.isNaN(date.getTime())) {

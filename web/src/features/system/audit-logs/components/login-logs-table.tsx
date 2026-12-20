@@ -10,6 +10,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import { Eye } from 'lucide-react'
+import { type DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
@@ -28,7 +29,8 @@ import {
   DataTableToolbar,
 } from '@/components/data-table'
 import { systemApi, type LoginLogItem } from '../../api'
-import { statusBadgeClass } from '../audit-log-meta'
+import { statusBadgeClass, toUtcHalfOpenRange } from '../audit-log-meta'
+import { AuditLogDateRangeFilter } from './audit-log-date-range-filter'
 import { LoginLogDetailSheet } from './audit-log-detail-sheets'
 
 const SINGLE_SELECT_FILTER_IDS = new Set(['event'])
@@ -85,6 +87,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined)
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -106,6 +109,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
 
   const event = extractSingleFilterValue(columnFilters, 'event')
   const status = extractBinaryStatusFilter(columnFilters, 'status')
+  const { start_at: startAt, end_at: endAt } = toUtcHalfOpenRange(dateRange)
 
   const query = useQuery({
     queryKey: [
@@ -114,6 +118,8 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       debouncedSearch,
       event,
       status,
+      startAt,
+      endAt,
       pagination.pageIndex,
       pagination.pageSize,
     ],
@@ -122,6 +128,8 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
         search: debouncedSearch || undefined,
         event,
         status,
+        start_at: startAt,
+        end_at: endAt,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
@@ -272,6 +280,20 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       <DataTableToolbar
         table={table}
         searchPlaceholder={t('system.auditLogs.filters.searchLogins')}
+        extraFilters={
+          <AuditLogDateRangeFilter
+            value={dateRange}
+            onChange={(nextRange) => {
+              setDateRange(nextRange)
+              setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+            }}
+          />
+        }
+        hasExtraFilters={Boolean(dateRange?.from)}
+        onResetExtraFilters={() => {
+          setDateRange(undefined)
+          setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+        }}
         filters={[
           {
             columnId: 'event',

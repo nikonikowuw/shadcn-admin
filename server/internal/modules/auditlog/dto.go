@@ -42,22 +42,26 @@ type OperationLogListResponse struct {
 
 // OperationLogQuery binds and validates query parameters for listing operation logs.
 type OperationLogQuery struct {
-	Search string `form:"search" validate:"omitempty,max=100"`
-	Module string `form:"module" validate:"omitempty,max=64"`
-	Method string `form:"method" validate:"omitempty,oneof=GET POST PUT PATCH DELETE get post put patch delete"`
-	Status string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
-	Page   int    `form:"page" validate:"omitempty,min=1,max=10000"`
-	Limit  int    `form:"limit" validate:"omitempty,min=1,max=100"`
+	Search  string `form:"search" validate:"omitempty,max=100"`
+	Module  string `form:"module" validate:"omitempty,max=64"`
+	Method  string `form:"method" validate:"omitempty,oneof=GET POST PUT PATCH DELETE get post put patch delete"`
+	Status  string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	StartAt string `form:"start_at" validate:"omitempty,max=64"`
+	EndAt   string `form:"end_at" validate:"omitempty,max=64"`
+	Page    int    `form:"page" validate:"omitempty,min=1,max=10000"`
+	Limit   int    `form:"limit" validate:"omitempty,min=1,max=100"`
 }
 
 // OperationLogFilter defines query filters for listing operation logs.
 type OperationLogFilter struct {
-	Search string
-	Module string
-	Method string
-	Status string // "success" (<400) or "failed" (>=400)
-	Page   int
-	Limit  int
+	Search  string
+	Module  string
+	Method  string
+	Status  string // "success" (<400) or "failed" (>=400)
+	StartAt *time.Time
+	EndAt   *time.Time
+	Page    int
+	Limit   int
 }
 
 // LoginLogDTO represents a persisted authentication event record.
@@ -82,18 +86,22 @@ type LoginLogListResponse struct {
 
 // LoginLogQuery binds and validates query parameters for listing login logs.
 type LoginLogQuery struct {
-	Search string `form:"search" validate:"omitempty,max=100"`
-	Event  string `form:"event" validate:"omitempty,oneof=login logout register setup refresh_failed LOGIN LOGOUT REGISTER SETUP REFRESH_FAILED"`
-	Status string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
-	Page   int    `form:"page" validate:"omitempty,min=1,max=10000"`
-	Limit  int    `form:"limit" validate:"omitempty,min=1,max=100"`
+	Search  string `form:"search" validate:"omitempty,max=100"`
+	Event   string `form:"event" validate:"omitempty,oneof=login logout register setup refresh_failed LOGIN LOGOUT REGISTER SETUP REFRESH_FAILED"`
+	Status  string `form:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	StartAt string `form:"start_at" validate:"omitempty,max=64"`
+	EndAt   string `form:"end_at" validate:"omitempty,max=64"`
+	Page    int    `form:"page" validate:"omitempty,min=1,max=10000"`
+	Limit   int    `form:"limit" validate:"omitempty,min=1,max=100"`
 }
 
 // LoginLogFilter defines query filters for listing login logs.
 type LoginLogFilter struct {
-	Search string
-	Event  string
-	Status string // "success" or "failed"
-	Page   int
-	Limit  int
+	Search  string
+	Event   string
+	Status  string // "success" or "failed"
+	StartAt *time.Time
+	EndAt   *time.Time
+	Page    int
+	Limit   int
 }

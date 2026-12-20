@@ -1,4 +1,37 @@
 import type { TFunction } from 'i18next'
+import type { DateRange } from 'react-day-picker'
+
+export interface AuditLogTimeRangeParams {
+  start_at?: string
+  end_at?: string
+}
+
+/**
+ * Converts a browser-local calendar date range into UTC RFC3339 half-open bounds [start_at, end_at).
+ * Selecting a single day covers [local 00:00:00, next local 00:00:00).
+ */
+export function toUtcHalfOpenRange(
+  range: DateRange | undefined
+): AuditLogTimeRangeParams {
+  if (!range?.from) {
+    return {}
+  }
+  const startLocal = new Date(
+    range.from.getFullYear(),
+    range.from.getMonth(),
+    range.from.getDate()
+  )
+  const endDay = range.to ?? range.from
+  const endExclusiveLocal = new Date(
+    endDay.getFullYear(),
+    endDay.getMonth(),
+    endDay.getDate() + 1
+  )
+  return {
+    start_at: startLocal.toISOString(),
+    end_at: endExclusiveLocal.toISOString(),
+  }
+}
 
 // 与 server/internal/modules/*/routes.go 中所有可能产生写操作审计的路由前缀保持一致
 export const AUDIT_MODULE_KEYS = [

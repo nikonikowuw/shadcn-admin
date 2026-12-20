@@ -29,18 +29,22 @@ const exportBatchSize = 500
 
 // ExportOperationLogsRequest specifies optional filters for an async CSV export job.
 type ExportOperationLogsRequest struct {
-	Search string `json:"search" validate:"omitempty,max=100"`
-	Module string `json:"module" validate:"omitempty,max=64"`
-	Method string `json:"method" validate:"omitempty,oneof=GET POST PUT PATCH DELETE get post put patch delete"`
-	Status string `json:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	Search  string `json:"search" validate:"omitempty,max=100"`
+	Module  string `json:"module" validate:"omitempty,max=64"`
+	Method  string `json:"method" validate:"omitempty,oneof=GET POST PUT PATCH DELETE get post put patch delete"`
+	Status  string `json:"status" validate:"omitempty,oneof=success failed SUCCESS FAILED"`
+	StartAt string `json:"start_at" validate:"omitempty,max=64"`
+	EndAt   string `json:"end_at" validate:"omitempty,max=64"`
 }
 
 // OperationLogExportParams is stored in async_tasks.params and passed to River retries.
 type OperationLogExportParams struct {
-	Search string `json:"search,omitempty"`
-	Module string `json:"module,omitempty"`
-	Method string `json:"method,omitempty"`
-	Status string `json:"status,omitempty"`
+	Search  string     `json:"search,omitempty"`
+	Module  string     `json:"module,omitempty"`
+	Method  string     `json:"method,omitempty"`
+	Status  string     `json:"status,omitempty"`
+	StartAt *time.Time `json:"start_at,omitempty"`
+	EndAt   *time.Time `json:"end_at,omitempty"`
 }
 
 // OperationLogExportArgs is the River job payload for exporting operation logs to CSV.
@@ -98,11 +102,17 @@ func RegisterExportWorker(taskSvc *asynctask.Service, workers *river.Workers, re
 // Work implements river.Worker.
 func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[OperationLogExportArgs]) error {
 	return w.taskSvc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(ctx context.Context, _ asynctask.TaskInfo, reporter asynctask.ProgressReporter) (asynctask.TaskOutput, error) {
+		tr, rangeErr := normalizeTimeRange(job.Args.Params.StartAt, job.Args.Params.EndAt)
+		if rangeErr != nil {
+			return asynctask.TaskOutput{}, rangeErr
+		}
 		filter := &OperationLogFilter{
-			Search: strings.TrimSpace(job.Args.Params.Search),
-			Module: strings.TrimSpace(job.Args.Params.Module),
-			Method: strings.ToUpper(strings.TrimSpace(job.Args.Params.Method)),
-			Status: strings.ToLower(strings.TrimSpace(job.Args.Params.Status)),
+			Search:  strings.TrimSpace(job.Args.Params.Search),
+			Module:  strings.TrimSpace(job.Args.Params.Module),
+			Method:  strings.ToUpper(strings.TrimSpace(job.Args.Params.Method)),
+			Status:  strings.ToLower(strings.TrimSpace(job.Args.Params.Status)),
+			StartAt: tr.start,
+			EndAt:   tr.end,
 		}
 
 		reporter.Report(ctx, 5, "counting")
@@ -288,12 +298,18 @@ func (h *Handler) CreateOperationExport(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
+	tr, err := parseTimeRange(req.StartAt, req.EndAt)
+	if err != nil {
+		return err
+	}
 
 	params := OperationLogExportParams{
-		Search: strings.TrimSpace(req.Search),
-		Module: strings.TrimSpace(req.Module),
-		Method: strings.ToUpper(strings.TrimSpace(req.Method)),
-		Status: strings.ToLower(strings.TrimSpace(req.Status)),
+		Search:  strings.TrimSpace(req.Search),
+		Module:  strings.TrimSpace(req.Module),
+		Method:  strings.ToUpper(strings.TrimSpace(req.Method)),
+		Status:  strings.ToLower(strings.TrimSpace(req.Status)),
+		StartAt: tr.start,
+		EndAt:   tr.end,
 	}
 
 	title := fmt.Sprintf("Operation Logs Export (%s)", time.Now().UTC().Format("2006-01-02 15:04"))

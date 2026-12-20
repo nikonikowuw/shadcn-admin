@@ -10,6 +10,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import { Eye } from 'lucide-react'
+import { type DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
@@ -33,7 +34,9 @@ import {
   getModuleLabel,
   httpStatusBadgeClass,
   methodBadgeClass,
+  toUtcHalfOpenRange,
 } from '../audit-log-meta'
+import { AuditLogDateRangeFilter } from './audit-log-date-range-filter'
 import { OperationLogDetailSheet } from './audit-log-detail-sheets'
 
 const SINGLE_SELECT_FILTER_IDS = new Set(['module', 'method'])
@@ -92,6 +95,8 @@ export interface OperationLogExportFilters {
   module?: string
   method?: string
   status?: string
+  start_at?: string
+  end_at?: string
 }
 
 export function OperationLogsTable({
@@ -105,6 +110,7 @@ export function OperationLogsTable({
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined)
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -127,6 +133,7 @@ export function OperationLogsTable({
   const mod = extractSingleFilterValue(columnFilters, 'module')
   const method = extractSingleFilterValue(columnFilters, 'method')
   const status = extractBinaryStatusFilter(columnFilters, 'status_code')
+  const { start_at: startAt, end_at: endAt } = toUtcHalfOpenRange(dateRange)
 
   useEffect(() => {
     onFiltersChange?.({
@@ -134,8 +141,10 @@ export function OperationLogsTable({
       module: mod,
       method,
       status,
+      start_at: startAt,
+      end_at: endAt,
     })
-  }, [debouncedSearch, mod, method, status, onFiltersChange])
+  }, [debouncedSearch, mod, method, status, startAt, endAt, onFiltersChange])
 
   const query = useQuery({
     queryKey: [
@@ -145,6 +154,8 @@ export function OperationLogsTable({
       mod,
       method,
       status,
+      startAt,
+      endAt,
       pagination.pageIndex,
       pagination.pageSize,
     ],
@@ -154,6 +165,8 @@ export function OperationLogsTable({
         module: mod,
         method,
         status,
+        start_at: startAt,
+        end_at: endAt,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
@@ -202,10 +215,7 @@ export function OperationLogsTable({
         />
       ),
       cell: ({ row }) => (
-        <Badge
-          variant='outline'
-          className={`font-mono ${methodBadgeClass()}`}
-        >
+        <Badge variant='outline' className={`font-mono ${methodBadgeClass()}`}>
           {row.original.method}
         </Badge>
       ),
@@ -320,6 +330,20 @@ export function OperationLogsTable({
       <DataTableToolbar
         table={table}
         searchPlaceholder={t('system.auditLogs.filters.searchOperations')}
+        extraFilters={
+          <AuditLogDateRangeFilter
+            value={dateRange}
+            onChange={(nextRange) => {
+              setDateRange(nextRange)
+              setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+            }}
+          />
+        }
+        hasExtraFilters={Boolean(dateRange?.from)}
+        onResetExtraFilters={() => {
+          setDateRange(undefined)
+          setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+        }}
         filters={[
           {
             columnId: 'module',

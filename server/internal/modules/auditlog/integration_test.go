@@ -145,7 +145,7 @@ func TestIntegrationRepoSearchEscapeUTF8AndPurge(t *testing.T) {
 		t.Fatalf("InsertLoginLog old: %v", err)
 	}
 
-	loginItems, loginTotal, err := repo.ListLoginLogs(ctx, LoginLogFilter{
+	loginItems, loginTotal, err := repo.ListLoginLogs(ctx, &LoginLogFilter{
 		Search: marker + "_a",
 		Page:   1,
 		Limit:  20,
@@ -217,5 +217,98 @@ func TestIntegrationOperationLogActorEmailSurvivesUserDeletion(t *testing.T) {
 	}
 	if got.UserID != nil || got.ActorEmail != email {
 		t.Fatalf("expected user_id=nil actor_email=%q, got user_id=%v actor_email=%q", email, got.UserID, got.ActorEmail)
+	}
+}
+
+func TestIntegrationRepoTimeRangeHalfOpenBoundary(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	repo := NewRepo(pool)
+
+	base := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
+	end := base.Add(24 * time.Hour)
+	mod := "tr-" + uuid.NewString()[:8]
+
+	beforeOpID := uuid.Must(uuid.NewV7())
+	startOpID := uuid.Must(uuid.NewV7())
+	endOpID := uuid.Must(uuid.NewV7())
+	startLoginID := uuid.Must(uuid.NewV7())
+	endLoginID := uuid.Must(uuid.NewV7())
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM operation_logs WHERE id = ANY($1::uuid[])", []uuid.UUID{beforeOpID, startOpID, endOpID})
+		_, _ = pool.Exec(context.Background(), "DELETE FROM login_logs WHERE id = ANY($1::uuid[])", []uuid.UUID{startLoginID, endLoginID})
+	})
+
+	for _, tc := range []struct {
+		id uuid.UUID
+		at time.Time
+	}{
+		{beforeOpID, base.Add(-time.Microsecond)},
+		{startOpID, base},
+		{endOpID, end},
+	} {
+		if err := repo.InsertOperationLog(ctx, &auditlogdb.InsertOperationLogParams{
+			ID:         tc.id,
+			RequestID:  mod,
+			Module:     mod,
+			Action:     "create",
+			Method:     "POST",
+			Path:       "/api/v1/items",
+			StatusCode: 201,
+			CreatedAt:  tc.at,
+		}); err != nil {
+			t.Fatalf("InsertOperationLog %v: %v", tc.at, err)
+		}
+	}
+
+	opFilter := &OperationLogFilter{Module: mod, StartAt: &base, EndAt: &end, Page: 1, Limit: 20}
+	opItems, opTotal, err := repo.ListOperationLogs(ctx, opFilter)
+	if err != nil {
+		t.Fatalf("ListOperationLogs: %v", err)
+	}
+	if opTotal != 1 || len(opItems) != 1 || opItems[0].ID != startOpID {
+		t.Fatalf("expected only startOpID in [%v, %v), got total=%d items=%+v", base, end, opTotal, opItems)
+	}
+	opCount, err := repo.CountOperationLogs(ctx, opFilter)
+	if err != nil || opCount != 1 {
+		t.Fatalf("CountOperationLogs expected 1, got count=%d err=%v", opCount, err)
+	}
+	batch, err := repo.ListOperationLogsBatch(ctx, opFilter, nil, nil, 10)
+	if err != nil || len(batch) != 1 || batch[0].ID != startOpID {
+		t.Fatalf("ListOperationLogsBatch expected [startOpID], got %+v err=%v", batch, err)
+	}
+
+	for _, tc := range []struct {
+		id uuid.UUID
+		at time.Time
+	}{
+		{startLoginID, base},
+		{endLoginID, end},
+	} {
+		if err := repo.InsertLoginLog(ctx, &auditlogdb.InsertLoginLogParams{
+			ID:        tc.id,
+			RequestID: mod,
+			Email:     mod + "@example.com",
+			Event:     "login",
+			Status:    "success",
+			CreatedAt: tc.at,
+		}); err != nil {
+			t.Fatalf("InsertLoginLog %v: %v", tc.at, err)
+		}
+	}
+
+	loginItems, loginTotal, err := repo.ListLoginLogs(ctx, &LoginLogFilter{
+		Search:  mod,
+		StartAt: &base,
+		EndAt:   &end,
+		Page:    1,
+		Limit:   20,
+	})
+	if err != nil {
+		t.Fatalf("ListLoginLogs: %v", err)
+	}
+	if loginTotal != 1 || len(loginItems) != 1 || loginItems[0].ID != startLoginID {
+		t.Fatalf("expected only startLoginID in [%v, %v), got total=%d items=%+v", base, end, loginTotal, loginItems)
 	}
 }

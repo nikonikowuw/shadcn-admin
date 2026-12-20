@@ -96,12 +96,14 @@ export interface LoginLogListResponse {
   pagination: PaginationMeta
 }
 
+export type UserSortBy = 'created_at' | 'email'
+
 export const systemApi = {
   // Users
   listUsers: (params?: {
     search?: string
     status?: string
-    sort?: string
+    sort?: UserSortBy
     order?: 'asc' | 'desc'
     page?: number
     page_size?: number
@@ -225,6 +227,8 @@ export const systemApi = {
     module?: string
     method?: string
     status?: string
+    start_at?: string
+    end_at?: string
     page?: number
     limit?: number
   }) => {
@@ -233,6 +237,8 @@ export const systemApi = {
     if (params?.module) sp.set('module', params.module)
     if (params?.method) sp.set('method', params.method)
     if (params?.status) sp.set('status', params.status)
+    if (params?.start_at) sp.set('start_at', params.start_at)
+    if (params?.end_at) sp.set('end_at', params.end_at)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
     const qs = sp.toString()
@@ -244,6 +250,8 @@ export const systemApi = {
     search?: string
     event?: string
     status?: string
+    start_at?: string
+    end_at?: string
     page?: number
     limit?: number
   }) => {
@@ -251,6 +259,8 @@ export const systemApi = {
     if (params?.search) sp.set('search', params.search)
     if (params?.event) sp.set('event', params.event)
     if (params?.status) sp.set('status', params.status)
+    if (params?.start_at) sp.set('start_at', params.start_at)
+    if (params?.end_at) sp.set('end_at', params.end_at)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
     const qs = sp.toString()

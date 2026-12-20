@@ -198,7 +198,12 @@
       "allEvents": "全部事件",
       "allStatus": "全部状态",
       "success": "成功",
-      "failed": "失败"
+      "failed": "失败",
+      "timeRange": "时间范围",
+      "presetToday": "今天",
+      "presetLast7Days": "近 7 天",
+      "presetLast30Days": "近 30 天",
+      "clearTimeRange": "清空"
     },
     "columns": {
       "time": "时间",
