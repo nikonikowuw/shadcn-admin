@@ -4,11 +4,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { BrandLogo } from '@/components/brand-logo'
 
 type TeamSwitcherProps = {
   teams: {
     name: string
-    logo: ElementType
+    logo?: ElementType
     plan: string
   }[]
 }
@@ -24,9 +25,7 @@ export function TeamSwitcher({ teams }: TeamSwitcherProps) {
           size='lg'
           className='cursor-default hover:bg-transparent'
         >
-          <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-slate-900 text-amber-300'>
-            <activeTeam.logo className='size-4' />
-          </div>
+          <BrandLogo className='aspect-square size-8' iconClassName='size-4' />
           <div className='grid flex-1 text-start text-sm leading-tight'>
             <span className='truncate font-semibold'>{activeTeam.name}</span>
           </div>

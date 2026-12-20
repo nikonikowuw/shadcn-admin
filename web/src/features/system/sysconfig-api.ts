@@ -30,6 +30,15 @@ export interface PublicSysConfigItem {
   value_type: ConfigValueType
 }
 
+export interface SiteLogoResponse {
+  logo_url: string
+}
+
+export const MANAGED_SITE_LOGO_KEYS = new Set([
+  'site.logo_file_id',
+  'site.logo_url',
+])
+
 export interface DictTypeItem {
   id: string
   code: string
@@ -245,6 +254,18 @@ export const sysconfigApi = {
     }).then((res) => res.items),
   deleteConfig: (id: string) =>
     apiRequest<void>(`/configs/${id}`, { method: 'DELETE' }),
+  uploadSiteLogo: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return apiRequest<SiteLogoResponse>('/configs/site-logo', {
+      method: 'POST',
+      body: form,
+    })
+  },
+  deleteSiteLogo: () =>
+    apiRequest<SiteLogoResponse>('/configs/site-logo', {
+      method: 'DELETE',
+    }),
 
   // Data Dictionaries
   lookupDict: (code: string) =>

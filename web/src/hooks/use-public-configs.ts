@@ -8,6 +8,21 @@ import {
 
 export const PUBLIC_CONFIGS_QUERY_KEY = ['public-configs'] as const
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(
+  /\/+$/,
+  ''
+)
+const PUBLIC_LOGO_PATH_PREFIX = '/api/v1/configs/public/logo'
+const DYNAMIC_FAVICON_ATTR = 'data-dynamic-site-favicon'
+
+interface DefaultFaviconSpec {
+  href: string
+  type: string
+  media: string
+}
+
+let cachedDefaultFavicons: DefaultFaviconSpec[] | null = null
+
 export interface PasswordPolicyValues {
   minLength: number
   requireUppercase: boolean
@@ -18,10 +33,86 @@ export interface PasswordPolicyValues {
 
 export interface PublicConfigValues {
   siteName: string
+  siteLogoUrl: string
   registrationEnabled: boolean
   passwordMinLength: number
   passwordPolicy: PasswordPolicyValues
   isLoading: boolean
+}
+
+/**
+ * Resolves the server-derived public logo path against the active API base URL.
+ * Rejects arbitrary external URLs or unsafe schemes so branding images stay same-origin/API-scoped.
+ */
+export function resolvePublicLogoUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? ''
+  if (!trimmed || !trimmed.startsWith(PUBLIC_LOGO_PATH_PREFIX)) {
+    return ''
+  }
+  return `${API_BASE_URL}${trimmed.slice('/api/v1'.length)}`
+}
+
+/**
+ * Synchronizes the browser favicon with the dynamic site logo and restores
+ * the built-in light/dark SVG favicons when the custom logo is cleared.
+ */
+export function syncDocumentFavicon(siteLogoUrl: string): void {
+  if (typeof document === 'undefined' || !document.head) return
+
+  if (cachedDefaultFavicons === null) {
+    cachedDefaultFavicons = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        `link[rel="icon"]:not([${DYNAMIC_FAVICON_ATTR}])`
+      )
+    ).map((link) => ({
+      href: link.getAttribute('href') ?? '',
+      type: link.getAttribute('type') ?? '',
+      media: link.getAttribute('media') ?? '',
+    }))
+  }
+
+  const existingDynamic = document.head.querySelector<HTMLLinkElement>(
+    `link[${DYNAMIC_FAVICON_ATTR}="true"]`
+  )
+
+  if (siteLogoUrl) {
+    document.head
+      .querySelectorAll<HTMLLinkElement>(
+        `link[rel="icon"]:not([${DYNAMIC_FAVICON_ATTR}])`
+      )
+      .forEach((link) => link.remove())
+
+    if (existingDynamic) {
+      if (existingDynamic.getAttribute('href') !== siteLogoUrl) {
+        existingDynamic.setAttribute('href', siteLogoUrl)
+      }
+      return
+    }
+
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.setAttribute(DYNAMIC_FAVICON_ATTR, 'true')
+    link.href = siteLogoUrl
+    document.head.appendChild(link)
+    return
+  }
+
+  existingDynamic?.remove()
+  const hasStaticFavicon =
+    document.head.querySelectorAll(
+      `link[rel="icon"]:not([${DYNAMIC_FAVICON_ATTR}])`
+    ).length > 0
+  if (!hasStaticFavicon && cachedDefaultFavicons.length > 0) {
+    for (const spec of cachedDefaultFavicons) {
+      if (!spec.href) continue
+      const link = document.createElement('link')
+      link.rel = 'icon'
+      if (spec.type) link.type = spec.type
+      if (spec.media) link.media = spec.media
+      link.href = spec.href
+      document.head.appendChild(link)
+    }
+  }
 }
 
 function parseBool(raw: string | undefined, fallback: boolean): boolean {
@@ -97,6 +188,7 @@ export function parsePublicConfigs(
 
   const rawSiteName = byKey.get('site.name')?.trim()
   const siteName = rawSiteName || defaultSiteName
+  const siteLogoUrl = resolvePublicLogoUrl(byKey.get('site.logo_url'))
 
   const rawReg = byKey.get('feature.registration_enabled')?.trim().toLowerCase()
   const registrationEnabled = rawReg !== 'false'
@@ -128,6 +220,7 @@ export function parsePublicConfigs(
 
   return {
     siteName,
+    siteLogoUrl,
     registrationEnabled,
     passwordMinLength,
     passwordPolicy,
@@ -160,12 +253,15 @@ export function usePublicConfigs(): PublicConfigValues {
 }
 
 /**
- * Keeps the browser document title synchronized with the dynamic site.name parameter.
+ * Keeps the browser document title and favicon synchronized with dynamic site branding parameters.
  */
 export function PublicConfigTitleSync() {
-  const { siteName } = usePublicConfigs()
+  const { siteName, siteLogoUrl } = usePublicConfigs()
   useEffect(() => {
     document.title = siteName
   }, [siteName])
+  useEffect(() => {
+    syncDocumentFavicon(siteLogoUrl)
+  }, [siteLogoUrl])
   return null
 }

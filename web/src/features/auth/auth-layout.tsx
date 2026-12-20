@@ -1,5 +1,5 @@
-import { Logo } from '@/assets/logo'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
+import { BrandLogo } from '@/components/brand-logo'
 import { LanguageSwitch } from '@/components/language-switch'
 import { ThemeSwitch } from '@/components/theme-switch'
 
@@ -29,12 +29,10 @@ export function AuthLayout({ children }: AuthLayoutProps) {
 
       <main className='relative z-10 mx-auto flex w-full max-w-md flex-col justify-center gap-6'>
         <div className='flex items-center justify-center gap-2.5'>
-          <span
-            aria-hidden='true'
-            className='flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-amber-300 shadow-md ring-1 shadow-slate-900/15 ring-slate-900/10 dark:bg-slate-800/90 dark:ring-white/15'
-          >
-            <Logo className='size-5' />
-          </span>
+          <BrandLogo
+            className='size-9 shadow-md ring-1 shadow-slate-900/15 ring-slate-900/10 dark:ring-white/15'
+            iconClassName='size-5'
+          />
           <span className='text-xl font-semibold tracking-tight'>
             {siteName}
           </span>

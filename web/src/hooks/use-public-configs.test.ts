@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   getPasswordPolicyViolations,
   parsePublicConfigs,
+  resolvePublicLogoUrl,
+  syncDocumentFavicon,
 } from './use-public-configs'
 
 describe('parsePublicConfigs', () => {
   it('returns safe defaults when response is empty or missing', () => {
     expect(parsePublicConfigs(undefined, 'Tianshu')).toEqual({
       siteName: 'Tianshu',
+      siteLogoUrl: '',
       registrationEnabled: true,
       passwordMinLength: 8,
       passwordPolicy: {
@@ -25,6 +28,11 @@ describe('parsePublicConfigs', () => {
       parsePublicConfigs(
         [
           { key: 'SITE.NAME', value: 'Acme Console', value_type: 'string' },
+          {
+            key: 'site.logo_url',
+            value: '/api/v1/configs/public/logo?v=logo-123',
+            value_type: 'string',
+          },
           {
             key: 'feature.registration_enabled',
             value: 'false',
@@ -50,6 +58,7 @@ describe('parsePublicConfigs', () => {
       )
     ).toEqual({
       siteName: 'Acme Console',
+      siteLogoUrl: '/api/v1/configs/public/logo?v=logo-123',
       registrationEnabled: false,
       passwordMinLength: 14,
       passwordPolicy: {
@@ -123,5 +132,39 @@ describe('parsePublicConfigs', () => {
         requireSymbol: true,
       })
     ).toEqual([])
+  })
+
+  it('accepts only server-derived public logo URLs and rejects unsafe schemes', () => {
+    expect(resolvePublicLogoUrl('/api/v1/configs/public/logo?v=abc')).toBe(
+      '/api/v1/configs/public/logo?v=abc'
+    )
+    expect(resolvePublicLogoUrl('https://evil.example/logo.png')).toBe('')
+    expect(resolvePublicLogoUrl('javascript:alert(1)')).toBe('')
+    expect(resolvePublicLogoUrl('')).toBe('')
+  })
+
+  it('syncs and restores document favicon links cleanly', () => {
+    const initialLink = document.createElement('link')
+    initialLink.rel = 'icon'
+    initialLink.href = '/images/favicon.svg'
+    document.head.appendChild(initialLink)
+
+    syncDocumentFavicon('/api/v1/configs/public/logo?v=v1')
+    const dynamicLinks = document.head.querySelectorAll(
+      'link[data-dynamic-site-favicon="true"]'
+    )
+    expect(dynamicLinks.length).toBe(1)
+    expect(dynamicLinks[0].getAttribute('href')).toBe(
+      '/api/v1/configs/public/logo?v=v1'
+    )
+
+    syncDocumentFavicon('')
+    expect(
+      document.head.querySelectorAll('link[data-dynamic-site-favicon="true"]')
+        .length
+    ).toBe(0)
+    expect(
+      document.head.querySelectorAll('link[rel="icon"]').length
+    ).toBeGreaterThanOrEqual(1)
   })
 })
