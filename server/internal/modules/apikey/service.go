@@ -161,10 +161,8 @@ func (s *Service) ValidateRawKey(ctx context.Context, rawKey string) (ValidatedK
 		return ValidatedKey{}, apperr.Unauthorized(CodeExpiredKey, "api key expired")
 	}
 
-	// Best-effort last_used_at update.
-	if err := s.repo.TouchLastUsed(ctx, row.ID); err != nil {
-		return ValidatedKey{}, err
-	}
+	// Best-effort, throttled metadata: key authentication must not depend on this write.
+	_ = s.repo.TouchLastUsed(ctx, row.ID) //nolint:errcheck // best-effort last_used_at update must never fail authentication
 
 	return ValidatedKey{
 		KeyID:  row.ID,
