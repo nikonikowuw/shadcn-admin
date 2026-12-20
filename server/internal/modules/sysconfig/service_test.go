@@ -404,6 +404,23 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 		}
 	}
 
+	// Public feature switches must stay exposable: the anonymous sign-in page reads them
+	// from /configs/public to hide sign-up/OAuth entry points, so toggling them cannot be
+	// rejected as a sensitive-key leak.
+	for _, featureKey := range []string{"feature.registration_enabled", "feature.oauth_enabled"} {
+		featCfg, featErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: featureKey, Value: "true", ValueType: ValueTypeBoolean, GroupName: "feature", IsPublic: true})
+		if featErr != nil {
+			t.Fatalf("expected public feature switch %q to be creatable, got %v", featureKey, featErr)
+		}
+		if !featCfg.IsPublic {
+			t.Fatalf("expected feature switch %q to keep is_public=true", featureKey)
+		}
+		toggled, toggleErr := svc.UpdateConfig(ctx, featCfg.ID, &UpdateConfigRequest{Value: "false", ValueType: ValueTypeBoolean, Description: "toggle", IsPublic: true})
+		if toggleErr != nil || toggled.Value != "false" || !toggled.IsPublic {
+			t.Fatalf("expected public feature switch %q toggle to succeed, got %+v err=%v", featureKey, toggled, toggleErr)
+		}
+	}
+
 	// Known key domain validation enforces integer [8, 72] for security.password_min_length.
 	for _, badLen := range []string{"12.5", "7", "73", "-3"} {
 		if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: badLen, ValueType: ValueTypeNumber}); !isAppErrCode(domErr, CodeConfigValueInvalid) {
@@ -832,6 +849,17 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 			},
 		}); !isAppErrCode(pubErr, CodeConfigSensitivePublic) {
 			t.Fatalf("expected CONFIG_SENSITIVE_PUBLIC for %q with is_public=true, got %v", privateKey, pubErr)
+		}
+	}
+
+	// Feature switches stay publicly exposable through the batch endpoint (anonymous bootstrap).
+	for _, featureKey := range []string{"feature.registration_enabled", "feature.oauth_enabled"} {
+		if _, featErr := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
+			Items: []BatchUpsertConfigItem{
+				{Key: featureKey, Value: "true", ValueType: ValueTypeBoolean, GroupName: "feature", IsPublic: &boolTrue},
+			},
+		}); featErr != nil {
+			t.Fatalf("expected public feature switch %q batch upsert to succeed, got %v", featureKey, featErr)
 		}
 	}
 

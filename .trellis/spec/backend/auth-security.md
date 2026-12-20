@@ -1,6 +1,6 @@
 # 认证与安全规范
 
-> 状态：已在 `server/internal/modules/auth/`、`role/`、`permission/`、`apikey/` 与 `mcp/` 落地并通过单测与真实 PostgreSQL 集成测试（含注册/登录/刷新轮换/复用检测家族吊销/CSRF 防护/`argon2id`/RBAC 守卫/个人 API Key 与无状态 MCP 鉴权）。
+> 状态：认证与安全机制已落地；本轮审计修复已实现，尚未重新运行测试或构建。
 
 ## 1. 双 Token 认证机制
 
@@ -20,18 +20,21 @@
 
 - 密码哈希统一使用 **`argon2id`**（使用 `crypto/rand` 生成随机盐，比较采用恒定时间比对）。
 - 底座采用纯数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），已移除遗留 `users.role` 列与 `RequireRole` 守卫；接口鉴权统一通过 `auth.RequirePermission` / `auth.RequireAnyPermission` 执行，JWT 与审计日志中的 `role` 标签由 `user_roles` 动态推导（`super_admin` > `admin` > 字典序首个启用角色，无角色时回退 `'user'`）。
+- 初始系统设置由 `system_setup_state.completed` 持久化；创建首个 `super_admin` 时在同一事务内锁定状态行并置为完成，管理员删除后也不会重新开放公开初始化接口。
+- 权限快照 TTL 为 30 秒，并以 PostgreSQL 中的共享版本号传播角色、权限与用户状态变更；每个鉴权检查读取当前版本，进程内缓存最多保留 10,000 个条目。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
 - **动态安全策略契约**（`server/internal/platform/security/policy.go` + `app/adapters.go`）：
-  - **密码策略**：`security.password_min_length`（`[8, 72]`）与 4 个复杂度开关（大写/小写/数字/特殊符号，`is_public=true`）统一经 `security.ValidatePasswordPolicy` 在 `auth.Register`、`auth.ChangePassword`、`user.Create`、`user.ResetPassword` 执行强校验；密码长度上限统一为 `72`（与 `SetupRequest`/`user/dto.go` 一致）。读取策略失败必须 fail-closed 拒绝操作。
-  - **注册邮箱后缀白名单**：`security.allowed_email_domains`（`json` 小写域名数组，空数组不限，**`is_public=false`**）经 `NormalizeEmailDomain` 拒绝通配符/非法域名；必须同时拦截密码注册（`auth.Register`）与 OAuth 首次登录自动注册路径（返回 `403 AUTH_EMAIL_DOMAIN_NOT_ALLOWED`）。
-  - **连续登录失败锁定**：`loginGuard` 按 `(email, clientIP)` 键控并支持通过 `security.login_max_attempts`（`[3, 20]`）、`security.login_lock_base_seconds`（`[10, 600]`）、`security.login_lock_max_seconds`（`[base, 86400]`）热更新（均须 **`is_public=false`**）。注：当前 `loginGuard` 为进程内 map，多副本部署时实际允许错误次数会按副本数放大，横向扩容需迁移为共享存储。
+  - **密码策略**：`security.password_min_length`（`[8, 72]`）与 4 个复杂度开关（大写/小写/数字/特殊符号，`is_public=true`）统一经 `security.ValidatePasswordPolicy` 在 `auth.Register`、`auth.ChangePassword`、`user.Create`、`user.ResetPassword` 执行强校验；密码长度上限统一为 `72`（与 `SetupRequest`/`user/dto.go` 一致），长度按 Unicode 码点计算，前端使用 `Array.from(value).length` 与 Go 的 rune count 对齐。读取策略失败必须 fail-closed 拒绝操作。
+  - **注册邮箱后缀白名单**：`security.allowed_email_domains`（`json` 小写域名数组，空数组不限，`null` 或非数组 JSON 均拒绝，**`is_public=false`**）经 `NormalizeEmailDomain` 拒绝通配符/非法域名；必须同时拦截密码注册（`auth.Register`）与 OAuth 首次登录自动注册路径（返回 `403 AUTH_EMAIL_DOMAIN_NOT_ALLOWED`）。
+  - **连续登录失败锁定**：`loginGuard` 按 `(email, clientIP)` 键控并支持通过 `security.login_max_attempts`（`[3, 20]`）、`security.login_lock_base_seconds`（`[10, 600]`）、`security.login_lock_max_seconds`（`[base, 86400]`）热更新（均须 **`is_public=false`**）；失败状态以键值 SHA-256 写入 PostgreSQL，多副本共享锁定计数，过期记录由认证清理 Worker 删除。
   - **会话有效期联动**：`auth.refresh_token_ttl_hours`（`[1, 720]`，`is_public=false`）同时驱动 Refresh Token DB 过期时间与 HttpOnly Cookie `MaxAge`，且 `SessionTTLDisplay` 优先由该值派生，避免展示标签与实际 TTL 脱节。
+  - **功能开关公开性**：`feature.registration_enabled` 与 `feature.oauth_enabled` 是匿名启动开关，必须保持 `is_public=true`（登录页经 `/configs/public` 决定是否展示注册/OAuth 入口），因此 `isPublicExposureForbidden` 的豁免集为 `publicPasswordPolicyKeys` + `publicFeatureKeys`；其余 `knownIntRangeRules` / `knownBoolKeys` / `security.allowed_email_domains` 仍须 `is_public=false`，敏感键由 `IsSensitiveKey` 统一拦截公开并脱敏审计值。
 
 ## 4. 个人 API Key 与 MCP 鉴权契约
 
 - **个人 API Key（`apikey`）**：
   - 使用 `sk_` 固定前缀 + `crypto/rand` 生成；数据库仅持久化 SHA-256 哈希与脱敏前后缀，原始密钥仅在创建响应返回一次。
-  - 同一用户下的未吊销 Key 名称按大小写不敏感唯一；签发时强制校验申请 `scopes` 为调用者当前有效权限的子集；用户被禁用时同步吊销其名下全部有效 API Key 与 Refresh Session。
+  - 同一用户下的未吊销 Key 名称按大小写不敏感唯一；签发时强制校验申请 `scopes` 为调用者当前有效权限的子集；用户被禁用时同步吊销其名下全部有效 API Key 与 Refresh Session。Key 校验成功后的 `last_used_at` 更新按 Key 限制为每分钟最多一次，且该元数据写入失败不得拒绝有效密钥认证。
 - **MCP Streamable HTTP 鉴权（`mcp`）**：
   - `AuthenticateMCP` 接受个人 API Key（`sk_...`）或 Bearer Access JWT；校验失败统一返回标准 `AppError` 401。
   - `NewHTTPHandler` 必须启用 `Stateless: true, JSONResponse: true`，确保每次 `tools/call` 均使用当次 HTTP 请求的认证上下文与 `scopes`（防止有状态模式下初始化上下文冻结、跨用户 `Mcp-Session-Id` 劫持，以及长连接 SSE 与 `http.Server.WriteTimeout` 冲突）。

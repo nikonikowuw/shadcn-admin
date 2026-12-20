@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { handleServerError } from '@/lib/handle-server-error'
 import { PUBLIC_CONFIGS_QUERY_KEY } from '@/hooks/use-public-configs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -435,7 +434,6 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
       })
       toast.success(t('system.configs.updated'))
     },
-    onError: (err) => handleServerError(err),
   })
 
   const upsertProviderMutation = useMutation({
@@ -455,7 +453,6 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
       setEditTarget(null)
       toast.success(t('system.oauth.saved'))
     },
-    onError: (err) => handleServerError(err),
   })
 
   const deleteProviderMutation = useMutation({
@@ -469,7 +466,6 @@ export function AuthOAuthSettings({ configs }: AuthOAuthSettingsProps) {
       setDeleteTarget(null)
       toast.success(t('system.oauth.deleted'))
     },
-    onError: (err) => handleServerError(err),
   })
 
   const providers = oauthQuery.data?.items ?? []

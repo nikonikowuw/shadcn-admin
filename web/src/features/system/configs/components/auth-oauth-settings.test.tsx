@@ -1,19 +1,36 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query'
 import { setAppLocale } from '@/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
+import { ApiError } from '@/lib/api-client'
+import { handleClientError } from '@/lib/query-client'
 import type { OAuthProviderAdminListResponse } from '../../oauth-api'
 import type { SysConfigItem } from '../../sysconfig-api'
 import { AuthOAuthSettings } from './auth-oauth-settings'
 
-const { listProvidersMock, updateConfigMock, createConfigMock } = vi.hoisted(
-  () => ({
-    listProvidersMock: vi.fn<() => Promise<OAuthProviderAdminListResponse>>(),
-    updateConfigMock: vi.fn(),
-    createConfigMock: vi.fn(),
-  })
-)
+const {
+  listProvidersMock,
+  updateConfigMock,
+  createConfigMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
+  listProvidersMock: vi.fn<() => Promise<OAuthProviderAdminListResponse>>(),
+  updateConfigMock: vi.fn(),
+  createConfigMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}))
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+    success: vi.fn(),
+  },
+}))
 
 vi.mock('../../oauth-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../oauth-api')>()
@@ -57,6 +74,11 @@ function renderWithQuery(ui: React.ReactElement) {
     defaultOptions: {
       queries: { retry: false },
     },
+    // Mirror the production MutationCache wiring so error-toast behavior is exercised
+    // exactly once per failed mutation (handlers must live in one place only).
+    mutationCache: new MutationCache({
+      onError: (error) => handleClientError(error),
+    }),
   })
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
@@ -143,5 +165,24 @@ describe('AuthOAuthSettings', () => {
       description: 'OAuth switch',
       is_public: true,
     })
+  })
+
+  it('shows a single error toast when toggling registration is rejected', async () => {
+    updateConfigMock.mockRejectedValue(
+      new ApiError(400, {
+        code: 'CONFIG_SENSITIVE_PUBLIC',
+        message: 'Sensitive configuration keys cannot be exposed publicly.',
+      })
+    )
+    const screen = await renderWithQuery(
+      <AuthOAuthSettings configs={sampleConfigs} />
+    )
+
+    const switches = screen.getByRole('switch').all()
+    // [0] registration, [1] global OAuth, [2] GitHub provider
+    await userEvent.click(switches[0])
+
+    await vi.waitFor(() => expect(toastErrorMock).toHaveBeenCalled())
+    expect(toastErrorMock).toHaveBeenCalledTimes(1)
   })
 })

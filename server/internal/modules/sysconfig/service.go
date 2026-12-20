@@ -1043,6 +1043,7 @@ var knownIntRangeRules = map[string]intRangeRule{
 
 var knownBoolKeys = map[string]struct{}{
 	"feature.registration_enabled":        {},
+	"feature.oauth_enabled":               {},
 	"security.password_require_uppercase": {},
 	"security.password_require_lowercase": {},
 	"security.password_require_digit":     {},
@@ -1097,9 +1098,23 @@ func isPublicPasswordPolicyKey(normKey string) bool {
 	return ok
 }
 
+// publicFeatureKeys are bootstrap feature switches consumed by anonymous clients through
+// /configs/public (the sign-in page hides sign-up/OAuth entry points based on them).
+// They carry no credentials, so public exposure is required even though they remain booleans
+// validated by knownBoolKeys.
+var publicFeatureKeys = map[string]struct{}{
+	"feature.registration_enabled": {},
+	"feature.oauth_enabled":        {},
+}
+
+func isPublicFeatureKey(normKey string) bool {
+	_, ok := publicFeatureKeys[normKey]
+	return ok
+}
+
 func isPublicExposureForbidden(key string) bool {
 	normKey := strings.ToLower(strings.TrimSpace(key))
-	if isPublicPasswordPolicyKey(normKey) {
+	if isPublicPasswordPolicyKey(normKey) || isPublicFeatureKey(normKey) {
 		return false
 	}
 	if isKnownPolicyKey(normKey) {
