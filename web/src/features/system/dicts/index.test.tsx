@@ -4,16 +4,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type { DictItem, DictTypeItem } from '../sysconfig-api'
+import { SystemDictItemsPage } from './dict-items-page'
 import { SystemDictsPage } from './index'
 
-const { listDictTypesMock, listDictItemsMock, authState } = vi.hoisted(() => ({
-  listDictTypesMock: vi.fn(),
-  listDictItemsMock: vi.fn(),
-  authState: {
-    roles: ['super_admin'] as string[],
-    permissions: [] as string[],
-  },
-}))
+const { listDictTypesMock, listDictItemsMock, navigateMock, authState } =
+  vi.hoisted(() => ({
+    listDictTypesMock: vi.fn(),
+    listDictItemsMock: vi.fn(),
+    navigateMock: vi.fn(),
+    authState: {
+      roles: ['super_admin'] as string[],
+      permissions: [] as string[],
+    },
+  }))
 
 vi.mock('../sysconfig-api', () => ({
   sysconfigApi: {
@@ -32,7 +35,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>()
   return {
     ...actual,
-    useNavigate: () => vi.fn(),
+    useNavigate: () => navigateMock,
     useRouter: () => ({ history: { go: vi.fn() } }),
   }
 })
@@ -128,15 +131,13 @@ describe('SystemDictsPage', () => {
     await setAppLocale('zh-CN')
     listDictTypesMock.mockReset()
     listDictItemsMock.mockReset()
+    navigateMock.mockReset()
     authState.roles = ['super_admin']
     authState.permissions = []
   })
 
-  it('loads items for selected dictionary type, displays remark and disabled badge', async () => {
+  it('opens the dictionary item page from a type name', async () => {
     listDictTypesMock.mockResolvedValue(sampleTypes)
-    listDictItemsMock.mockImplementation((typeId: string) =>
-      Promise.resolve(itemsByType[typeId] ?? [])
-    )
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -147,12 +148,14 @@ describe('SystemDictsPage', () => {
       </QueryClientProvider>
     )
 
-    await expect.element(screen.getByText('启用中')).toBeVisible()
-    await expect.element(screen.getByText('默认可用')).toBeVisible()
-    await expect.element(screen.getByText('禁用')).toBeVisible()
-    await userEvent.click(screen.getByText('订单状态'))
-    await expect.element(screen.getByText('已支付')).toBeVisible()
-    expect(listDictItemsMock).toHaveBeenCalledWith('dt-2')
+    await userEvent.click(
+      screen.getByRole('button', { name: '管理选项: 通用状态' })
+    )
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/system/dicts/$typeId',
+      params: { typeId: 'dt-1' },
+    })
+    expect(listDictItemsMock).not.toHaveBeenCalled()
   })
 
   it('blocks access without dict:read permission and renders 403 page', async () => {
@@ -172,7 +175,7 @@ describe('SystemDictsPage', () => {
     await expect.element(screen.getByText('403')).toBeVisible()
   })
 
-  it('uses 5-column empty colSpan and hides write buttons for read-only users', async () => {
+  it('hides item write actions and uses five columns for read-only users', async () => {
     authState.roles = ['viewer']
     authState.permissions = ['dict:read']
     listDictTypesMock.mockResolvedValue([sampleTypes[0]])
@@ -183,16 +186,13 @@ describe('SystemDictsPage', () => {
 
     const screen = await render(
       <QueryClientProvider client={qc}>
-        <SystemDictsPage />
+        <SystemDictItemsPage typeId='dt-1' />
       </QueryClientProvider>
     )
 
     const emptyCell = screen.getByText('当前字典下暂无选项。')
     await expect.element(emptyCell).toBeVisible()
     await expect.element(emptyCell).toHaveAttribute('colspan', '5')
-    await expect
-      .element(screen.getByRole('button', { name: '新增字典' }))
-      .not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('button', { name: '新增字典项' }))
       .not.toBeInTheDocument()
@@ -201,11 +201,8 @@ describe('SystemDictsPage', () => {
       .not.toBeInTheDocument()
   })
 
-  it('follows filteredTypes when the active type is filtered out', async () => {
+  it('filters the type list without loading dictionary items', async () => {
     listDictTypesMock.mockResolvedValue(sampleTypes)
-    listDictItemsMock.mockImplementation((typeId: string) =>
-      Promise.resolve(itemsByType[typeId] ?? [])
-    )
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -216,17 +213,16 @@ describe('SystemDictsPage', () => {
       </QueryClientProvider>
     )
 
-    await expect.element(screen.getByText('启用中')).toBeVisible()
     await userEvent.fill(
       screen.getByPlaceholder('按编码或名称搜索...'),
       'order'
     )
-    await expect.element(screen.getByText('已支付')).toBeVisible()
-
-    await userEvent.fill(screen.getByPlaceholder('按编码或名称搜索...'), 'nope')
     await expect
-      .element(screen.getByText('请选择一个字典类型以管理其选项。').first())
+      .element(screen.getByRole('button', { name: '管理选项: 订单状态' }))
       .toBeVisible()
+    await userEvent.fill(screen.getByPlaceholder('按编码或名称搜索...'), 'nope')
+    await expect.element(screen.getByText('暂无字典类型。')).toBeVisible()
+    expect(listDictItemsMock).not.toHaveBeenCalled()
   })
 
   it('rejects non-integer sort order in DictItemDialog', async () => {
@@ -238,7 +234,7 @@ describe('SystemDictsPage', () => {
 
     const screen = await render(
       <QueryClientProvider client={qc}>
-        <SystemDictsPage />
+        <SystemDictItemsPage typeId='dt-1' />
       </QueryClientProvider>
     )
 

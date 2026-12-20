@@ -1,6 +1,6 @@
 # 前端架构与工程规范
 
-> 状态：已落地验证（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 单测 + `-tags embed_web` 单二进制嵌入）。
+> 状态：前端基础规范已落地；数据字典类型列表与字典项子路由已实现，待验证（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 单测 + `-tags embed_web` 单二进制嵌入）。
 
 ## 1. 核心技术栈与目录组织
 
@@ -35,6 +35,7 @@
   - 统一遵循 `shadcn-admin` 原生数据页结构：顶部标题区 + 右侧主操作按钮（`Create`）、无外层 `Card` 包裹的 `DataTableToolbar`（即时过滤输入框 + 分面筛选 + `View` 列显隐切换）、独立 `rounded-md border` `Table`（首列 `first:ps-2.5`，含空状态与加载态占位）以及底部 `DataTablePagination`。
   - **批量操作**：支持批量操作的列表页统一在首列提供全选/单选 `Checkbox`（`w-9`），选中行后通过底部浮动 `DataTableBulkActions` 栏触发批量状态变更或批量删除。
   - **表格行操作列**：统一使用 `...`（`MoreHorizontal`）图标按钮触发 `DropdownMenu` 下拉菜单承载行级操作（编辑、删除等），不在行内平铺多个操作按钮。
+  - **父子数据维护**：父级列表与子项列表属于一个管理能力时，按主从关系组织页面；父级保持标准列表，子项可通过带父级标识的子路由进入独立标准列表，避免在同一视图堆叠两套完整列表，侧栏继续高亮父级菜单。
   - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮需带 `-ms-3` 抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
 - **时间显示规范**：
   - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。

@@ -1,6 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { SystemDictsPage } from '@/features/system/dicts'
+import { Outlet, createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/_authenticated/system/dicts')({
-  component: SystemDictsPage,
+  component: () => <Outlet />,
 })
