@@ -153,7 +153,9 @@ export function SystemRolesPage() {
         <DataTableColumnHeader column={column} title={t('system.roles.code')} />
       ),
       cell: ({ row }) => (
-        <span className='font-mono text-xs'>{row.original.code}</span>
+        <code className='rounded-md bg-muted px-2 py-0.5 font-sans text-sm font-medium text-foreground'>
+          {row.original.code}
+        </code>
       ),
     },
     {

@@ -17,7 +17,7 @@ FOR UPDATE;
 -- name: ListRoles :many
 SELECT id, code, name, description, is_system, status, created_at, updated_at
 FROM roles
-ORDER BY created_at DESC
+ORDER BY is_system DESC, code ASC, id ASC
 LIMIT 1000;
 
 -- name: UpdateRole :one
