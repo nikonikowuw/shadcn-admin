@@ -14,11 +14,21 @@ import (
 
 const deleteLoginLogsBefore = `-- name: DeleteLoginLogsBefore :execrows
 DELETE FROM login_logs
-WHERE created_at < $1
+WHERE id IN (
+  SELECT id
+  FROM login_logs
+  WHERE created_at < $1::timestamptz
+  LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteLoginLogsBefore(ctx context.Context, createdAt time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteLoginLogsBefore, createdAt)
+type DeleteLoginLogsBeforeParams struct {
+	Cutoff    time.Time `json:"cutoff"`
+	BatchSize int32     `json:"batch_size"`
+}
+
+func (q *Queries) DeleteLoginLogsBefore(ctx context.Context, arg DeleteLoginLogsBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLoginLogsBefore, arg.Cutoff, arg.BatchSize)
 	if err != nil {
 		return 0, err
 	}
@@ -27,11 +37,21 @@ func (q *Queries) DeleteLoginLogsBefore(ctx context.Context, createdAt time.Time
 
 const deleteOperationLogsBefore = `-- name: DeleteOperationLogsBefore :execrows
 DELETE FROM operation_logs
-WHERE created_at < $1
+WHERE id IN (
+  SELECT id
+  FROM operation_logs
+  WHERE created_at < $1::timestamptz
+  LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteOperationLogsBefore(ctx context.Context, createdAt time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOperationLogsBefore, createdAt)
+type DeleteOperationLogsBeforeParams struct {
+	Cutoff    time.Time `json:"cutoff"`
+	BatchSize int32     `json:"batch_size"`
+}
+
+func (q *Queries) DeleteOperationLogsBefore(ctx context.Context, arg DeleteOperationLogsBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOperationLogsBefore, arg.Cutoff, arg.BatchSize)
 	if err != nil {
 		return 0, err
 	}

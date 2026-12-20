@@ -279,14 +279,19 @@ func (r *Repo) ListLoginLogs(ctx context.Context, f LoginLogFilter) ([]LoginLogD
 }
 
 // PurgeBefore deletes operation and login audit logs created strictly before cutoff.
+// Rows are removed in bounded batches so retention never runs as one long transaction.
 func (r *Repo) PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	opCount, err := r.queries.DeleteOperationLogsBefore(ctx, cutoff)
-	if err != nil {
-		return 0, database.MapError(err)
-	}
-	loginCount, err := r.queries.DeleteLoginLogsBefore(ctx, cutoff)
+	opCount, err := database.DeleteInBatches(ctx, database.DefaultDeleteBatchSize, func(ctx context.Context, size int32) (int64, error) {
+		return r.queries.DeleteOperationLogsBefore(ctx, auditlogdb.DeleteOperationLogsBeforeParams{Cutoff: cutoff, BatchSize: size})
+	})
 	if err != nil {
 		return opCount, database.MapError(err)
+	}
+	loginCount, err := database.DeleteInBatches(ctx, database.DefaultDeleteBatchSize, func(ctx context.Context, size int32) (int64, error) {
+		return r.queries.DeleteLoginLogsBefore(ctx, auditlogdb.DeleteLoginLogsBeforeParams{Cutoff: cutoff, BatchSize: size})
+	})
+	if err != nil {
+		return opCount + loginCount, database.MapError(err)
 	}
 	return opCount + loginCount, nil
 }

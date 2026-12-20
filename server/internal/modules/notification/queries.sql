@@ -37,7 +37,12 @@ WHERE user_id = $1
 
 -- name: DeleteExpiredNotifications :execrows
 DELETE FROM notifications
-WHERE created_at < $1;
+WHERE id IN (
+  SELECT id
+  FROM notifications
+  WHERE created_at < sqlc.arg(cutoff)::timestamptz
+  LIMIT sqlc.arg(batch_size)::int
+);
 
 -- name: InsertAnnouncement :one
 INSERT INTO announcements (

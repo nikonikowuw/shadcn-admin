@@ -6,7 +6,6 @@ package notificationdb
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -17,7 +16,7 @@ type Querier interface {
 	CountUnreadActiveAnnouncementsForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteAnnouncement(ctx context.Context, id uuid.UUID) (int64, error)
-	DeleteExpiredNotifications(ctx context.Context, createdAt time.Time) (int64, error)
+	DeleteExpiredNotifications(ctx context.Context, arg DeleteExpiredNotificationsParams) (int64, error)
 	DeleteNotificationForUser(ctx context.Context, arg DeleteNotificationForUserParams) (int64, error)
 	ExistsActiveAnnouncement(ctx context.Context, id uuid.UUID) (bool, error)
 	ExistsNotificationForUser(ctx context.Context, arg ExistsNotificationForUserParams) (bool, error)

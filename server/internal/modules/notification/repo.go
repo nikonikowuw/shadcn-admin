@@ -193,11 +193,14 @@ func (r *Repo) UnreadCounts(ctx context.Context, userID uuid.UUID) (UnreadCountR
 	}, nil
 }
 
-// DeleteExpiredNotifications deletes personal notifications created before cutoff.
+// DeleteExpiredNotifications deletes personal notifications created before cutoff
+// in bounded batches so retention never runs as one long transaction.
 func (r *Repo) DeleteExpiredNotifications(ctx context.Context, cutoff time.Time) (int64, error) {
-	affected, err := r.queries.DeleteExpiredNotifications(ctx, cutoff)
+	affected, err := database.DeleteInBatches(ctx, database.DefaultDeleteBatchSize, func(ctx context.Context, size int32) (int64, error) {
+		return r.queries.DeleteExpiredNotifications(ctx, notificationdb.DeleteExpiredNotificationsParams{Cutoff: cutoff, BatchSize: size})
+	})
 	if err != nil {
-		return 0, database.MapError(err)
+		return affected, database.MapError(err)
 	}
 	return affected, nil
 }

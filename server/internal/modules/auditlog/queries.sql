@@ -74,8 +74,18 @@ WHERE id = $1;
 
 -- name: DeleteOperationLogsBefore :execrows
 DELETE FROM operation_logs
-WHERE created_at < $1;
+WHERE id IN (
+  SELECT id
+  FROM operation_logs
+  WHERE created_at < sqlc.arg(cutoff)::timestamptz
+  LIMIT sqlc.arg(batch_size)::int
+);
 
 -- name: DeleteLoginLogsBefore :execrows
 DELETE FROM login_logs
-WHERE created_at < $1;
+WHERE id IN (
+  SELECT id
+  FROM login_logs
+  WHERE created_at < sqlc.arg(cutoff)::timestamptz
+  LIMIT sqlc.arg(batch_size)::int
+);

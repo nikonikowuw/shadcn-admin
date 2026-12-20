@@ -95,11 +95,21 @@ func (q *Queries) DeleteAnnouncement(ctx context.Context, id uuid.UUID) (int64, 
 
 const deleteExpiredNotifications = `-- name: DeleteExpiredNotifications :execrows
 DELETE FROM notifications
-WHERE created_at < $1
+WHERE id IN (
+  SELECT id
+  FROM notifications
+  WHERE created_at < $1::timestamptz
+  LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteExpiredNotifications(ctx context.Context, createdAt time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredNotifications, createdAt)
+type DeleteExpiredNotificationsParams struct {
+	Cutoff    time.Time `json:"cutoff"`
+	BatchSize int32     `json:"batch_size"`
+}
+
+func (q *Queries) DeleteExpiredNotifications(ctx context.Context, arg DeleteExpiredNotificationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredNotifications, arg.Cutoff, arg.BatchSize)
 	if err != nil {
 		return 0, err
 	}
