@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Loader2, ShieldAlert } from 'lucide-react'
+import { Eye, EyeOff, Loader2, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,8 +30,9 @@ import {
 
 const KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,99}$/
 const MAX_VALUE_LENGTH = 4096
-const SWITCH_SIZE_CLASS =
-  'h-6 w-11 border-0 p-0.5 [&_[data-slot=switch-thumb]]:size-5 [&_[data-slot=switch-thumb][data-state=checked]]:translate-x-5 rtl:[&_[data-slot=switch-thumb][data-state=checked]]:-translate-x-5'
+
+type FieldKey = 'key' | 'value'
+type FieldErrors = Partial<Record<FieldKey, string>>
 
 interface ConfigDialogProps {
   open: boolean
@@ -80,85 +81,134 @@ export function ConfigDialog({
   const [groupName, setGroupName] = useState(initial?.group_name ?? 'general')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [isPublic, setIsPublic] = useState(initial?.is_public ?? false)
-  const [error, setError] = useState<string | null>(null)
+  const [showSecretValue, setShowSecretValue] = useState(false)
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({})
+  const [errors, setErrors] = useState<FieldErrors>({})
 
-  const isSensitive = isSensitiveConfigKey(isEdit ? (initial?.key ?? '') : key)
+  const effectiveKey = (isEdit ? (initial?.key ?? '') : key).trim()
+  const isSensitive = isSensitiveConfigKey(effectiveKey)
 
-  const handleKeyChange = (nextKey: string) => {
-    setKey(nextKey)
-    setError(null)
-    if (isSensitiveConfigKey(nextKey) && isPublic) {
-      setIsPublic(false)
+  const validateKey = (rawKey: string): string | undefined => {
+    if (isEdit) return undefined
+    const trimmed = rawKey.trim()
+    if (!trimmed) return t('system.configs.validation.keyRequired')
+    if (!KEY_PATTERN.test(trimmed)) {
+      return t('system.configs.validation.keyInvalid')
     }
+    return undefined
   }
 
-  const handleTypeChange = (next: ConfigValueType) => {
-    const prev = valueType
-    setValueType(next)
-    setError(null)
-    if (next === 'boolean' && value !== 'true' && value !== 'false') {
-      setValue('false')
-    } else if (next === 'json' && !value.trim()) {
-      setValue('{}')
-    } else if (prev === 'boolean' && next !== 'boolean') {
-      setValue('')
-    } else if (prev === 'json' && next !== 'json' && value.trim() === '{}') {
-      setValue('')
-    }
-  }
-
-  const handleValueChange = (nextValue: string) => {
-    setValue(nextValue)
-    if (error) setError(null)
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-
-    const trimmedKey = key.trim()
-    if (!isEdit) {
-      if (!trimmedKey) {
-        setError(t('system.configs.validation.keyRequired'))
-        return
-      }
-      if (!KEY_PATTERN.test(trimmedKey)) {
-        setError(t('system.configs.validation.keyInvalid'))
-        return
-      }
-    }
-
-    let normalizedValue = value
-    if (valueType === 'boolean') {
-      normalizedValue = value === 'true' ? 'true' : 'false'
-    } else if (valueType === 'number') {
-      const trimmedVal = value.trim()
+  const validateValue = (
+    rawVal: string,
+    type: ConfigValueType,
+    targetKey: string
+  ): string | undefined => {
+    if (type === 'number') {
+      const trimmedVal = rawVal.trim()
       const parsedNum = Number(trimmedVal)
       if (
         !trimmedVal ||
         !STRICT_NUMBER_PATTERN.test(trimmedVal) ||
         !Number.isFinite(parsedNum)
       ) {
-        setError(t('system.configs.validation.numberInvalid'))
-        return
+        return t('system.configs.validation.numberInvalid')
       }
-      const effectiveKey = isEdit ? (initial?.key ?? '') : trimmedKey
       if (
-        effectiveKey.toLowerCase() === 'security.password_min_length' &&
+        targetKey.toLowerCase() === 'security.password_min_length' &&
         (!Number.isInteger(parsedNum) || parsedNum < 8 || parsedNum > 72)
       ) {
-        setError(t('system.configs.validation.passwordMinLengthRange'))
-        return
+        return t('system.configs.validation.passwordMinLengthRange')
       }
-      normalizedValue = trimmedVal
-    } else if (valueType === 'json') {
+    } else if (type === 'json') {
       try {
-        JSON.parse(value.trim())
-        normalizedValue = value.trim()
+        JSON.parse(rawVal.trim())
       } catch {
-        setError(t('system.configs.validation.jsonInvalid'))
-        return
+        return t('system.configs.validation.jsonInvalid')
       }
+    }
+    return undefined
+  }
+
+  const handleKeyChange = (nextKey: string) => {
+    setKey(nextKey)
+    if (isSensitiveConfigKey(nextKey) && isPublic) {
+      setIsPublic(false)
+    }
+    if (touched.key) {
+      setErrors((prev) => ({ ...prev, key: validateKey(nextKey) }))
+    }
+    if (touched.value) {
+      setErrors((prev) => ({
+        ...prev,
+        value: validateValue(value, valueType, nextKey.trim()),
+      }))
+    }
+  }
+
+  const handleKeyBlur = () => {
+    if (!key.trim()) return
+    setTouched((prev) => ({ ...prev, key: true }))
+    setErrors((prev) => ({ ...prev, key: validateKey(key) }))
+  }
+
+  const handleTypeChange = (next: ConfigValueType) => {
+    const prev = valueType
+    setValueType(next)
+    let nextValue = value
+    if (next === 'boolean' && value !== 'true' && value !== 'false') {
+      nextValue = 'false'
+      setValue(nextValue)
+    } else if (next === 'json' && !value.trim()) {
+      nextValue = '{}'
+      setValue(nextValue)
+    } else if (prev === 'boolean' && next !== 'boolean') {
+      nextValue = ''
+      setValue(nextValue)
+    } else if (prev === 'json' && next !== 'json' && value.trim() === '{}') {
+      nextValue = ''
+      setValue(nextValue)
+    }
+    setErrors((prevErr) => ({
+      ...prevErr,
+      value: touched.value
+        ? validateValue(nextValue, next, effectiveKey)
+        : undefined,
+    }))
+  }
+
+  const handleValueChange = (nextValue: string) => {
+    setValue(nextValue)
+    if (touched.value) {
+      setErrors((prev) => ({
+        ...prev,
+        value: validateValue(nextValue, valueType, effectiveKey),
+      }))
+    }
+  }
+
+  const handleValueBlur = () => {
+    if (!value.trim()) return
+    setTouched((prev) => ({ ...prev, value: true }))
+    setErrors((prev) => ({
+      ...prev,
+      value: validateValue(value, valueType, effectiveKey),
+    }))
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+
+    const keyError = validateKey(key)
+    const valueError = validateValue(value, valueType, effectiveKey)
+    setTouched({ key: true, value: true })
+    setErrors({ key: keyError, value: valueError })
+    if (keyError || valueError) return
+
+    let normalizedValue = value
+    if (valueType === 'boolean') {
+      normalizedValue = value === 'true' ? 'true' : 'false'
+    } else if (valueType === 'number' || valueType === 'json') {
+      normalizedValue = value.trim()
     }
 
     const common = {
@@ -172,7 +222,7 @@ export function ConfigDialog({
     if (isEdit && initial) {
       onUpdate(initial.id, common)
     } else {
-      onCreate({ key: trimmedKey, ...common })
+      onCreate({ key: key.trim(), ...common })
     }
   }
 
@@ -199,6 +249,7 @@ export function ConfigDialog({
 
         <form
           id='sysconfig-form'
+          noValidate
           onSubmit={handleSubmit}
           className='flex-1 space-y-4 overflow-y-auto px-4 py-4'
         >
@@ -208,12 +259,24 @@ export function ConfigDialog({
               id='cfg-key'
               value={key}
               onChange={(e) => handleKeyChange(e.target.value)}
+              onBlur={handleKeyBlur}
               placeholder={t('system.configs.keyPlaceholder')}
               disabled={isEdit}
               maxLength={100}
               autoFocus={!isEdit}
+              aria-invalid={Boolean(errors.key)}
+              aria-describedby={errors.key ? 'cfg-key-error' : undefined}
               className='font-mono'
             />
+            {errors.key && (
+              <p
+                id='cfg-key-error'
+                role='alert'
+                className='text-xs text-destructive'
+              >
+                {errors.key}
+              </p>
+            )}
           </div>
 
           <div className='grid gap-2'>
@@ -266,7 +329,6 @@ export function ConfigDialog({
               <div className='flex items-center gap-3 pt-0.5'>
                 <Switch
                   id='cfg-value'
-                  className={SWITCH_SIZE_CLASS}
                   checked={value === 'true'}
                   onCheckedChange={(checked) =>
                     handleValueChange(checked ? 'true' : 'false')
@@ -284,23 +346,75 @@ export function ConfigDialog({
                   id='cfg-value'
                   value={value}
                   onChange={(e) => handleValueChange(e.target.value)}
+                  onBlur={handleValueBlur}
                   rows={5}
                   maxLength={MAX_VALUE_LENGTH}
+                  aria-invalid={Boolean(errors.value)}
+                  aria-describedby={
+                    errors.value ? 'cfg-value-error' : 'cfg-value-hint'
+                  }
                   className='font-mono text-xs'
                 />
-                <p className='text-xs text-muted-foreground'>
+                <p
+                  id='cfg-value-hint'
+                  className='text-xs text-muted-foreground'
+                >
                   {t('system.configs.jsonHint')}
                 </p>
               </>
             ) : (
-              <Input
-                id='cfg-value'
-                type='text'
-                inputMode={valueType === 'number' ? 'decimal' : undefined}
-                maxLength={MAX_VALUE_LENGTH}
-                value={value}
-                onChange={(e) => handleValueChange(e.target.value)}
-              />
+              <div className='relative'>
+                <Input
+                  id='cfg-value'
+                  type={
+                    isSensitive && valueType === 'string' && !showSecretValue
+                      ? 'password'
+                      : 'text'
+                  }
+                  autoComplete={isSensitive ? 'new-password' : undefined}
+                  inputMode={valueType === 'number' ? 'decimal' : undefined}
+                  maxLength={MAX_VALUE_LENGTH}
+                  value={value}
+                  aria-invalid={Boolean(errors.value)}
+                  aria-describedby={
+                    errors.value ? 'cfg-value-error' : undefined
+                  }
+                  className={
+                    isSensitive && valueType === 'string' ? 'pe-10' : undefined
+                  }
+                  onChange={(e) => handleValueChange(e.target.value)}
+                  onBlur={handleValueBlur}
+                />
+                {isSensitive && valueType === 'string' && (
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon'
+                    aria-label={
+                      showSecretValue
+                        ? t('system.configs.hideValue')
+                        : t('system.configs.showValue')
+                    }
+                    className='absolute end-1 top-1/2 h-7 w-7 -translate-y-1/2'
+                    onClick={() => setShowSecretValue((prev) => !prev)}
+                  >
+                    {showSecretValue ? (
+                      <EyeOff className='h-4 w-4' aria-hidden='true' />
+                    ) : (
+                      <Eye className='h-4 w-4' aria-hidden='true' />
+                    )}
+                  </Button>
+                )}
+              </div>
+            )}
+            {errors.value && (
+              <p
+                id='cfg-value-error'
+                role='alert'
+                className='text-xs text-destructive'
+              >
+                {errors.value}
+              </p>
             )}
           </div>
 
@@ -327,7 +441,6 @@ export function ConfigDialog({
             <div className='flex items-center gap-3 pt-0.5'>
               <Switch
                 id='cfg-public'
-                className={SWITCH_SIZE_CLASS}
                 checked={isSensitive ? false : isPublic}
                 disabled={isSensitive}
                 onCheckedChange={setIsPublic}
@@ -340,20 +453,14 @@ export function ConfigDialog({
             </div>
             {isSensitive && (
               <p className='flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400'>
-                <ShieldAlert className='h-3.5 w-3.5 shrink-0' />
+                <ShieldAlert
+                  className='h-3.5 w-3.5 shrink-0'
+                  aria-hidden='true'
+                />
                 <span>{t('system.configs.sensitivePublicBlocked')}</span>
               </p>
             )}
           </div>
-
-          {error && (
-            <p
-              role='alert'
-              className='rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive'
-            >
-              {error}
-            </p>
-          )}
         </form>
 
         <SheetFooter className='flex-row justify-end gap-2 border-t'>
@@ -365,8 +472,18 @@ export function ConfigDialog({
           >
             {t('system.common.cancel')}
           </Button>
-          <Button type='submit' form='sysconfig-form' disabled={isPending}>
-            {isPending && <Loader2 className='me-1.5 h-4 w-4 animate-spin' />}
+          <Button
+            type='submit'
+            form='sysconfig-form'
+            disabled={isPending}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {isPending && (
+              <Loader2
+                className='me-1.5 h-4 w-4 animate-spin'
+                aria-hidden='true'
+              />
+            )}
             {isEdit ? t('system.common.save') : t('system.common.create')}
           </Button>
         </SheetFooter>

@@ -292,6 +292,11 @@
     "newConfig": "New Parameter",
     "searchPlaceholder": "Search by key or description...",
     "empty": "No system parameters found.",
+    "loadError": "Failed to load system parameters.",
+    "retry": "Retry",
+    "sensitiveValueMasked": "Sensitive value hidden",
+    "showValue": "Show value",
+    "hideValue": "Hide value",
     "key": "Key",
     "value": "Value",
     "type": "Type",
@@ -327,7 +332,11 @@
     "branding": {
       "logoTitle": "Site Logo",
       "logoDescription": "Customize the brand icon shown on the sign-in screen, sidebar, and browser favicon without rebuilding.",
-      "logoHint": "Supports PNG, WebP, JPEG, or GIF (transparent square image recommended). SVG is blocked for XSS protection.",
+      "logoHint": "Supports PNG, WebP, JPEG, or GIF (transparent square image recommended, max {{max}}). SVG is blocked for XSS protection.",
+      "logoInvalidType": "Unsupported image format. Please choose a PNG, WebP, JPEG, or GIF file.",
+      "logoTooLarge": "Logo image exceeds the maximum allowed size ({{max}}).",
+      "confirmResetLogoTitle": "Reset site logo?",
+      "confirmResetLogoDesc": "Remove the custom logo and restore the built-in default icon across the workspace?",
       "statusCustom": "Custom",
       "statusDefault": "Built-in Default",
       "uploadLogo": "Upload Logo",
@@ -355,6 +364,9 @@
   "policies": {
     "save": "Save Changes",
     "saved": "Policy settings saved",
+    "noChanges": "No changes to save",
+    "loadingNotice": "Loading current policy values...",
+    "loadError": "Failed to load policy values. Please retry before saving.",
     "security": {
       "title": "Security Policy",
       "description": "Configure password strength rules, login failure lockout thresholds, email domain allowlist, and session lifetime.",
@@ -372,6 +384,9 @@
       "allowedEmailDomainsDesc": "Applies to both password sign-up and OAuth first-time registration. Leave empty to allow all domains.",
       "allowedEmailDomainsPlaceholder": "e.g. corp.com",
       "addDomain": "Add",
+      "removeDomainAria": "Remove domain {{domain}}",
+      "domainDuplicate": "This domain is already in the allowlist.",
+      "domainsCorrupt": "Stored domain allowlist JSON is invalid. Saving will overwrite it with the list shown below.",
       "allDomainsAllowed": "All email domains are currently allowed."
     },
     "storage": {
@@ -416,9 +431,17 @@
     "providersDescription": "Configure GitHub, Google, or add any standard OIDC provider (Keycloak, Authentik, Casdoor, Logto, etc.).",
     "addProvider": "Add OIDC Provider",
     "empty": "No OAuth providers configured.",
+    "loadError": "Failed to load OAuth providers.",
+    "retry": "Retry",
     "secretConfigured": "Secret set",
     "secretMissing": "No secret",
     "callbackCopied": "Callback URL copied",
+    "copyFailed": "Failed to copy callback URL to clipboard.",
+    "copyCallbackAria": "Copy callback URL",
+    "editProviderAria": "Edit {{name}}",
+    "deleteProviderAria": "Delete {{name}}",
+    "toggleProviderAria": "Enable {{name}}",
+    "incompleteProviderHint": "Complete Client ID, Secret, and Issuer URL before enabling this provider.",
     "createTitle": "Add OIDC Provider",
     "editTitle": "Configure {{name}}",
     "dialogDescription": "Client secrets are encrypted with AES-256-GCM at rest and never returned in API responses.",
@@ -442,7 +465,10 @@
     "validation": {
       "keyInvalid": "Provider key must start with lowercase letter/digit and contain only a-z, 0-9, '_', or '-'.",
       "displayNameRequired": "Please enter a display name.",
-      "issuerRequired": "Issuer URL is required for OIDC providers."
+      "clientIdRequired": "Client ID is required when the provider is enabled.",
+      "issuerRequired": "Issuer URL is required for OIDC providers.",
+      "urlInvalid": "Please enter a valid http:// or https:// URL.",
+      "sortOrderInvalid": "Sort order must be an integer."
     }
   },
   "dicts": {

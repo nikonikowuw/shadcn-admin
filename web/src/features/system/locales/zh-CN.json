@@ -292,6 +292,11 @@
     "newConfig": "新增参数",
     "searchPlaceholder": "按参数键或描述搜索...",
     "empty": "暂无系统参数。",
+    "loadError": "加载系统参数失败。",
+    "retry": "重试",
+    "sensitiveValueMasked": "敏感值已隐藏",
+    "showValue": "显示值",
+    "hideValue": "隐藏值",
     "key": "参数键",
     "value": "参数值",
     "type": "数据类型",
@@ -327,7 +332,11 @@
     "branding": {
       "logoTitle": "站点 Logo",
       "logoDescription": "无需重新构建，动态替换登录页、侧边栏顶部及浏览器 Favicon 图标。",
-      "logoHint": "支持 PNG、WebP、JPEG 或 GIF（推荐正方形透明背景图）；出于 XSS 安全防护禁止上传 SVG。",
+      "logoHint": "支持 PNG、WebP、JPEG 或 GIF（推荐正方形透明背景图，最大 {{max}}）；出于 XSS 安全防护禁止上传 SVG。",
+      "logoInvalidType": "不支持的图片格式，请选择 PNG、WebP、JPEG 或 GIF 文件。",
+      "logoTooLarge": "Logo 图片大小超过上限（最大 {{max}}）。",
+      "confirmResetLogoTitle": "恢复默认站点 Logo？",
+      "confirmResetLogoDesc": "确定移除当前自定义 Logo 并恢复全站系统默认图标吗？",
       "statusCustom": "自定义",
       "statusDefault": "系统默认",
       "uploadLogo": "上传 Logo",
@@ -355,6 +364,9 @@
   "policies": {
     "save": "保存更改",
     "saved": "策略配置已保存",
+    "noChanges": "暂无需要保存的更改",
+    "loadingNotice": "正在加载当前策略配置...",
+    "loadError": "策略配置加载失败，请重试后再保存。",
     "security": {
       "title": "安全策略",
       "description": "集中配置密码强度规则、连续登录失败锁定阈值、注册邮箱域名白名单及会话有效期。",
@@ -372,6 +384,9 @@
       "allowedEmailDomainsDesc": "同时对账密注册和 OAuth 首次登录自动建号生效，留空表示不限制。",
       "allowedEmailDomainsPlaceholder": "例如 corp.com",
       "addDomain": "添加",
+      "removeDomainAria": "移除域名 {{domain}}",
+      "domainDuplicate": "该域名已在白名单中。",
+      "domainsCorrupt": "当前存储的邮箱域名白名单 JSON 格式异常，保存后将按下方列表覆盖。",
       "allDomainsAllowed": "当前不限制邮箱后缀。"
     },
     "storage": {
@@ -416,9 +431,17 @@
     "providersDescription": "配置内置的 GitHub、Google，或自由新增任意标准 OIDC 提供商（Keycloak、Authentik、Casdoor、Logto 等）。",
     "addProvider": "新增 OIDC 提供商",
     "empty": "暂无 OAuth 提供商。",
+    "loadError": "加载 OAuth 提供商失败。",
+    "retry": "重试",
     "secretConfigured": "已配置密钥",
     "secretMissing": "未配置密钥",
     "callbackCopied": "回调地址已复制",
+    "copyFailed": "复制回调地址失败，请检查剪贴板权限。",
+    "copyCallbackAria": "复制回调地址",
+    "editProviderAria": "编辑 {{name}}",
+    "deleteProviderAria": "删除 {{name}}",
+    "toggleProviderAria": "启用 {{name}}",
+    "incompleteProviderHint": "启用前请先补全 Client ID、密钥与 Issuer URL。",
     "createTitle": "新增 OIDC 提供商",
     "editTitle": "配置 {{name}}",
     "dialogDescription": "Client Secret 将使用 AES-256-GCM 加密落库，且接口永远不会回显明文。",
@@ -442,7 +465,10 @@
     "validation": {
       "keyInvalid": "提供商标识须以小写字母或数字开头，且仅包含 a-z、0-9、_ 或 -。",
       "displayNameRequired": "请输入显示名称。",
-      "issuerRequired": "OIDC 提供商必须填写 Issuer URL。"
+      "clientIdRequired": "启用该提供商时必须填写 Client ID。",
+      "issuerRequired": "OIDC 提供商必须填写 Issuer URL。",
+      "urlInvalid": "请输入合法的 http:// 或 https:// 地址。",
+      "sortOrderInvalid": "排序值必须为整数。"
     }
   },
   "dicts": {
