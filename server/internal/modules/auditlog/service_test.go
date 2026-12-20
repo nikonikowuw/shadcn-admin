@@ -411,3 +411,95 @@ func TestCleanupWorkerDynamicClampsAndSkipsZero(t *testing.T) {
 	clampCancel()
 	<-doneClamp
 }
+
+func TestAuditLogSortValidationAndOrder(t *testing.T) {
+	store := &stubStore{}
+	svc := NewService(store)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	res := httpx.NewResponder(log, newTestCatalog(t))
+	h := NewHandler(svc, res, func(next http.Handler) http.Handler { return next }, func(string) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler { return next }
+	})
+
+	// Operation logs reject unknown sort_by / sort_order values.
+	for _, query := range []string{
+		"sort_by=path&sort_order=asc",
+		"sort_by=status_code&sort_order=desc",
+		"sort_by=latency_ms&sort_order=sideways",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/audit-logs/operations?"+query, nil)
+		err := h.ListOperations(httptest.NewRecorder(), req)
+		if !isAppErrCode(err, apperr.CodeValidationFailed) {
+			t.Fatalf("ListOperations(%s): expected %s, got %v", query, apperr.CodeValidationFailed, err)
+		}
+	}
+
+	// Operation logs accept latency_ms and created_at.
+	for _, query := range []string{
+		"sort_by=latency_ms&sort_order=desc",
+		"sort_by=created_at&sort_order=asc",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/audit-logs/operations?"+query, nil)
+		if err := h.ListOperations(httptest.NewRecorder(), req); err != nil {
+			t.Fatalf("ListOperations(%s): unexpected error: %v", query, err)
+		}
+	}
+	if store.lastOpFilter == nil || store.lastOpFilter.SortBy != "created_at" || store.lastOpFilter.SortOrder != "asc" {
+		t.Fatalf("unexpected operation filter: %+v", store.lastOpFilter)
+	}
+
+	// Login logs only accept created_at.
+	for _, query := range []string{
+		"sort_by=latency_ms&sort_order=desc",
+		"sort_by=email&sort_order=asc",
+		"sort_by=created_at&sort_order=up",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/audit-logs/logins?"+query, nil)
+		err := h.ListLogins(httptest.NewRecorder(), req)
+		if !isAppErrCode(err, apperr.CodeValidationFailed) {
+			t.Fatalf("ListLogins(%s): expected %s, got %v", query, apperr.CodeValidationFailed, err)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/audit-logs/logins?sort_by=created_at&sort_order=asc", nil)
+	if err := h.ListLogins(httptest.NewRecorder(), req); err != nil {
+		t.Fatalf("ListLogins valid sort failed: %v", err)
+	}
+	if store.lastLoginFilter.SortBy != "created_at" || store.lastLoginFilter.SortOrder != "asc" {
+		t.Fatalf("unexpected login filter: %+v", store.lastLoginFilter)
+	}
+
+	// Verify static SQL allowlist expressions match index scan directions.
+	opCases := []struct {
+		sortBy    string
+		sortOrder string
+		want      string
+	}{
+		{"", "", "created_at DESC, id DESC"},
+		{"created_at", "asc", "created_at ASC, id ASC"},
+		{"created_at", "desc", "created_at DESC, id DESC"},
+		{"latency_ms", "desc", "latency_ms DESC, created_at DESC, id DESC"},
+		{"latency_ms", "asc", "latency_ms ASC, created_at ASC, id ASC"},
+		{"invalid", "asc", "created_at ASC, id ASC"},
+	}
+	for _, tc := range opCases {
+		if got := resolveOperationLogOrder(tc.sortBy, tc.sortOrder); got != tc.want {
+			t.Errorf("resolveOperationLogOrder(%q, %q) = %q, want %q", tc.sortBy, tc.sortOrder, got, tc.want)
+		}
+	}
+
+	loginCases := []struct {
+		sortBy    string
+		sortOrder string
+		want      string
+	}{
+		{"", "", "created_at DESC, id DESC"},
+		{"created_at", "asc", "created_at ASC, id ASC"},
+		{"created_at", "desc", "created_at DESC, id DESC"},
+		{"latency_ms", "asc", "created_at DESC, id DESC"},
+	}
+	for _, tc := range loginCases {
+		if got := resolveLoginLogOrder(tc.sortBy, tc.sortOrder); got != tc.want {
+			t.Errorf("resolveLoginLogOrder(%q, %q) = %q, want %q", tc.sortBy, tc.sortOrder, got, tc.want)
+		}
+	}
+}

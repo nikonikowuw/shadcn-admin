@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,7 +70,7 @@ type taskStore interface {
 	ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctaskdb.ResetTaskForRetryParams) (asynctaskdb.AsyncTask, error)
 	ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error)
 	ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key string) error
-	ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error)
+	ListTasks(ctx context.Context, f *TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error)
 	Notify(ctx context.Context, ev *Event) error
 	NotifyTx(ctx context.Context, tx pgx.Tx, ev *Event) error
 }
@@ -264,11 +265,13 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, canReadAll bool, q
 	}
 
 	filter := TaskListFilter{
-		Status:   q.Status,
-		TaskType: q.TaskType,
-		Search:   q.Search,
-		Page:     page,
-		Limit:    limit,
+		Status:    q.Status,
+		TaskType:  q.TaskType,
+		Search:    q.Search,
+		SortBy:    strings.ToLower(strings.TrimSpace(q.SortBy)),
+		SortOrder: strings.ToLower(strings.TrimSpace(q.SortOrder)),
+		Page:      page,
+		Limit:     limit,
 	}
 
 	if q.Scope == "all" {
@@ -286,7 +289,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, canReadAll bool, q
 		filter.CreatedBy = &userID
 	}
 
-	rows, total, err := s.repo.ListTasks(ctx, filter)
+	rows, total, err := s.repo.ListTasks(ctx, &filter)
 	if err != nil {
 		return TaskListResponse{}, err
 	}

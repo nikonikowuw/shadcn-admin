@@ -44,11 +44,16 @@ export interface AsyncTaskListResponse {
   }
 }
 
+export type AsyncTaskSortBy = 'created_at'
+export type AsyncTaskSortOrder = 'asc' | 'desc'
+
 export interface AsyncTaskListParams {
   scope?: 'mine' | 'all'
   status?: AsyncTaskStatus | ''
   task_type?: string
   search?: string
+  sort_by?: AsyncTaskSortBy
+  sort_order?: AsyncTaskSortOrder
   page?: number
   limit?: number
 }
@@ -84,6 +89,8 @@ export function listTasks(
   if (params.status) sp.set('status', params.status)
   if (params.task_type) sp.set('task_type', params.task_type)
   if (params.search?.trim()) sp.set('search', params.search.trim())
+  if (params.sort_by) sp.set('sort_by', params.sort_by)
+  if (params.sort_order) sp.set('sort_order', params.sort_order)
   if (params.page) sp.set('page', String(params.page))
   if (params.limit) sp.set('limit', String(params.limit))
   const qs = sp.toString()

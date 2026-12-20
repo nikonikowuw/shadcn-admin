@@ -70,6 +70,8 @@ type TaskListQuery struct {
 	TaskType  string `form:"task_type" validate:"omitempty,max=100"`
 	Search    string `form:"search" validate:"omitempty,max=100"`
 	CreatedBy string `form:"created_by" validate:"omitempty,uuid"`
+	SortBy    string `form:"sort_by" validate:"omitempty,oneof=created_at"`
+	SortOrder string `form:"sort_order" validate:"omitempty,oneof=asc desc"`
 	Page      int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	Limit     int    `form:"limit" validate:"omitempty,min=1,max=100"`
 }
@@ -80,6 +82,8 @@ type TaskListFilter struct {
 	TaskType  string
 	Search    string
 	CreatedBy *uuid.UUID
+	SortBy    string
+	SortOrder string
 	Page      int
 	Limit     int
 }

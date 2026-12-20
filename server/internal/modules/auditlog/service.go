@@ -88,6 +88,8 @@ func (s *Service) ListOperationLogs(ctx context.Context, f *OperationLogFilter) 
 	f.Module = strings.TrimSpace(f.Module)
 	f.Method = strings.ToUpper(strings.TrimSpace(f.Method))
 	f.Status = strings.ToLower(strings.TrimSpace(f.Status))
+	f.SortBy = strings.ToLower(strings.TrimSpace(f.SortBy))
+	f.SortOrder = strings.ToLower(strings.TrimSpace(f.SortOrder))
 	tr, err := normalizeTimeRange(f.StartAt, f.EndAt)
 	if err != nil {
 		return OperationLogListResponse{}, err
@@ -134,6 +136,8 @@ func (s *Service) ListLoginLogs(ctx context.Context, f *LoginLogFilter) (LoginLo
 	f.Search = strings.TrimSpace(f.Search)
 	f.Event = strings.ToLower(strings.TrimSpace(f.Event))
 	f.Status = strings.ToLower(strings.TrimSpace(f.Status))
+	f.SortBy = strings.ToLower(strings.TrimSpace(f.SortBy))
+	f.SortOrder = strings.ToLower(strings.TrimSpace(f.SortOrder))
 	tr, err := normalizeTimeRange(f.StartAt, f.EndAt)
 	if err != nil {
 		return LoginLogListResponse{}, err

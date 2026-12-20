@@ -73,6 +73,10 @@ export interface PaginationMeta {
   page_size: number
 }
 
+export type SortOrder = 'asc' | 'desc'
+export type OperationLogSortBy = 'created_at' | 'latency_ms'
+export type LoginLogSortBy = 'created_at'
+
 export interface OperationLogListResponse {
   items: OperationLogItem[]
   pagination: PaginationMeta
@@ -229,6 +233,8 @@ export const systemApi = {
     status?: string
     start_at?: string
     end_at?: string
+    sort_by?: OperationLogSortBy
+    sort_order?: SortOrder
     page?: number
     limit?: number
   }) => {
@@ -239,6 +245,8 @@ export const systemApi = {
     if (params?.status) sp.set('status', params.status)
     if (params?.start_at) sp.set('start_at', params.start_at)
     if (params?.end_at) sp.set('end_at', params.end_at)
+    if (params?.sort_by) sp.set('sort_by', params.sort_by)
+    if (params?.sort_order) sp.set('sort_order', params.sort_order)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
     const qs = sp.toString()
@@ -252,6 +260,8 @@ export const systemApi = {
     status?: string
     start_at?: string
     end_at?: string
+    sort_by?: LoginLogSortBy
+    sort_order?: SortOrder
     page?: number
     limit?: number
   }) => {
@@ -261,6 +271,8 @@ export const systemApi = {
     if (params?.status) sp.set('status', params.status)
     if (params?.start_at) sp.set('start_at', params.start_at)
     if (params?.end_at) sp.set('end_at', params.end_at)
+    if (params?.sort_by) sp.set('sort_by', params.sort_by)
+    if (params?.sort_order) sp.set('sort_order', params.sort_order)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
     const qs = sp.toString()

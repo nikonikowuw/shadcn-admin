@@ -4,13 +4,13 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type PaginationState,
+  type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
 import { Eye } from 'lucide-react'
-import { type DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
@@ -28,8 +28,17 @@ import {
   DataTablePagination,
   DataTableToolbar,
 } from '@/components/data-table'
-import { systemApi, type LoginLogItem } from '../../api'
-import { statusBadgeClass, toUtcHalfOpenRange } from '../audit-log-meta'
+import {
+  systemApi,
+  type LoginLogItem,
+  type LoginLogSortBy,
+  type SortOrder,
+} from '../../api'
+import {
+  type AuditLogTimeRange,
+  statusBadgeClass,
+  toUtcHalfOpenRange,
+} from '../audit-log-meta'
 import { AuditLogDateRangeFilter } from './audit-log-date-range-filter'
 import { LoginLogDetailSheet } from './audit-log-detail-sheets'
 
@@ -87,8 +96,11 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined)
+  const [dateRange, setDateRange] = useState<AuditLogTimeRange | undefined>(
+    undefined
+  )
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [sorting, setSorting] = useState<SortingState>([])
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -110,6 +122,13 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
   const event = extractSingleFilterValue(columnFilters, 'event')
   const status = extractBinaryStatusFilter(columnFilters, 'status')
   const { start_at: startAt, end_at: endAt } = toUtcHalfOpenRange(dateRange)
+  const activeSort = sorting[0]
+  const sortBy = activeSort?.id as LoginLogSortBy | undefined
+  const sortOrder: SortOrder | undefined = activeSort
+    ? activeSort.desc
+      ? 'desc'
+      : 'asc'
+    : undefined
 
   const query = useQuery({
     queryKey: [
@@ -120,6 +139,8 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
       status,
       startAt,
       endAt,
+      sortBy ?? '',
+      sortOrder ?? '',
       pagination.pageIndex,
       pagination.pageSize,
     ],
@@ -130,6 +151,8 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
         status,
         start_at: startAt,
         end_at: endAt,
+        sort_by: sortBy,
+        sort_order: sortOrder,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
@@ -140,6 +163,7 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
   const columns: ColumnDef<LoginLogItem>[] = [
     {
       accessorKey: 'created_at',
+      enableSorting: true,
       meta: { label: t('system.auditLogs.columns.time') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -255,9 +279,20 @@ export function LoginLogsTable({ enabled = true }: { enabled?: boolean }) {
     columns,
     defaultColumn: { enableSorting: false },
     rowCount: query.data?.pagination.total ?? 0,
-    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    state: {
+      pagination,
+      globalFilter,
+      columnFilters,
+      columnVisibility,
+      sorting,
+    },
     manualPagination: true,
     manualFiltering: true,
+    manualSorting: true,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {

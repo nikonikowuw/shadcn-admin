@@ -176,8 +176,23 @@ func (r *Repo) ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key strin
 	return nil
 }
 
+// resolveTaskListOrder maps API sort_by/sort_order values onto static SQL
+// fragments matching idx_async_tasks_created_id and idx_async_tasks_created_by_created_at
+// in both forward (DESC) and backward (ASC) scan directions.
+func resolveTaskListOrder(sortBy, sortOrder string) string {
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "", "created_at":
+		if strings.EqualFold(strings.TrimSpace(sortOrder), "asc") {
+			return "created_at ASC, id ASC"
+		}
+		return "created_at DESC, id DESC"
+	default:
+		return "created_at DESC, id DESC"
+	}
+}
+
 // ListTasks returns paginated tasks matching optional filters.
-func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
+func (r *Repo) ListTasks(ctx context.Context, f *TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
 	wb := database.NewWhereBuilder()
 	if f.CreatedBy != nil {
 		wb.And("created_by = @created_by", "created_by", *f.CreatedBy)
@@ -203,6 +218,7 @@ func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.A
 
 	args["limit"] = f.Limit
 	args["offset"] = (f.Page - 1) * f.Limit
+	orderBy := resolveTaskListOrder(f.SortBy, f.SortOrder)
 	listSQL := fmt.Sprintf(`
 		SELECT
 			id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -211,9 +227,9 @@ func (r *Repo) ListTasks(ctx context.Context, f TaskListFilter) ([]asynctaskdb.A
 			created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at
 		FROM async_tasks
 		%s
-		ORDER BY created_at DESC, id DESC
+		ORDER BY %s
 		LIMIT @limit OFFSET @offset
-	`, whereSQL)
+	`, whereSQL, orderBy)
 
 	rows, err := r.pool.Query(ctx, listSQL, args)
 	if err != nil {

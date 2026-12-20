@@ -314,3 +314,47 @@ func TestHandlerAuthErrorsAndArtifactResponses(t *testing.T) {
 		}
 	})
 }
+
+func TestTaskListSortValidationAndOrder(t *testing.T) {
+	ownerID := uuid.New()
+	repo := &fakeTaskStore{}
+	svc := newTestService(repo, errNotExistArtifactStore{})
+	perms := &stubPermChecker{allow: false}
+	r := newTestRouter(ownerID, svc, nil, perms)
+
+	for _, rejected := range []string{"title", "status", "latency_ms"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tasks?sort_by="+rejected+"&sort_order=asc", nil))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("sort_by=%s: status = %d, want 422, body=%s", rejected, rec.Code, rec.Body.String())
+		}
+	}
+
+	badOrder := httptest.NewRecorder()
+	r.ServeHTTP(badOrder, httptest.NewRequest(http.MethodGet, "/tasks?sort_by=created_at&sort_order=sideways", nil))
+	if badOrder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid sort_order: status = %d, want 422, body=%s", badOrder.Code, badOrder.Body.String())
+	}
+
+	okRec := httptest.NewRecorder()
+	r.ServeHTTP(okRec, httptest.NewRequest(http.MethodGet, "/tasks?sort_by=created_at&sort_order=asc", nil))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("valid sort: status = %d, want 200, body=%s", okRec.Code, okRec.Body.String())
+	}
+
+	cases := []struct {
+		sortBy    string
+		sortOrder string
+		want      string
+	}{
+		{"", "", "created_at DESC, id DESC"},
+		{"created_at", "asc", "created_at ASC, id ASC"},
+		{"created_at", "desc", "created_at DESC, id DESC"},
+		{"status", "asc", "created_at DESC, id DESC"},
+	}
+	for _, tc := range cases {
+		if got := resolveTaskListOrder(tc.sortBy, tc.sortOrder); got != tc.want {
+			t.Errorf("resolveTaskListOrder(%q, %q) = %q, want %q", tc.sortBy, tc.sortOrder, got, tc.want)
+		}
+	}
+}

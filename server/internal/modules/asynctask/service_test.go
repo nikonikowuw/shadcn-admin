@@ -138,7 +138,7 @@ func (f *fakeTaskStore) ClearExpiredArtifact(_ context.Context, _ uuid.UUID, key
 	return nil
 }
 
-func (f *fakeTaskStore) ListTasks(_ context.Context, _ TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
+func (f *fakeTaskStore) ListTasks(_ context.Context, _ *TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
 	return nil, 0, nil
 }
 

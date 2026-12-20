@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type PaginationState,
+  type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -54,6 +55,8 @@ import { usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import {
   type AsyncTaskDTO,
+  type AsyncTaskSortBy,
+  type AsyncTaskSortOrder,
   type AsyncTaskStatus,
   cancelTask,
   downloadTaskArtifact,
@@ -136,6 +139,7 @@ export function SystemTasksPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [sorting, setSorting] = useState<SortingState>([])
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -157,6 +161,13 @@ export function SystemTasksPage() {
 
   const effectiveScope = canReadAll ? scope : 'mine'
   const statusFilter = extractSingleFilterValue(columnFilters, 'status')
+  const activeSort = sorting[0]
+  const sortBy = activeSort?.id as AsyncTaskSortBy | undefined
+  const sortOrder: AsyncTaskSortOrder | undefined = activeSort
+    ? activeSort.desc
+      ? 'desc'
+      : 'asc'
+    : undefined
 
   const tasksQuery = useQuery({
     queryKey: [
@@ -166,6 +177,8 @@ export function SystemTasksPage() {
         scope: effectiveScope,
         status: statusFilter ?? '',
         search: debouncedSearch,
+        sort_by: sortBy ?? '',
+        sort_order: sortOrder ?? '',
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       },
@@ -175,6 +188,8 @@ export function SystemTasksPage() {
         scope: effectiveScope,
         status: (statusFilter as AsyncTaskStatus | undefined) ?? '',
         search: debouncedSearch || undefined,
+        sort_by: sortBy,
+        sort_order: sortOrder,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
@@ -322,6 +337,7 @@ export function SystemTasksPage() {
     },
     {
       accessorKey: 'created_at',
+      enableSorting: true,
       meta: { label: t('system.common.createdAt') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -396,9 +412,20 @@ export function SystemTasksPage() {
     columns,
     defaultColumn: { enableSorting: false },
     rowCount: tasksQuery.data?.pagination.total ?? 0,
-    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    state: {
+      pagination,
+      globalFilter,
+      columnFilters,
+      columnVisibility,
+      sorting,
+    },
     manualPagination: true,
     manualFiltering: true,
+    manualSorting: true,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {

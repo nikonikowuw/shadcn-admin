@@ -387,4 +387,62 @@ describe('SystemAuditLogsPage', () => {
       )
     )
   })
+
+  it('sends server-side sort_by and sort_order for operation and login logs', async () => {
+    authState.permissions = ['audit_log:read']
+    const queryClient = createTestQueryClient()
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemAuditLogsPage />
+      </QueryClientProvider>
+    )
+    await expect.element(screen.getByText('/api/v1/users')).toBeInTheDocument()
+
+    // Sort operation logs by latency_ms descending (slow requests first).
+    await userEvent.click(screen.getByRole('button', { name: 'Latency' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Desc' }))
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sort_by: 'latency_ms',
+          sort_order: 'desc',
+          page: 1,
+        })
+      )
+    )
+
+    // Sort operation logs by created_at ascending.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Time', exact: true })
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Asc' }))
+    await vi.waitFor(() =>
+      expect(listOperationLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sort_by: 'created_at',
+          sort_order: 'asc',
+          page: 1,
+        })
+      )
+    )
+
+    // Switch to login logs tab and sort by created_at ascending.
+    await userEvent.click(screen.getByRole('tab', { name: 'Login Logs' }))
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Time', exact: true })
+    )
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Asc' }))
+    await vi.waitFor(() =>
+      expect(listLoginLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sort_by: 'created_at',
+          sort_order: 'asc',
+          page: 1,
+        })
+      )
+    )
+  })
 })

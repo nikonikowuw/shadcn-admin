@@ -3,6 +3,7 @@ package auditlog
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -61,6 +62,39 @@ func (r *Repo) GetOperationLogByID(ctx context.Context, id uuid.UUID) (Operation
 	}, nil
 }
 
+// resolveOperationLogOrder maps API sort_by/sort_order values onto static SQL
+// fragments matching idx_operation_logs_created_id and idx_operation_logs_latency_created_id
+// in both forward (DESC) and backward (ASC) B-Tree scan directions.
+func resolveOperationLogOrder(sortBy, sortOrder string) string {
+	isAsc := strings.EqualFold(strings.TrimSpace(sortOrder), "asc")
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "latency_ms":
+		if isAsc {
+			return "latency_ms ASC, created_at ASC, id ASC"
+		}
+		return "latency_ms DESC, created_at DESC, id DESC"
+	default:
+		if isAsc {
+			return "created_at ASC, id ASC"
+		}
+		return "created_at DESC, id DESC"
+	}
+}
+
+// resolveLoginLogOrder maps API sort_by/sort_order values onto static SQL
+// fragments matching idx_login_logs_created_id in both scan directions.
+func resolveLoginLogOrder(sortBy, sortOrder string) string {
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "", "created_at":
+		if strings.EqualFold(strings.TrimSpace(sortOrder), "asc") {
+			return "created_at ASC, id ASC"
+		}
+		return "created_at DESC, id DESC"
+	default:
+		return "created_at DESC, id DESC"
+	}
+}
+
 // ListOperationLogs returns paginated operation logs matching optional filters.
 func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]OperationLogDTO, int64, error) {
 	wb := buildOperationLogWhere(f)
@@ -75,6 +109,7 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 
 	args["limit"] = f.Limit
 	args["offset"] = (f.Page - 1) * f.Limit
+	orderBy := resolveOperationLogOrder(f.SortBy, f.SortOrder)
 	listSQL := fmt.Sprintf(`
 		SELECT
 			id, request_id, user_id, user_role, actor_email, module, action, method, path,
@@ -82,9 +117,9 @@ func (r *Repo) ListOperationLogs(ctx context.Context, f *OperationLogFilter) ([]
 			error_message, created_at
 		FROM operation_logs
 		%s
-		ORDER BY created_at DESC, id DESC
+		ORDER BY %s
 		LIMIT @limit OFFSET @offset
-	`, whereSQL)
+	`, whereSQL, orderBy)
 
 	rows, err := r.pool.Query(ctx, listSQL, args)
 	if err != nil {
@@ -256,15 +291,16 @@ func (r *Repo) ListLoginLogs(ctx context.Context, f *LoginLogFilter) ([]LoginLog
 
 	args["limit"] = f.Limit
 	args["offset"] = (f.Page - 1) * f.Limit
+	orderBy := resolveLoginLogOrder(f.SortBy, f.SortOrder)
 	listSQL := fmt.Sprintf(`
 		SELECT
 			id, request_id, user_id, email, event, status,
 			client_ip, user_agent, fail_reason, created_at
 		FROM login_logs
 		%s
-		ORDER BY created_at DESC, id DESC
+		ORDER BY %s
 		LIMIT @limit OFFSET @offset
-	`, whereSQL)
+	`, whereSQL, orderBy)
 
 	rows, err := r.pool.Query(ctx, listSQL, args)
 	if err != nil {

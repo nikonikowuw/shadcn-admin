@@ -4,13 +4,13 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type PaginationState,
+  type SortingState,
   type VisibilityState,
   flexRender,
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
 import { Eye } from 'lucide-react'
-import { type DateRange } from 'react-day-picker'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime } from '@/lib/datetime'
 import { Badge } from '@/components/ui/badge'
@@ -28,9 +28,15 @@ import {
   DataTablePagination,
   DataTableToolbar,
 } from '@/components/data-table'
-import { systemApi, type OperationLogItem } from '../../api'
+import {
+  systemApi,
+  type OperationLogItem,
+  type OperationLogSortBy,
+  type SortOrder,
+} from '../../api'
 import {
   AUDIT_MODULE_KEYS,
+  type AuditLogTimeRange,
   getModuleLabel,
   httpStatusBadgeClass,
   methodBadgeClass,
@@ -110,8 +116,11 @@ export function OperationLogsTable({
   const [globalFilter, setGlobalFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined)
+  const [dateRange, setDateRange] = useState<AuditLogTimeRange | undefined>(
+    undefined
+  )
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
+  const [sorting, setSorting] = useState<SortingState>([])
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -134,6 +143,13 @@ export function OperationLogsTable({
   const method = extractSingleFilterValue(columnFilters, 'method')
   const status = extractBinaryStatusFilter(columnFilters, 'status_code')
   const { start_at: startAt, end_at: endAt } = toUtcHalfOpenRange(dateRange)
+  const activeSort = sorting[0]
+  const sortBy = activeSort?.id as OperationLogSortBy | undefined
+  const sortOrder: SortOrder | undefined = activeSort
+    ? activeSort.desc
+      ? 'desc'
+      : 'asc'
+    : undefined
 
   useEffect(() => {
     onFiltersChange?.({
@@ -156,6 +172,8 @@ export function OperationLogsTable({
       status,
       startAt,
       endAt,
+      sortBy ?? '',
+      sortOrder ?? '',
       pagination.pageIndex,
       pagination.pageSize,
     ],
@@ -167,6 +185,8 @@ export function OperationLogsTable({
         status,
         start_at: startAt,
         end_at: endAt,
+        sort_by: sortBy,
+        sort_order: sortOrder,
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize,
       }),
@@ -177,6 +197,7 @@ export function OperationLogsTable({
   const columns: ColumnDef<OperationLogItem>[] = [
     {
       accessorKey: 'created_at',
+      enableSorting: true,
       meta: { label: t('system.auditLogs.columns.time') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -255,6 +276,7 @@ export function OperationLogsTable({
     },
     {
       accessorKey: 'latency_ms',
+      enableSorting: true,
       meta: { label: t('system.auditLogs.columns.latency') },
       header: ({ column }) => (
         <DataTableColumnHeader
@@ -305,9 +327,20 @@ export function OperationLogsTable({
     columns,
     defaultColumn: { enableSorting: false },
     rowCount: query.data?.pagination.total ?? 0,
-    state: { pagination, globalFilter, columnFilters, columnVisibility },
+    state: {
+      pagination,
+      globalFilter,
+      columnFilters,
+      columnVisibility,
+      sorting,
+    },
     manualPagination: true,
     manualFiltering: true,
+    manualSorting: true,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
+    },
     onPaginationChange: setPagination,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
