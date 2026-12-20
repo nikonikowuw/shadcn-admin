@@ -42,8 +42,8 @@
 - **时间显示规范**：
   - 统一通过 `web/src/lib/datetime.ts` 的 `formatDateTime` 渲染后端 UTC 时间，基于 `Intl.DateTimeFormat` 自动适配客户端浏览器时区与当前 `i18n` 语言。
 - **动态运行策略表单与公开参数边界**：
-  - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威。设置、注册、修改密码、管理员创建用户与重置密码表单均按 Unicode 码点计算密码长度（`Array.from(value).length`），与 Go `utf8.RuneCountInString` 对齐，并复用复杂度规则提示（上限统一 `72`）。
-  - `/system/configs` 在保留通用 `parameters` KV 表与 `auth` Tab 的基础上，新增结构化 `policies` Tab（`PolicySettings`）：按安全策略、存储与任务策略、数据保留策略分卡片保存；每张卡片通过单次原子 `PUT /api/v1/configs/batch` 提交，由后端在事务提交前统一校验跨字段约束。
+  - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`site.logo_url`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威。`site.logo_url` 仅接受服务端派生的 `/api/v1/configs/public/logo...` 受控路径，由统一 `<BrandLogo />` 渲染并在加载失败时回退内置 `<Logo />`，同时由 `PublicConfigTitleSync` 同步/还原浏览器 `<link rel="icon">`。设置、注册、修改密码、管理员创建用户与重置密码表单均按 Unicode 码点计算密码长度（`Array.from(value).length`），与 Go `utf8.RuneCountInString` 对齐，并复用复杂度规则提示（上限统一 `72`）。
+  - `/system/configs` 在保留通用 `parameters` KV 表与 `auth` Tab 的基础上，提供 `branding` Tab（`BrandingSettings`：站点名称保存 + 自定义 Logo 上传/预览/恢复默认）与结构化 `policies` Tab（`PolicySettings`）：按安全策略、存储与任务策略、数据保留策略分卡片保存；每张卡片通过单次原子 `PUT /api/v1/configs/batch` 提交，由后端在事务提交前统一校验跨字段约束。
 
 ## 5. 表单校验策略（约定）
 

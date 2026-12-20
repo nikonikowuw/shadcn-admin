@@ -287,6 +287,7 @@
     "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
     "tabs": {
       "parameters": "Parameters",
+      "branding": "Site Branding",
       "policies": "Policies",
       "auth": "Auth & OAuth"
     },
@@ -324,6 +325,26 @@
       "number": "Number",
       "boolean": "Boolean",
       "json": "JSON"
+    },
+    "branding": {
+      "logoTitle": "Site Logo",
+      "logoDescription": "Customize the brand icon shown on the sign-in screen, sidebar, and browser favicon without rebuilding.",
+      "logoHint": "Supports PNG, WebP, JPEG, or GIF (transparent square image recommended). SVG is blocked for XSS protection.",
+      "statusCustom": "Custom",
+      "statusDefault": "Built-in Default",
+      "uploadLogo": "Upload Logo",
+      "replaceLogo": "Replace Logo",
+      "resetLogo": "Reset to Default",
+      "logoUploaded": "Site logo updated",
+      "logoReset": "Restored built-in default logo",
+      "siteNameTitle": "Site Name",
+      "siteNameDescription": "Displayed in the browser tab title, sign-in header, and sidebar workspace badge.",
+      "siteNameLabel": "Display Name",
+      "siteNamePlaceholder": "Enter site or workspace name",
+      "siteNameHint": "Corresponds to public parameter site.name and takes effect immediately.",
+      "siteNameRequired": "Please enter a site display name.",
+      "siteNameMax": "Site display name must be at most 80 characters.",
+      "nameSaved": "Site name updated"
     },
     "validation": {
       "keyRequired": "Please enter a parameter key.",
@@ -542,6 +563,7 @@
     },
     "category": {
       "avatar": "Avatar",
+      "branding": "Branding",
       "import": "Import",
       "export": "Export",
       "attachment": "Attachment"

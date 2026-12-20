@@ -94,6 +94,7 @@ const SAFE_PREVIEW_MIMES = new Set([
 const CATEGORY_FILTER_VALUES: FileCategory[] = [
   'attachment',
   'avatar',
+  'branding',
   'import',
   'export',
 ]
@@ -105,6 +106,8 @@ function categoryBadgeClass(category: FileCategory): string {
   switch (category) {
     case 'avatar':
       return 'border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+    case 'branding':
+      return 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300'
     case 'import':
       return 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300'
     case 'export':
@@ -506,6 +509,7 @@ export function SystemFilesPage() {
     getRowId: (row) => row.id,
     enableRowSelection: (row) =>
       row.original.category !== 'avatar' &&
+      row.original.category !== 'branding' &&
       (canManage ||
         (!!currentUserId && row.original.uploaded_by === currentUserId)),
     state: {

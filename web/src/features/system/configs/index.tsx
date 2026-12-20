@@ -48,8 +48,13 @@ import { Main } from '@/components/layout/main'
 import { PermissionGuard, usePermission } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { ForbiddenError } from '@/features/errors/forbidden'
-import { type SysConfigItem, sysconfigApi } from '../sysconfig-api'
+import {
+  MANAGED_SITE_LOGO_KEYS,
+  type SysConfigItem,
+  sysconfigApi,
+} from '../sysconfig-api'
 import { AuthOAuthSettings } from './components/auth-oauth-settings'
+import { BrandingSettings } from './components/branding-settings'
 import { ConfigDialog } from './components/config-dialog'
 import { PolicySettings } from './components/policy-settings'
 import {
@@ -68,7 +73,7 @@ export function SystemConfigsPage() {
   const canDelete = usePermission('config:delete')
 
   const [activeTab, setActiveTab] = useState<
-    'parameters' | 'policies' | 'auth'
+    'parameters' | 'branding' | 'policies' | 'auth'
   >('parameters')
   const [globalFilter, setGlobalFilter] = useState('')
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
@@ -270,8 +275,12 @@ export function SystemConfigsPage() {
             id: 'actions',
             cell: ({ row }) => {
               const item = row.original
+              const isManagedLogo = MANAGED_SITE_LOGO_KEYS.has(
+                item.key.toLowerCase()
+              )
+              const canEditRow = canUpdate && !isManagedLogo
               const canDeleteRow = canDelete && !item.is_system
-              if (!canUpdate && !canDeleteRow) return null
+              if (!canEditRow && !canDeleteRow) return null
               return (
                 <div className='flex justify-end'>
                   <DropdownMenu modal={false}>
@@ -284,7 +293,7 @@ export function SystemConfigsPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align='end' className='w-[160px]'>
-                      {canUpdate ? (
+                      {canEditRow ? (
                         <DropdownMenuItem onClick={() => setEditTarget(item)}>
                           <Pencil className='mr-2 h-4 w-4' />
                           {t('system.common.edit')}
@@ -292,7 +301,7 @@ export function SystemConfigsPage() {
                       ) : null}
                       {canDeleteRow ? (
                         <>
-                          {canUpdate && <DropdownMenuSeparator />}
+                          {canEditRow && <DropdownMenuSeparator />}
                           <DropdownMenuItem
                             className='text-destructive focus:text-destructive'
                             onClick={() => setDeleteTarget(item)}
@@ -373,13 +382,16 @@ export function SystemConfigsPage() {
         <Tabs
           value={activeTab}
           onValueChange={(val) =>
-            setActiveTab(val as 'parameters' | 'policies' | 'auth')
+            setActiveTab(val as 'parameters' | 'branding' | 'policies' | 'auth')
           }
           className='flex flex-1 flex-col gap-4'
         >
           <TabsList className='w-fit'>
             <TabsTrigger value='parameters'>
               {t('system.configs.tabs.parameters')}
+            </TabsTrigger>
+            <TabsTrigger value='branding'>
+              {t('system.configs.tabs.branding')}
             </TabsTrigger>
             <TabsTrigger value='policies'>
               {t('system.configs.tabs.policies')}
@@ -468,6 +480,10 @@ export function SystemConfigsPage() {
             </div>
 
             <DataTablePagination table={table} className='mt-auto' />
+          </TabsContent>
+
+          <TabsContent value='branding'>
+            <BrandingSettings configs={items} />
           </TabsContent>
 
           <TabsContent value='policies'>

@@ -287,6 +287,7 @@
     "description": "维护动态 KV 运行参数、功能开关与公开站点配置。",
     "tabs": {
       "parameters": "系统参数",
+      "branding": "站点品牌",
       "policies": "安全与运行策略",
       "auth": "登录与 OAuth"
     },
@@ -324,6 +325,26 @@
       "number": "数值",
       "boolean": "布尔",
       "json": "JSON"
+    },
+    "branding": {
+      "logoTitle": "站点 Logo",
+      "logoDescription": "无需重新构建，动态替换登录页、侧边栏顶部及浏览器 Favicon 图标。",
+      "logoHint": "支持 PNG、WebP、JPEG 或 GIF（推荐正方形透明背景图）；出于 XSS 安全防护禁止上传 SVG。",
+      "statusCustom": "自定义",
+      "statusDefault": "系统默认",
+      "uploadLogo": "上传 Logo",
+      "replaceLogo": "替换 Logo",
+      "resetLogo": "恢复默认",
+      "logoUploaded": "站点 Logo 已更新",
+      "logoReset": "已恢复系统默认 Logo",
+      "siteNameTitle": "站点名称",
+      "siteNameDescription": "显示于浏览器标签页标题、登录页顶部及侧边栏品牌区。",
+      "siteNameLabel": "站点显示名称",
+      "siteNamePlaceholder": "请输入站点或工作区名称",
+      "siteNameHint": "对应公开参数 site.name，保存后全站实时生效。",
+      "siteNameRequired": "请输入站点显示名称。",
+      "siteNameMax": "站点显示名称不能超过 80 个字符。",
+      "nameSaved": "站点名称已更新"
     },
     "validation": {
       "keyRequired": "请输入参数键。",
@@ -542,6 +563,7 @@
     },
     "category": {
       "avatar": "头像",
+      "branding": "品牌资产",
       "import": "导入",
       "export": "导出",
       "attachment": "附件"

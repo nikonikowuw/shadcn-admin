@@ -1,7 +1,12 @@
 import { apiFetchResponse, apiRequest, type ApiUser } from '@/lib/api-client'
 
-export type FileCategory = 'avatar' | 'import' | 'export' | 'attachment'
-export type UploadFileCategory = Exclude<FileCategory, 'avatar'>
+export type FileCategory =
+  | 'avatar'
+  | 'branding'
+  | 'import'
+  | 'export'
+  | 'attachment'
+export type UploadFileCategory = Exclude<FileCategory, 'avatar' | 'branding'>
 export type FileVisibility = 'private' | 'authenticated'
 
 export interface StoredFileDTO {
