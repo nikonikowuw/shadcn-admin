@@ -218,6 +218,7 @@ func buildBaseConfigs(ctx context.Context, log *slog.Logger, defaults seedDefaul
 
 	configs := []seedConfig{
 		{key: "site.name", value: "Tianshu", valueType: "string", groupName: "general", description: "Workspace display name", isPublic: true},
+		{key: "site.logo_file_id", value: "", valueType: "string", groupName: "general", description: "Managed file ID for the custom site logo", isPublic: false},
 		{key: "security.password_min_length", value: "8", valueType: "number", groupName: "security", description: "Minimum password length policy", isPublic: true},
 		{key: "security.password_require_uppercase", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one uppercase letter in passwords", isPublic: true},
 		{key: "security.password_require_lowercase", value: "false", valueType: "boolean", groupName: "security", description: "Require at least one lowercase letter in passwords", isPublic: true},

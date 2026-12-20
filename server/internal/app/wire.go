@@ -103,7 +103,7 @@ func wire(
 	dashboardHandler := dashboard.NewHandler(dashboardSvc, ident.authSvc, res, authMW, ident.permAnyMW)
 
 	sysconfigRepo := sysconfig.NewRepo(pool)
-	sysconfigSvc := sysconfig.NewService(sysconfigRepo)
+	sysconfigSvc := sysconfig.NewService(sysconfigRepo).WithLogoManager(brandingLogoAdapter{svc: storageSvc})
 	sysconfigHandler := sysconfig.NewHandler(sysconfigSvc, res, authMW, ident.permMW)
 
 	policyAdapter := sysconfigPolicy{svc: sysconfigSvc, cfg: cfg, log: log}

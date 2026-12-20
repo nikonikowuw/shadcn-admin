@@ -80,6 +80,56 @@ func (a avatarStorageAdapter) SoftDeleteAvatar(ctx context.Context, fileID uuid.
 	a.svc.SoftDeleteByIDBestEffort(ctx, fileID)
 }
 
+// brandingLogoAdapter bridges sysconfig's narrow LogoManager contract to the storage module.
+type brandingLogoAdapter struct {
+	svc *storage.Service
+}
+
+func (a brandingLogoAdapter) UploadLogo(ctx context.Context, actorID uuid.UUID, filename string, r io.Reader) (uuid.UUID, error) {
+	var ownerID *uuid.UUID
+	if actorID != uuid.Nil {
+		id := actorID
+		ownerID = &id
+	}
+	dto, err := a.svc.Upload(ctx, &storage.UploadParams{
+		Category:     storage.CategoryBranding,
+		OriginalName: filename,
+		BizType:      "site_logo",
+		BizID:        "default",
+		UploadedBy:   ownerID,
+	}, r)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return dto.ID, nil
+}
+
+func (a brandingLogoAdapter) OpenLogo(ctx context.Context, fileID uuid.UUID) (sysconfig.SiteLogoStream, error) {
+	dl, err := a.svc.OpenBrandingAsset(ctx, fileID)
+	if err != nil {
+		return sysconfig.SiteLogoStream{}, err
+	}
+	return sysconfig.SiteLogoStream{
+		FileID:       dl.File.ID,
+		OriginalName: dl.File.OriginalName,
+		MIMEType:     dl.File.MIMEType,
+		SizeBytes:    dl.File.SizeBytes,
+		SHA256:       dl.File.SHA256,
+		Reader:       dl.Reader,
+	}, nil
+}
+
+func (a brandingLogoAdapter) MaxLogoBytes(ctx context.Context) int64 {
+	if pol, ok := a.svc.PolicyForContext(ctx, storage.CategoryBranding); ok {
+		return pol.MaxBytes
+	}
+	return 2 << 20
+}
+
+func (a brandingLogoAdapter) SoftDeleteLogo(ctx context.Context, fileID uuid.UUID) {
+	a.svc.SoftDeleteByIDBestEffort(ctx, fileID)
+}
+
 // sysconfigPolicy adapts runtime sysconfig entries to auth, user, storage,
 // asynctask, auditlog, and notification policy readers.
 type sysconfigPolicy struct {
