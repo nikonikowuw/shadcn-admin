@@ -3,6 +3,7 @@ package asynctask
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -123,6 +124,21 @@ func (r *Repo) MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode strin
 	return row, nil
 }
 
+// ReserveTaskArtifact records an artifact key before the worker begins its object-store write.
+func (r *Repo) ReserveTaskArtifact(ctx context.Context, id uuid.UUID, key string) error {
+	rows, err := r.queries.ReserveTaskArtifact(ctx, asynctaskdb.ReserveTaskArtifactParams{
+		ID:          id,
+		ArtifactKey: &key,
+	})
+	if err != nil {
+		return database.MapError(err)
+	}
+	if rows != 1 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 // MarkTaskCancelled marks a task cancelled.
 func (r *Repo) MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.MarkTaskCancelled(ctx, asynctaskdb.MarkTaskCancelledParams{
@@ -153,11 +169,11 @@ func (r *Repo) ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctask
 	return row, nil
 }
 
-// ListExpiredArtifacts returns up to limit expired artifacts awaiting deletion.
+// ListExpiredArtifacts returns up to limit expired artifacts and stale terminal intents.
 func (r *Repo) ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error) {
 	rows, err := r.queries.ListExpiredArtifacts(ctx, asynctaskdb.ListExpiredArtifactsParams{
-		ArtifactExpiresAt: &now,
-		Limit:             limit,
+		Cutoff:     now,
+		BatchLimit: limit,
 	})
 	if err != nil {
 		return nil, database.MapError(err)
@@ -165,7 +181,7 @@ func (r *Repo) ListExpiredArtifacts(ctx context.Context, now time.Time, limit in
 	return rows, nil
 }
 
-// ClearExpiredArtifact nulls artifact_key after the underlying file has been removed.
+// ClearExpiredArtifact nulls artifact_key after the underlying succeeded artifact was removed.
 func (r *Repo) ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key string) error {
 	if err := r.queries.ClearExpiredArtifact(ctx, asynctaskdb.ClearExpiredArtifactParams{
 		ID:          id,
@@ -174,6 +190,56 @@ func (r *Repo) ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key strin
 		return database.MapError(err)
 	}
 	return nil
+}
+
+// CleanupTerminalArtifact locks and rechecks a stale terminal intent before deleting its object.
+func (r *Repo) CleanupTerminalArtifact(ctx context.Context, id uuid.UUID, key string, cutoff time.Time, deleteArtifact func(context.Context) error) (bool, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancelRollback()
+	defer func() {
+		if rbErr := tx.Rollback(rollbackCtx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+			return
+		}
+	}()
+
+	queries := r.queries.WithTx(tx)
+	row, err := queries.GetTerminalArtifactForCleanup(ctx, asynctaskdb.GetTerminalArtifactForCleanupParams{
+		ID:     id,
+		Cutoff: cutoff,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, database.MapError(err)
+	}
+	if row.ArtifactKey == nil || *row.ArtifactKey != key {
+		return false, nil
+	}
+
+	// Keep retry/reset behind the row lock until object deletion and intent clearing commit.
+	if delErr := deleteArtifact(ctx); delErr != nil {
+		return false, delErr
+	}
+	rows, err := queries.ClearTerminalArtifact(ctx, asynctaskdb.ClearTerminalArtifactParams{
+		ID:          id,
+		ArtifactKey: &key,
+		Cutoff:      cutoff,
+	})
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	if rows != 1 {
+		return false, fmt.Errorf("clear terminal artifact intent: expected one updated row, got %d", rows)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, database.MapError(err)
+	}
+	return true, nil
 }
 
 // resolveTaskListOrder maps API sort_by/sort_order values onto static SQL

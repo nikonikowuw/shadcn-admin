@@ -66,10 +66,12 @@ type taskStore interface {
 	MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
 	MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
 	MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error)
+	ReserveTaskArtifact(ctx context.Context, id uuid.UUID, key string) error
 	RequestCancelTask(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error)
 	ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctaskdb.ResetTaskForRetryParams) (asynctaskdb.AsyncTask, error)
 	ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error)
 	ClearExpiredArtifact(ctx context.Context, id uuid.UUID, key string) error
+	CleanupTerminalArtifact(ctx context.Context, id uuid.UUID, key string, cutoff time.Time, deleteArtifact func(context.Context) error) (bool, error)
 	ListTasks(ctx context.Context, f *TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error)
 	Notify(ctx context.Context, ev *Event) error
 	NotifyTx(ctx context.Context, tx pgx.Tx, ev *Event) error
@@ -159,6 +161,14 @@ func (s *Service) RegisterRetryBuilder(taskType string, builder RetryBuilder) {
 // ArtifactStore returns the configured binary artifact storage backend.
 func (s *Service) ArtifactStore() ArtifactStore {
 	return s.store
+}
+
+// ReserveArtifact records the deterministic object key before a worker writes the object.
+func (s *Service) ReserveArtifact(ctx context.Context, taskID uuid.UUID, key string) error {
+	if strings.TrimSpace(key) == "" {
+		return newInvalidStateError("artifact key is required")
+	}
+	return s.repo.ReserveTaskArtifact(ctx, taskID, key)
 }
 
 // Enqueue creates an async_tasks row and its linked River job in a single transaction.
@@ -457,8 +467,8 @@ func (s *Service) openArtifactForUser(ctx context.Context, userID uuid.UUID, can
 	if err != nil {
 		return ArtifactDownload{}, err
 	}
-	if row.ArtifactName == nil || row.ArtifactKey == nil {
-		if row.ArtifactExpiresAt != nil && row.ArtifactExpiresAt.Before(time.Now().UTC()) {
+	if !taskArtifactReady(&row) {
+		if row.Status == StatusSucceeded && row.ArtifactExpiresAt != nil && row.ArtifactExpiresAt.Before(time.Now().UTC()) {
 			return ArtifactDownload{}, newArtifactExpiredError()
 		}
 		return ArtifactDownload{}, apperr.NotFound(CodeArtifactNotFound, "artifact not found")
@@ -530,11 +540,16 @@ func (s *Service) CleanupArtifactsWorker(interval time.Duration) func(ctx contex
 	}
 }
 
-const expiredArtifactBatchSize = 100
+const (
+	expiredArtifactBatchSize       = 100
+	terminalArtifactIntentGrace    = 24 * time.Hour
+	terminalArtifactCleanupTimeout = 15 * time.Second
+)
 
 func (s *Service) cleanupExpiredArtifacts(ctx context.Context) {
 	for ctx.Err() == nil {
-		rows, err := s.repo.ListExpiredArtifacts(ctx, time.Now().UTC(), expiredArtifactBatchSize)
+		now := time.Now().UTC()
+		rows, err := s.repo.ListExpiredArtifacts(ctx, now, expiredArtifactBatchSize)
 		if err != nil {
 			s.log.WarnContext(ctx, "list expired artifacts failed", slog.Any("error", err))
 			return
@@ -549,6 +564,25 @@ func (s *Service) cleanupExpiredArtifacts(ctx context.Context) {
 				continue
 			}
 			key := *row.ArtifactKey
+			if row.IsTerminal {
+				cleanupCtx, cancel := context.WithTimeout(ctx, terminalArtifactCleanupTimeout)
+				removed, deleteErr := s.repo.CleanupTerminalArtifact(
+					cleanupCtx,
+					row.ID,
+					key,
+					now.Add(-terminalArtifactIntentGrace),
+					func(deleteCtx context.Context) error { return s.store.Delete(deleteCtx, key) },
+				)
+				cancel()
+				if deleteErr != nil {
+					s.log.WarnContext(ctx, "delete terminal artifact intent failed", slog.String("task_id", row.ID.String()), slog.Any("error", deleteErr))
+					continue
+				}
+				if removed {
+					cleared++
+				}
+				continue
+			}
 			if err := s.store.Delete(ctx, key); err != nil {
 				s.log.WarnContext(ctx, "delete expired artifact failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
 				continue
@@ -589,7 +623,7 @@ func (s *Service) emitRowEvent(ctx context.Context, row *asynctaskdb.AsyncTask) 
 			row.TaskType,
 			row.Title,
 			row.Status,
-			row.ArtifactKey != nil && *row.ArtifactKey != "",
+			taskArtifactReady(row),
 			errCode,
 		)
 	}
@@ -604,8 +638,19 @@ func (s *Service) translateCode(locale, code string) string {
 
 func (s *Service) toDTO(row *asynctaskdb.AsyncTask, locale string) TaskDTO {
 	now := time.Now().UTC()
-	expired := row.ArtifactExpiresAt != nil && row.ArtifactExpiresAt.Before(now)
-	hasArtifact := row.ArtifactKey != nil && *row.ArtifactKey != "" && !expired
+	artifactReady := taskArtifactReady(row)
+	expired := artifactReady && row.ArtifactExpiresAt.Before(now)
+	hasArtifact := artifactReady && !expired
+
+	var artifactName, artifactMime *string
+	var artifactSize *int64
+	var artifactExpiresAt *time.Time
+	if artifactReady {
+		artifactName = row.ArtifactName
+		artifactMime = row.ArtifactMime
+		artifactSize = row.ArtifactSize
+		artifactExpiresAt = row.ArtifactExpiresAt
+	}
 
 	var errMsg string
 	if row.ErrorCode != nil && *row.ErrorCode != "" {
@@ -632,10 +677,10 @@ func (s *Service) toDTO(row *asynctaskdb.AsyncTask, locale string) TaskDTO {
 		Attempt:           row.Attempt,
 		MaxAttempts:       row.MaxAttempts,
 		HasArtifact:       hasArtifact,
-		ArtifactName:      row.ArtifactName,
-		ArtifactMime:      row.ArtifactMime,
-		ArtifactSize:      row.ArtifactSize,
-		ArtifactExpiresAt: row.ArtifactExpiresAt,
+		ArtifactName:      artifactName,
+		ArtifactMime:      artifactMime,
+		ArtifactSize:      artifactSize,
+		ArtifactExpiresAt: artifactExpiresAt,
 		ArtifactExpired:   expired,
 		CreatedBy:         row.CreatedBy,
 		CancelRequested:   row.CancelRequestedAt != nil,
@@ -654,8 +699,16 @@ func isNotFound(err error) bool {
 	return errors.As(err, &appErr) && appErr.Code == apperr.CodeNotFound
 }
 
+func taskArtifactReady(row *asynctaskdb.AsyncTask) bool {
+	return row.Status == StatusSucceeded &&
+		row.ArtifactName != nil && strings.TrimSpace(*row.ArtifactName) != "" &&
+		row.ArtifactKey != nil && strings.TrimSpace(*row.ArtifactKey) != "" &&
+		row.ArtifactMime != nil && strings.TrimSpace(*row.ArtifactMime) != "" &&
+		row.ArtifactSize != nil &&
+		row.ArtifactExpiresAt != nil
+}
+
 func eventFromRow(row *asynctaskdb.AsyncTask) Event {
-	hasArtifact := row.ArtifactKey != nil && *row.ArtifactKey != ""
 	return Event{
 		ID:              row.ID,
 		TaskType:        row.TaskType,
@@ -663,7 +716,7 @@ func eventFromRow(row *asynctaskdb.AsyncTask) Event {
 		Progress:        row.Progress,
 		Stage:           row.Stage,
 		ErrorCode:       row.ErrorCode,
-		HasArtifact:     hasArtifact,
+		HasArtifact:     taskArtifactReady(row),
 		CancelRequested: row.CancelRequestedAt != nil,
 		CreatedBy:       row.CreatedBy,
 		UpdatedAt:       row.UpdatedAt,

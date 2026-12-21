@@ -19,9 +19,10 @@ type ArtifactMeta struct {
 
 // ArtifactStore abstracts binary storage for generated task artifacts.
 // Swapping the default local disk implementation for object storage (e.g. S3)
-// only requires implementing these three methods.
+// only requires implementing these four methods.
 type ArtifactStore interface {
 	Put(ctx context.Context, key string, r io.Reader) (int64, error)
+	PutBounded(ctx context.Context, key string, r io.Reader, maxBytes int64) (int64, error)
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
 }
@@ -40,7 +41,12 @@ func NewArtifactStore(inner platformstorage.Store) *StoreAdapter {
 
 // Put writes content atomically through the underlying store.
 func (s *StoreAdapter) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
-	res, err := s.inner.Put(ctx, key, r, platformstorage.PutOptions{})
+	return s.PutBounded(ctx, key, r, 0)
+}
+
+// PutBounded writes content atomically while enforcing a maximum object size.
+func (s *StoreAdapter) PutBounded(ctx context.Context, key string, r io.Reader, maxBytes int64) (int64, error) {
+	res, err := s.inner.Put(ctx, key, r, platformstorage.PutOptions{MaxBytes: maxBytes})
 	if err != nil {
 		return 0, err
 	}

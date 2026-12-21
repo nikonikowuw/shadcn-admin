@@ -38,6 +38,10 @@ func (errNotExistArtifactStore) Put(_ context.Context, _ string, _ io.Reader) (i
 	return 0, nil
 }
 
+func (errNotExistArtifactStore) PutBounded(_ context.Context, _ string, _ io.Reader, _ int64) (int64, error) {
+	return 0, nil
+}
+
 func (errNotExistArtifactStore) Open(_ context.Context, _ string) (io.ReadCloser, error) {
 	return nil, os.ErrNotExist
 }

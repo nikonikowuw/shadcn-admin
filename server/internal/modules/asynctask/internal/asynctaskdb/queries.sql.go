@@ -18,6 +18,7 @@ SET artifact_key = NULL,
     updated_at = NOW()
 WHERE id = $1
   AND artifact_key = $2
+  AND status = 'succeeded'
 `
 
 type ClearExpiredArtifactParams struct {
@@ -28,6 +29,30 @@ type ClearExpiredArtifactParams struct {
 func (q *Queries) ClearExpiredArtifact(ctx context.Context, arg ClearExpiredArtifactParams) error {
 	_, err := q.db.Exec(ctx, clearExpiredArtifact, arg.ID, arg.ArtifactKey)
 	return err
+}
+
+const clearTerminalArtifact = `-- name: ClearTerminalArtifact :execrows
+UPDATE async_tasks
+SET artifact_key = NULL,
+    updated_at = NOW()
+WHERE id = $1
+  AND artifact_key = $2
+  AND status IN ('failed', 'cancelled')
+  AND updated_at <= $3::timestamptz
+`
+
+type ClearTerminalArtifactParams struct {
+	ID          uuid.UUID `json:"id"`
+	ArtifactKey *string   `json:"artifact_key"`
+	Cutoff      time.Time `json:"cutoff"`
+}
+
+func (q *Queries) ClearTerminalArtifact(ctx context.Context, arg ClearTerminalArtifactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearTerminalArtifact, arg.ID, arg.ArtifactKey, arg.Cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getTaskByID = `-- name: GetTaskByID :one
@@ -69,6 +94,32 @@ func (q *Queries) GetTaskByID(ctx context.Context, id uuid.UUID) (AsyncTask, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const getTerminalArtifactForCleanup = `-- name: GetTerminalArtifactForCleanup :one
+SELECT status, artifact_key
+FROM async_tasks
+WHERE id = $1
+  AND status IN ('failed', 'cancelled')
+  AND updated_at <= $2::timestamptz
+FOR UPDATE
+`
+
+type GetTerminalArtifactForCleanupParams struct {
+	ID     uuid.UUID `json:"id"`
+	Cutoff time.Time `json:"cutoff"`
+}
+
+type GetTerminalArtifactForCleanupRow struct {
+	Status      string  `json:"status"`
+	ArtifactKey *string `json:"artifact_key"`
+}
+
+func (q *Queries) GetTerminalArtifactForCleanup(ctx context.Context, arg GetTerminalArtifactForCleanupParams) (GetTerminalArtifactForCleanupRow, error) {
+	row := q.db.QueryRow(ctx, getTerminalArtifactForCleanup, arg.ID, arg.Cutoff)
+	var i GetTerminalArtifactForCleanupRow
+	err := row.Scan(&i.Status, &i.ArtifactKey)
 	return i, err
 }
 
@@ -146,27 +197,30 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (AsyncTa
 }
 
 const listExpiredArtifacts = `-- name: ListExpiredArtifacts :many
-SELECT id, artifact_key
+SELECT id, artifact_key, status IN ('failed', 'cancelled') AS is_terminal
 FROM async_tasks
 WHERE artifact_key IS NOT NULL
-  AND artifact_expires_at IS NOT NULL
-  AND artifact_expires_at < $1
-ORDER BY artifact_expires_at ASC
-LIMIT $2
+  AND (
+    (status = 'succeeded' AND artifact_expires_at IS NOT NULL AND artifact_expires_at < $1::timestamptz)
+    OR (status IN ('failed', 'cancelled') AND updated_at <= $1::timestamptz - interval '24 hours')
+  )
+ORDER BY CASE WHEN status = 'succeeded' THEN artifact_expires_at ELSE updated_at END ASC
+LIMIT $2::int
 `
 
 type ListExpiredArtifactsParams struct {
-	ArtifactExpiresAt *time.Time `json:"artifact_expires_at"`
-	Limit             int32      `json:"limit"`
+	Cutoff     time.Time `json:"cutoff"`
+	BatchLimit int32     `json:"batch_limit"`
 }
 
 type ListExpiredArtifactsRow struct {
 	ID          uuid.UUID `json:"id"`
 	ArtifactKey *string   `json:"artifact_key"`
+	IsTerminal  bool      `json:"is_terminal"`
 }
 
 func (q *Queries) ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error) {
-	rows, err := q.db.Query(ctx, listExpiredArtifacts, arg.ArtifactExpiresAt, arg.Limit)
+	rows, err := q.db.Query(ctx, listExpiredArtifacts, arg.Cutoff, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +228,7 @@ func (q *Queries) ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtif
 	items := []ListExpiredArtifactsRow{}
 	for rows.Next() {
 		var i ListExpiredArtifactsRow
-		if err := rows.Scan(&i.ID, &i.ArtifactKey); err != nil {
+		if err := rows.Scan(&i.ID, &i.ArtifactKey, &i.IsTerminal); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -240,8 +294,8 @@ func (q *Queries) MarkTaskCancelled(ctx context.Context, arg MarkTaskCancelledPa
 
 const markTaskFailed = `-- name: MarkTaskFailed :one
 UPDATE async_tasks
-SET status = 'failed',
-    error_code = $2,
+SET status = CASE WHEN cancel_requested_at IS NULL THEN 'failed' ELSE 'cancelled' END,
+    error_code = CASE WHEN cancel_requested_at IS NULL THEN $2 ELSE 'TASK_CANCELLED' END,
     attempt = $3,
     finished_at = NOW(),
     updated_at = NOW()
@@ -524,6 +578,33 @@ func (q *Queries) RequestCancelTask(ctx context.Context, id uuid.UUID) (AsyncTas
 	return i, err
 }
 
+const reserveTaskArtifact = `-- name: ReserveTaskArtifact :execrows
+UPDATE async_tasks
+SET artifact_key = $2,
+    artifact_name = NULL,
+    artifact_mime = NULL,
+    artifact_size = NULL,
+    artifact_expires_at = NULL,
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'running'
+  AND cancel_requested_at IS NULL
+  AND (artifact_key IS NULL OR artifact_key = $2)
+`
+
+type ReserveTaskArtifactParams struct {
+	ID          uuid.UUID `json:"id"`
+	ArtifactKey *string   `json:"artifact_key"`
+}
+
+func (q *Queries) ReserveTaskArtifact(ctx context.Context, arg ReserveTaskArtifactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reserveTaskArtifact, arg.ID, arg.ArtifactKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resetTaskForRetry = `-- name: ResetTaskForRetry :one
 UPDATE async_tasks
 SET status = 'pending',
@@ -536,7 +617,6 @@ SET status = 'pending',
     queue_name = $3,
     river_job_id = NULL,
     artifact_name = NULL,
-    artifact_key = NULL,
     artifact_mime = NULL,
     artifact_size = NULL,
     artifact_expires_at = NULL,

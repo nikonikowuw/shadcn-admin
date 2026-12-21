@@ -104,8 +104,8 @@ RETURNING
 
 -- name: MarkTaskFailed :one
 UPDATE async_tasks
-SET status = 'failed',
-    error_code = $2,
+SET status = CASE WHEN cancel_requested_at IS NULL THEN 'failed' ELSE 'cancelled' END,
+    error_code = CASE WHEN cancel_requested_at IS NULL THEN $2 ELSE 'TASK_CANCELLED' END,
     attempt = $3,
     finished_at = NOW(),
     updated_at = NOW()
@@ -147,6 +147,19 @@ RETURNING
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
+-- name: ReserveTaskArtifact :execrows
+UPDATE async_tasks
+SET artifact_key = $2,
+    artifact_name = NULL,
+    artifact_mime = NULL,
+    artifact_size = NULL,
+    artifact_expires_at = NULL,
+    updated_at = NOW()
+WHERE id = $1
+  AND status = 'running'
+  AND cancel_requested_at IS NULL
+  AND (artifact_key IS NULL OR artifact_key = $2);
+
 -- name: ResetTaskForRetry :one
 UPDATE async_tasks
 SET status = 'pending',
@@ -159,7 +172,6 @@ SET status = 'pending',
     queue_name = $3,
     river_job_id = NULL,
     artifact_name = NULL,
-    artifact_key = NULL,
     artifact_mime = NULL,
     artifact_size = NULL,
     artifact_expires_at = NULL,
@@ -176,17 +188,37 @@ RETURNING
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
 
 -- name: ListExpiredArtifacts :many
-SELECT id, artifact_key
+SELECT id, artifact_key, status IN ('failed', 'cancelled') AS is_terminal
 FROM async_tasks
 WHERE artifact_key IS NOT NULL
-  AND artifact_expires_at IS NOT NULL
-  AND artifact_expires_at < $1
-ORDER BY artifact_expires_at ASC
-LIMIT $2;
+  AND (
+    (status = 'succeeded' AND artifact_expires_at IS NOT NULL AND artifact_expires_at < sqlc.arg(cutoff)::timestamptz)
+    OR (status IN ('failed', 'cancelled') AND updated_at <= sqlc.arg(cutoff)::timestamptz - interval '24 hours')
+  )
+ORDER BY CASE WHEN status = 'succeeded' THEN artifact_expires_at ELSE updated_at END ASC
+LIMIT sqlc.arg(batch_limit)::int;
 
 -- name: ClearExpiredArtifact :exec
 UPDATE async_tasks
 SET artifact_key = NULL,
     updated_at = NOW()
 WHERE id = $1
-  AND artifact_key = $2;
+  AND artifact_key = $2
+  AND status = 'succeeded';
+
+-- name: GetTerminalArtifactForCleanup :one
+SELECT status, artifact_key
+FROM async_tasks
+WHERE id = $1
+  AND status IN ('failed', 'cancelled')
+  AND updated_at <= sqlc.arg(cutoff)::timestamptz
+FOR UPDATE;
+
+-- name: ClearTerminalArtifact :execrows
+UPDATE async_tasks
+SET artifact_key = NULL,
+    updated_at = NOW()
+WHERE id = $1
+  AND artifact_key = $2
+  AND status IN ('failed', 'cancelled')
+  AND updated_at <= sqlc.arg(cutoff)::timestamptz;

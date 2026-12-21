@@ -12,7 +12,9 @@ import (
 
 type Querier interface {
 	ClearExpiredArtifact(ctx context.Context, arg ClearExpiredArtifactParams) error
+	ClearTerminalArtifact(ctx context.Context, arg ClearTerminalArtifactParams) (int64, error)
 	GetTaskByID(ctx context.Context, id uuid.UUID) (AsyncTask, error)
+	GetTerminalArtifactForCleanup(ctx context.Context, arg GetTerminalArtifactForCleanupParams) (GetTerminalArtifactForCleanupRow, error)
 	InsertTask(ctx context.Context, arg InsertTaskParams) (AsyncTask, error)
 	ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error)
 	MarkTaskCancelled(ctx context.Context, arg MarkTaskCancelledParams) (AsyncTask, error)
@@ -21,6 +23,7 @@ type Querier interface {
 	MarkTaskRunning(ctx context.Context, arg MarkTaskRunningParams) (AsyncTask, error)
 	MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededParams) (AsyncTask, error)
 	RequestCancelTask(ctx context.Context, id uuid.UUID) (AsyncTask, error)
+	ReserveTaskArtifact(ctx context.Context, arg ReserveTaskArtifactParams) (int64, error)
 	ResetTaskForRetry(ctx context.Context, arg ResetTaskForRetryParams) (AsyncTask, error)
 	SetTaskRiverJobID(ctx context.Context, arg SetTaskRiverJobIDParams) error
 	UpdateTaskProgress(ctx context.Context, arg UpdateTaskProgressParams) (AsyncTask, error)

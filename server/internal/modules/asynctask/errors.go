@@ -35,3 +35,19 @@ func newInvalidStateError(msg string) error {
 func newArtifactExpiredError() error {
 	return apperr.New(http.StatusGone, CodeArtifactExpired, "task artifact has expired")
 }
+
+type permanentTaskError struct {
+	err error
+}
+
+func (e *permanentTaskError) Error() string { return e.err.Error() }
+func (e *permanentTaskError) Unwrap() error { return e.err }
+
+// NonRetryableError marks err as a terminal task failure that must not be retried.
+// Unlike river.JobCancel, it records status=failed with err's domain error code.
+func NonRetryableError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &permanentTaskError{err: err}
+}

@@ -17,21 +17,28 @@ import (
 
 	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
 	"tianshu/server/internal/platform/apperr"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 type fakeTaskStore struct {
-	task              asynctaskdb.AsyncTask
-	getErr            error
-	markCancelledErr  error
-	markRetryErr      error
-	markFailedErr     error
-	requestCancelErr  error
-	expiredBatches    [][]asynctaskdb.ListExpiredArtifactsRow
-	expiredBatchIndex int
-	clearErr          error
-	clearedKeys       []string
-	notified          []Event
+	task                 asynctaskdb.AsyncTask
+	getErr               error
+	markCancelledErr     error
+	markRetryErr         error
+	markFailedErr        error
+	markSucceededErr     error
+	requestCancelErr     error
+	reserveErr           error
+	terminalCleanupErr   error
+	markFailedCancelRace bool
+	expiredBatches       [][]asynctaskdb.ListExpiredArtifactsRow
+	expiredBatchIndex    int
+	clearErr             error
+	clearedKeys          []string
+	reservedKeys         []string
+	notified             []Event
 
+	runningCalls   atomic.Int32
 	cancelledCalls atomic.Int32
 	retryCalls     atomic.Int32
 	failedCalls    atomic.Int32
@@ -54,6 +61,7 @@ func (f *fakeTaskStore) GetTaskByID(_ context.Context, _ uuid.UUID) (asynctaskdb
 }
 
 func (f *fakeTaskStore) MarkTaskRunning(_ context.Context, _ uuid.UUID, _ int32) (asynctaskdb.AsyncTask, error) {
+	f.runningCalls.Add(1)
 	return f.task, nil
 }
 
@@ -62,6 +70,9 @@ func (f *fakeTaskStore) UpdateTaskProgress(_ context.Context, _ uuid.UUID, _ int
 }
 
 func (f *fakeTaskStore) MarkTaskSucceeded(_ context.Context, _ *asynctaskdb.MarkTaskSucceededParams) (asynctaskdb.AsyncTask, error) {
+	if f.markSucceededErr != nil {
+		return asynctaskdb.AsyncTask{}, f.markSucceededErr
+	}
 	return f.task, nil
 }
 
@@ -84,7 +95,16 @@ func (f *fakeTaskStore) MarkTaskFailed(_ context.Context, _ uuid.UUID, errorCode
 		return asynctaskdb.AsyncTask{}, f.markFailedErr
 	}
 	row := f.task
-	row.Status = StatusFailed
+	if f.markFailedCancelRace {
+		now := time.Now().UTC()
+		row.CancelRequestedAt = &now
+	}
+	if row.CancelRequestedAt != nil {
+		row.Status = StatusCancelled
+		errorCode = CodeTaskCancelled
+	} else {
+		row.Status = StatusFailed
+	}
 	row.ErrorCode = &errorCode
 	row.Attempt = attempt
 	f.task = row
@@ -138,6 +158,39 @@ func (f *fakeTaskStore) ClearExpiredArtifact(_ context.Context, _ uuid.UUID, key
 	return nil
 }
 
+func (f *fakeTaskStore) ReserveTaskArtifact(_ context.Context, id uuid.UUID, key string) error {
+	if f.reserveErr != nil {
+		return f.reserveErr
+	}
+	if f.task.ID != id || f.task.Status != StatusRunning || f.task.CancelRequestedAt != nil {
+		return pgx.ErrNoRows
+	}
+	if f.task.ArtifactKey != nil && *f.task.ArtifactKey != key {
+		return pgx.ErrNoRows
+	}
+	f.task.ArtifactKey = &key
+	f.task.ArtifactName = nil
+	f.task.ArtifactMime = nil
+	f.task.ArtifactSize = nil
+	f.task.ArtifactExpiresAt = nil
+	f.reservedKeys = append(f.reservedKeys, key)
+	return nil
+}
+
+func (f *fakeTaskStore) CleanupTerminalArtifact(ctx context.Context, id uuid.UUID, key string, cutoff time.Time, deleteArtifact func(context.Context) error) (bool, error) {
+	if f.terminalCleanupErr != nil {
+		return false, f.terminalCleanupErr
+	}
+	if f.task.ID != id || (f.task.Status != StatusFailed && f.task.Status != StatusCancelled) || f.task.UpdatedAt.After(cutoff) || f.task.ArtifactKey == nil || *f.task.ArtifactKey != key {
+		return false, nil
+	}
+	if err := deleteArtifact(ctx); err != nil {
+		return false, err
+	}
+	f.task.ArtifactKey = nil
+	return true, nil
+}
+
 func (f *fakeTaskStore) ListTasks(_ context.Context, _ *TaskListFilter) ([]asynctaskdb.AsyncTask, int64, error) {
 	return nil, 0, nil
 }
@@ -157,8 +210,21 @@ type stubArtifactStore struct {
 	deleteErr error
 }
 
-func (s *stubArtifactStore) Put(_ context.Context, key string, r io.Reader) (int64, error) {
-	b, err := io.ReadAll(r)
+func (s *stubArtifactStore) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+	return s.PutBounded(ctx, key, r, 0)
+}
+
+func (s *stubArtifactStore) PutBounded(_ context.Context, key string, r io.Reader, maxBytes int64) (int64, error) {
+	var b []byte
+	var err error
+	if maxBytes > 0 {
+		b, err = io.ReadAll(io.LimitReader(r, maxBytes+1))
+		if err == nil && int64(len(b)) > maxBytes {
+			return 0, platformstorage.ErrTooLarge
+		}
+	} else {
+		b, err = io.ReadAll(r)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -191,6 +257,86 @@ func newTestService(repo taskStore, store ArtifactStore) *Service {
 		artifactTTL:   time.Hour,
 		retryBuilders: make(map[string]RetryBuilder),
 	}
+}
+
+func isAppErrCode(err error, code string) bool {
+	appErr, ok := apperr.As(err)
+	return ok && appErr.Code == code
+}
+
+func TestRunTaskNonRetryableErrorMarksFailedAndCancelsJob(t *testing.T) {
+	taskID := uuid.New()
+	repo := &fakeTaskStore{
+		task: asynctaskdb.AsyncTask{
+			ID:     taskID,
+			Status: StatusPending,
+		},
+	}
+	svc := newTestService(repo, nil)
+	domainErr := apperr.New(413, "AUDIT_EXPORT_TOO_LARGE", "too large")
+
+	err := svc.RunTask(context.Background(), taskID, 1, 3, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
+		return TaskOutput{}, NonRetryableError(domainErr)
+	})
+	var cancelErr *river.JobCancelError
+	if !errors.As(err, &cancelErr) {
+		t.Fatalf("expected river.JobCancelError to stop retries, got %T (%v)", err, err)
+	}
+	if repo.task.Status != StatusFailed {
+		t.Fatalf("task status = %q, want %q", repo.task.Status, StatusFailed)
+	}
+	if repo.task.ErrorCode == nil || *repo.task.ErrorCode != "AUDIT_EXPORT_TOO_LARGE" {
+		t.Fatalf("error_code = %v, want AUDIT_EXPORT_TOO_LARGE", repo.task.ErrorCode)
+	}
+	if repo.retryCalls.Load() != 0 || repo.cancelledCalls.Load() != 0 || repo.failedCalls.Load() != 1 {
+		t.Fatalf("unexpected calls: retry=%d cancelled=%d failed=%d", repo.retryCalls.Load(), repo.cancelledCalls.Load(), repo.failedCalls.Load())
+	}
+}
+
+func TestArtifactIsUnavailableUntilTaskIsFinalized(t *testing.T) {
+	taskID := uuid.New()
+	userID := uuid.New()
+	artifactName := "export.csv"
+	artifactKey := "audit-operation-logs/" + taskID.String()
+	artifactMime := "text/csv"
+	artifactSize := int64(3)
+	futureExpiry := time.Now().UTC().Add(time.Hour)
+	row := asynctaskdb.AsyncTask{
+		ID:                taskID,
+		Status:            StatusRunning,
+		CreatedBy:         &userID,
+		ArtifactName:      &artifactName,
+		ArtifactKey:       &artifactKey,
+		ArtifactMime:      &artifactMime,
+		ArtifactSize:      &artifactSize,
+		ArtifactExpiresAt: &futureExpiry,
+	}
+	repo := &fakeTaskStore{task: row}
+	store := &stubArtifactStore{data: map[string][]byte{artifactKey: []byte("csv")}}
+	svc := newTestService(repo, store)
+
+	dto := svc.toDTO(&row, "")
+	if dto.HasArtifact || dto.ArtifactName != nil || dto.ArtifactMime != nil || dto.ArtifactSize != nil || dto.ArtifactExpiresAt != nil {
+		t.Fatalf("running task exposed artifact metadata: %+v", dto)
+	}
+	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !isAppErrCode(err, CodeArtifactNotFound) {
+		t.Fatalf("OpenArtifact running task error = %v, want artifact not found", err)
+	}
+
+	row.Status = StatusSucceeded
+	row.ArtifactExpiresAt = nil
+	repo.task = row
+	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !isAppErrCode(err, CodeArtifactNotFound) {
+		t.Fatalf("OpenArtifact unfinalized task error = %v, want artifact not found", err)
+	}
+
+	row.ArtifactExpiresAt = &futureExpiry
+	repo.task = row
+	opened, err := svc.OpenArtifact(context.Background(), userID, false, taskID)
+	if err != nil {
+		t.Fatalf("OpenArtifact finalized task: %v", err)
+	}
+	_ = opened.Reader.Close()
 }
 
 func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
@@ -252,6 +398,23 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 		}
 	})
 
+	t.Run("cancellation racing final failure is atomically reported as cancelled", func(t *testing.T) {
+		repo := &fakeTaskStore{
+			task:                 asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+			markFailedCancelRace: true,
+		}
+		svc := newTestService(repo, nil)
+
+		retErr := svc.handleRunError(context.Background(), taskID, 3, 3, errors.New("worker failed"))
+		var cancelErr *river.JobCancelError
+		if !errors.As(retErr, &cancelErr) {
+			t.Fatalf("expected JobCancelError after racing cancellation, got %v", retErr)
+		}
+		if repo.task.Status != StatusCancelled {
+			t.Fatalf("task status = %q, want %q", repo.task.Status, StatusCancelled)
+		}
+	})
+
 	t.Run("final attempt marks task failed with AppError code", func(t *testing.T) {
 		repo := &fakeTaskStore{
 			task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
@@ -265,6 +428,112 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 		}
 		if repo.task.ErrorCode == nil || *repo.task.ErrorCode != "CUSTOM_ERR" {
 			t.Fatalf("expected error code CUSTOM_ERR, got %v", repo.task.ErrorCode)
+		}
+	})
+}
+
+func TestRunTaskNoOpsWhenRiverRetriesSucceededTask(t *testing.T) {
+	taskID := uuid.New()
+	repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusSucceeded}}
+	svc := newTestService(repo, nil)
+	workerCalls := 0
+
+	err := svc.RunTask(context.Background(), taskID, 2, 3, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
+		workerCalls++
+		return TaskOutput{}, nil
+	})
+	if err != nil {
+		t.Fatalf("RunTask for succeeded task: %v", err)
+	}
+	if workerCalls != 0 || repo.runningCalls.Load() != 0 {
+		t.Fatalf("succeeded task reran: worker calls=%d, MarkTaskRunning calls=%d", workerCalls, repo.runningCalls.Load())
+	}
+}
+
+func TestRunTaskLeavesArtifactWhenSuccessCommitOutcomeIsUnknown(t *testing.T) {
+	taskID := uuid.New()
+	key := "audit-operation-logs/" + taskID.String()
+	repo := &fakeTaskStore{
+		task:             asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+		markSucceededErr: errors.New("database response lost after commit"),
+	}
+	store := &stubArtifactStore{data: map[string][]byte{}}
+	svc := newTestService(repo, store)
+
+	err := svc.RunTask(context.Background(), taskID, 1, 3, func(ctx context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
+		if _, putErr := store.Put(ctx, key, bytes.NewBufferString("csv")); putErr != nil {
+			return TaskOutput{}, putErr
+		}
+		return TaskOutput{Artifact: &ArtifactMeta{
+			Name: "export.csv",
+			Key:  key,
+			Mime: "text/csv",
+			Size: 3,
+		}}, nil
+	})
+	if err == nil {
+		t.Fatal("expected MarkTaskSucceeded error")
+	}
+	if got := string(store.data[key]); got != "csv" {
+		t.Fatalf("artifact after uncertain commit = %q, want it preserved", got)
+	}
+}
+
+func TestCleanupTerminalArtifactIntentRechecksTaskState(t *testing.T) {
+	taskID := uuid.New()
+	key := "audit-operation-logs/" + taskID.String()
+	staleUpdatedAt := time.Now().UTC().Add(-25 * time.Hour)
+
+	t.Run("stale terminal task deletes and clears its artifact", func(t *testing.T) {
+		repo := &fakeTaskStore{
+			task: asynctaskdb.AsyncTask{
+				ID:          taskID,
+				Status:      StatusFailed,
+				ArtifactKey: &key,
+				UpdatedAt:   staleUpdatedAt,
+			},
+			expiredBatches: [][]asynctaskdb.ListExpiredArtifactsRow{{{
+				ID:          taskID,
+				ArtifactKey: &key,
+				IsTerminal:  true,
+			}}},
+		}
+		store := &stubArtifactStore{data: map[string][]byte{key: []byte("csv")}}
+		svc := newTestService(repo, store)
+
+		svc.cleanupExpiredArtifacts(context.Background())
+		if _, exists := store.data[key]; exists {
+			t.Fatal("expected terminal artifact to be deleted")
+		}
+		if repo.task.ArtifactKey != nil {
+			t.Fatalf("terminal artifact intent remains: %q", *repo.task.ArtifactKey)
+		}
+	})
+
+	t.Run("task changed after listing, so artifact is preserved", func(t *testing.T) {
+		recentUpdatedAt := time.Now().UTC()
+		repo := &fakeTaskStore{
+			task: asynctaskdb.AsyncTask{
+				ID:          taskID,
+				Status:      StatusCancelled,
+				ArtifactKey: &key,
+				UpdatedAt:   recentUpdatedAt,
+			},
+			expiredBatches: [][]asynctaskdb.ListExpiredArtifactsRow{{{
+				ID:          taskID,
+				ArtifactKey: &key,
+				IsTerminal:  true,
+			}}},
+		}
+		store := &stubArtifactStore{data: map[string][]byte{key: []byte("csv")}}
+		svc := newTestService(repo, store)
+
+		svc.cleanupExpiredArtifacts(context.Background())
+		if _, exists := store.data[key]; !exists {
+			t.Fatal("artifact was deleted after task state changed")
+		}
+		if repo.task.ArtifactKey == nil || *repo.task.ArtifactKey != key {
+			t.Fatalf("terminal artifact intent changed: %v", repo.task.ArtifactKey)
 		}
 	})
 }

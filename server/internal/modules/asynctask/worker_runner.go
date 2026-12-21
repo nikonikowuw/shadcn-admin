@@ -84,12 +84,13 @@ func (r *throttledReporter) Report(ctx context.Context, progress int16, stage st
 
 // TaskInfo exposes task metadata to executing workers without leaking sqlc generated types.
 type TaskInfo struct {
-	ID        uuid.UUID
-	TaskType  string
-	QueueName string
-	Title     string
-	Params    json.RawMessage
-	CreatedBy *uuid.UUID
+	ID          uuid.UUID
+	TaskType    string
+	QueueName   string
+	Title       string
+	Params      json.RawMessage
+	CreatedBy   *uuid.UUID
+	ArtifactKey *string
 }
 
 // TaskWorkFunc executes the business logic for a claimed async task.
@@ -106,6 +107,9 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 		return err
 	}
 
+	if existing.Status == StatusSucceeded {
+		return nil
+	}
 	if existing.Status == StatusCancelled || existing.CancelRequestedAt != nil {
 		if existing.Status != StatusCancelled {
 			if row, cancelErr := s.repo.MarkTaskCancelled(ctx, taskID, CodeTaskCancelled); cancelErr == nil {
@@ -139,12 +143,13 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 	}
 
 	info := TaskInfo{
-		ID:        task.ID,
-		TaskType:  task.TaskType,
-		QueueName: task.QueueName,
-		Title:     task.Title,
-		Params:    json.RawMessage(task.Params),
-		CreatedBy: task.CreatedBy,
+		ID:          task.ID,
+		TaskType:    task.TaskType,
+		QueueName:   task.QueueName,
+		Title:       task.Title,
+		Params:      json.RawMessage(task.Params),
+		CreatedBy:   task.CreatedBy,
+		ArtifactKey: task.ArtifactKey,
 	}
 	out, runErr := fn(ctx, info, reporter)
 	if runErr != nil {
@@ -180,14 +185,7 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 
 	updated, err := s.repo.MarkTaskSucceeded(ctx, &params)
 	if err != nil {
-		// Clean up the newly written artifact when the row could not transition to succeeded.
-		if out.Artifact != nil && s.store != nil {
-			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			if delErr := s.store.Delete(cleanupCtx, out.Artifact.Key); delErr != nil {
-				s.log.WarnContext(cleanupCtx, "cleanup discarded artifact failed", slog.String("key", out.Artifact.Key), slog.Any("error", delErr))
-			}
-			cancel()
-		}
+		// The database may have committed before returning an error, so leave the object intact.
 		if isNotFound(err) {
 			checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
@@ -226,9 +224,16 @@ func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, attempt 
 	}
 
 	code := taskErrorCode(runErr)
-	if int(attempt) >= maxAttempts {
+	var permErr *permanentTaskError
+	if errors.As(runErr, &permErr) || int(attempt) >= maxAttempts {
 		if row, err := s.repo.MarkTaskFailed(persistCtx, taskID, code, attempt); err == nil {
 			s.emitRowEvent(persistCtx, &row)
+			if row.Status == StatusCancelled {
+				return river.JobCancel(runErr)
+			}
+		}
+		if permErr != nil {
+			return river.JobCancel(runErr)
 		}
 		return runErr
 	}
