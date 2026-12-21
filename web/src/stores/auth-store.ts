@@ -9,7 +9,7 @@ import {
 } from '@/lib/api-client'
 import { queryClient, resetSessionExpiredGuard } from '@/lib/query-client'
 
-export type AuthUser = ApiUser
+type AuthUser = ApiUser
 
 interface AuthResponse {
   access_token: string

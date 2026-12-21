@@ -30,7 +30,7 @@ export interface PublicSysConfigItem {
   value_type: ConfigValueType
 }
 
-export interface SiteLogoResponse {
+interface SiteLogoResponse {
   logo_url: string
 }
 
@@ -65,7 +65,7 @@ export interface DictItem {
   updated_at: string
 }
 
-export interface DictLookupItem {
+interface DictLookupItem {
   label: string
   value: string
   color: DictColor

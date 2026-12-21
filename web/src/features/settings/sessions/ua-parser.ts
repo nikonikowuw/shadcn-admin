@@ -1,6 +1,6 @@
 export type DeviceKind = 'mobile' | 'tablet' | 'desktop' | 'unknown'
 
-export interface ParsedUserAgent {
+interface ParsedUserAgent {
   browser: string
   os: string
   deviceKind: DeviceKind

@@ -3,7 +3,7 @@ import { initReactI18next } from 'react-i18next'
 import enUS from './locales/en-US.json'
 import zhCN from './locales/zh-CN.json'
 
-export type AppLocale = 'zh-CN' | 'en-US'
+type AppLocale = 'zh-CN' | 'en-US'
 
 const LOCALE_STORAGE_KEY = 'tianshu_locale'
 

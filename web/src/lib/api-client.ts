@@ -1,13 +1,13 @@
 import { getActiveLocale } from '@/i18n'
 
-export interface FieldErrorDetail {
+interface FieldErrorDetail {
   field: string
   tag: string
   param?: string
   message?: string
 }
 
-export interface ApiErrorPayload {
+interface ApiErrorPayload {
   code: string
   message: string
   details?: FieldErrorDetail[]
@@ -39,7 +39,7 @@ export interface ApiUser {
   updated_at?: string
 }
 
-export interface RefreshSessionResult {
+interface RefreshSessionResult {
   accessToken: string
   user: ApiUser | null
 }

@@ -16,7 +16,7 @@ export interface NotificationItem {
   created_at: string
 }
 
-export interface NotificationListResponse {
+interface NotificationListResponse {
   items: NotificationItem[]
   pagination: {
     total: number
@@ -25,7 +25,7 @@ export interface NotificationListResponse {
   }
 }
 
-export interface UnreadCountResponse {
+interface UnreadCountResponse {
   total: number
   notifications: number
   announcements: number
@@ -116,7 +116,7 @@ export const notificationsApi = {
     }),
 }
 
-export interface NotificationStreamOptions {
+interface NotificationStreamOptions {
   signal: AbortSignal
   onOpen?: () => void
   onEvent: (event: NotificationSSEEvent) => void

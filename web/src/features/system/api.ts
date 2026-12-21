@@ -1,5 +1,9 @@
 import { apiRequest } from '@/lib/api-client'
 
+export interface BatchResultResponse {
+  affected: number
+}
+
 export interface UserItem {
   id: string
   email: string
@@ -11,7 +15,7 @@ export interface UserItem {
   updated_at: string
 }
 
-export interface UserListResponse {
+interface UserListResponse {
   items: UserItem[]
   pagination: {
     total: number
@@ -67,7 +71,7 @@ export interface OperationLogItem {
   created_at: string
 }
 
-export interface PaginationMeta {
+interface PaginationMeta {
   total: number
   page: number
   page_size: number
@@ -77,7 +81,7 @@ export type SortOrder = 'asc' | 'desc'
 export type OperationLogSortBy = 'created_at' | 'latency_ms'
 export type LoginLogSortBy = 'created_at'
 
-export interface OperationLogListResponse {
+interface OperationLogListResponse {
   items: OperationLogItem[]
   pagination: PaginationMeta
 }
@@ -95,7 +99,7 @@ export interface LoginLogItem {
   created_at: string
 }
 
-export interface LoginLogListResponse {
+interface LoginLogListResponse {
   items: LoginLogItem[]
   pagination: PaginationMeta
 }

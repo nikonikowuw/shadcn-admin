@@ -31,7 +31,7 @@ export interface PasswordPolicyValues {
   requireSymbol: boolean
 }
 
-export interface PublicConfigValues {
+interface PublicConfigValues {
   siteName: string
   siteLogoUrl: string
   registrationEnabled: boolean

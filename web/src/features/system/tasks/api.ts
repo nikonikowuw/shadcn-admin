@@ -48,7 +48,7 @@ export interface AsyncTaskListResponse {
 export type AsyncTaskSortBy = 'created_at'
 export type AsyncTaskSortOrder = 'asc' | 'desc'
 
-export interface AsyncTaskListParams {
+interface AsyncTaskListParams {
   scope?: 'mine' | 'all'
   status?: AsyncTaskStatus | ''
   task_type?: string
@@ -73,7 +73,7 @@ export interface AsyncTaskEvent {
   updated_at: string
 }
 
-export interface AuditLogExportRequest {
+interface AuditLogExportRequest {
   search?: string
   module?: string
   method?: string

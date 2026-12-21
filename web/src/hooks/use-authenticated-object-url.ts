@@ -21,7 +21,7 @@ function fetchBlobShared(apiPath: string): Promise<Blob> {
   return promise
 }
 
-export interface AuthenticatedObjectUrlState {
+interface AuthenticatedObjectUrlState {
   url: string | undefined
   isLoading: boolean
   error: unknown

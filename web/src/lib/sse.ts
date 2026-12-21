@@ -1,7 +1,7 @@
 import { apiFetchResponse, isApiError } from '@/lib/api-client'
 import { handleClientError } from '@/lib/query-client'
 
-export interface ParsedSSEFrame {
+interface ParsedSSEFrame {
   event: string
   data: string
 }
@@ -26,7 +26,7 @@ export function parseSSEBlock(rawBlock: string): ParsedSSEFrame | null {
   return { event: eventName, data: dataLines.join('\n') }
 }
 
-export interface StreamSSEOptions<TEvent> {
+interface StreamSSEOptions<TEvent> {
   path: string
   events: readonly string[]
   signal: AbortSignal

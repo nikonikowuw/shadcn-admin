@@ -1,4 +1,5 @@
 import { apiRequest } from '@/lib/api-client'
+import type { BatchResultResponse } from '@/features/system/api'
 
 export type AnnouncementSeverity = 'info' | 'warning' | 'critical'
 export type AnnouncementStatus = 'draft' | 'published' | 'archived'
@@ -18,7 +19,7 @@ export interface AnnouncementItem {
   updated_at: string
 }
 
-export interface AnnouncementListResponse {
+interface AnnouncementListResponse {
   items: AnnouncementItem[]
   pagination: {
     total: number
@@ -35,10 +36,6 @@ export interface AnnouncementPayload {
   pinned: boolean
   starts_at: string | null
   expires_at: string | null
-}
-
-export interface BatchResultResponse {
-  affected: number
 }
 
 export const announcementAdminKeys = {

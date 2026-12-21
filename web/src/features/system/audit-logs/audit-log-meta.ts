@@ -31,7 +31,7 @@ export interface AuditLogTimeRange {
   exact?: boolean
 }
 
-export interface AuditLogTimeRangeParams {
+interface AuditLogTimeRangeParams {
   start_at?: string
   end_at?: string
 }

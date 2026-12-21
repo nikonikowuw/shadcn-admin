@@ -3,7 +3,7 @@ import { Logo } from '@/assets/logo'
 import { cn } from '@/lib/utils'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
 
-export interface BrandLogoProps {
+interface BrandLogoProps {
   className?: string
   iconClassName?: string
   logoUrl?: string

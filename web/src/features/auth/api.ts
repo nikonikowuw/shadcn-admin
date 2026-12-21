@@ -2,21 +2,21 @@ import type { FieldValues, Path, UseFormSetError } from 'react-hook-form'
 import { apiRequest, isApiError, type ApiUser } from '@/lib/api-client'
 import { handleServerError } from '@/lib/handle-server-error'
 
-export interface SetupStatusResponse {
+interface SetupStatusResponse {
   initialized: boolean
 }
 
-export interface OAuthProviderInfo {
+interface OAuthProviderInfo {
   id: string
   type: string
   display_name: string
 }
 
-export interface OAuthProvidersResponse {
+interface OAuthProvidersResponse {
   items: OAuthProviderInfo[]
 }
 
-export interface SetupSystemInput {
+interface SetupSystemInput {
   email: string
   display_name: string
   password: string
