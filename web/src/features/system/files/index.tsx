@@ -816,19 +816,7 @@ export function SystemFilesPage() {
                           >
                             {t('system.files.resetFilters')}
                           </Button>
-                        ) : (
-                          <Button
-                            size='sm'
-                            variant='outline'
-                            onClick={() => setUploadOpen(true)}
-                          >
-                            <Upload
-                              className='me-1.5 h-3.5 w-3.5'
-                              aria-hidden='true'
-                            />
-                            {t('system.files.actions.upload')}
-                          </Button>
-                        )}
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
