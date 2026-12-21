@@ -103,7 +103,7 @@ func TestServiceResetPassword(t *testing.T) {
 	if store.updatedUserID != uid || hookedUserID != uid {
 		t.Fatalf("expected update and hook for %s, got update=%s hook=%s", uid, store.updatedUserID, hookedUserID)
 	}
-	valid, err := security.VerifyPassword("ResetPass!99", store.updatedHash)
+	valid, err := security.VerifyPasswordContext(t.Context(), "ResetPass!99", store.updatedHash)
 	if err != nil || !valid {
 		t.Fatalf("stored hash does not verify reset password: valid=%v err=%v", valid, err)
 	}

@@ -229,21 +229,7 @@ func (p sysconfigPolicy) AllowedEmailDomains(ctx context.Context) ([]string, err
 }
 
 func (p sysconfigPolicy) lookupPolicyInt(ctx context.Context, key string, fallback int) int {
-	minVal, maxVal, ok := sysconfig.PolicyIntRange(key)
-	if !ok {
-		return fallback
-	}
-	n, found, err := p.svc.LookupInt(ctx, key)
-	if err != nil {
-		if p.log != nil {
-			p.log.WarnContext(ctx, "failed to load "+key, slog.Any("error", err))
-		}
-		return fallback
-	}
-	if found && int64(n) >= minVal && int64(n) <= maxVal {
-		return n
-	}
-	return fallback
+	return int(p.lookupPolicyInt64(ctx, key, int64(fallback)))
 }
 
 func (p sysconfigPolicy) lookupPolicyInt64(ctx context.Context, key string, fallback int64) int64 {

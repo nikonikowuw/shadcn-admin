@@ -377,7 +377,7 @@ func TestRecorderSyncFallbackAndCleanupWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		NewCleanupWorker(purger, log, 10*time.Millisecond, 24*time.Hour)(ctx)
+		NewCleanupWorkerDynamic(purger, log, 10*time.Millisecond, func(context.Context) time.Duration { return 24 * time.Hour })(ctx)
 		close(done)
 	}()
 

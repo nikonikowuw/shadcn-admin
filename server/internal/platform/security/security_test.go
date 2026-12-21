@@ -19,17 +19,17 @@ func TestNewIDIsUUIDv7(t *testing.T) {
 }
 
 func TestPasswordHashAndVerify(t *testing.T) {
-	hash, err := security.HashPassword("S3cur3P@ssw0rd!")
+	hash, err := security.HashPasswordContext(t.Context(), "S3cur3P@ssw0rd!")
 	if err != nil {
-		t.Fatalf("HashPassword failed: %v", err)
+		t.Fatalf("HashPasswordContext failed: %v", err)
 	}
 
-	ok, err := security.VerifyPassword("S3cur3P@ssw0rd!", hash)
+	ok, err := security.VerifyPasswordContext(t.Context(), "S3cur3P@ssw0rd!", hash)
 	if err != nil || !ok {
 		t.Fatalf("expected valid password verification, got ok=%v err=%v", ok, err)
 	}
 
-	wrong, err := security.VerifyPassword("wrong-password", hash)
+	wrong, err := security.VerifyPasswordContext(t.Context(), "wrong-password", hash)
 	if err != nil || wrong {
 		t.Fatalf("expected wrong password rejection, got ok=%v err=%v", wrong, err)
 	}
@@ -38,7 +38,7 @@ func TestPasswordHashAndVerify(t *testing.T) {
 func TestDummyPasswordHashAndVerify(t *testing.T) {
 	// The dummy hash must be a valid PHC argon2id string with production parameters,
 	// otherwise the timing equalization would fail fast instead of doing the work.
-	ok, err := security.VerifyPassword("any-candidate-password", security.DummyPasswordHash)
+	ok, err := security.VerifyPasswordContext(t.Context(), "any-candidate-password", security.DummyPasswordHash)
 	if err != nil {
 		t.Fatalf("DummyPasswordHash must be a valid PHC argon2id hash: %v", err)
 	}

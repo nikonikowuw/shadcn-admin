@@ -59,11 +59,6 @@ func NewID() (uuid.UUID, error) {
 	return id, nil
 }
 
-// HashPassword hashes a plaintext password with argon2id and a cryptographic random salt.
-func HashPassword(password string) (string, error) {
-	return HashPasswordContext(context.Background(), password)
-}
-
 // HashPasswordContext hashes a plaintext password with argon2id while respecting
 // the process-wide concurrency semaphore and caller context cancellation.
 func HashPasswordContext(ctx context.Context, password string) (string, error) {
@@ -91,7 +86,7 @@ func HashPasswordContext(ctx context.Context, password string) (string, error) {
 }
 
 // DummyPasswordHash is a valid PHC argon2id hash using the same parameters as
-// HashPassword (m=65536,t=3,p=2,keyLen=32). It does not correspond to any real
+// HashPasswordContext (m=65536,t=3,p=2,keyLen=32). It does not correspond to any real
 // credential and exists solely to equalize verification cost on failure paths.
 //
 //nolint:gosec // Fixed dummy hash for timing equalization, not a credential.
@@ -104,11 +99,6 @@ const DummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$WbdH/l6kd/Rk/BwQSNO6YA
 func VerifyDummyPasswordContext(ctx context.Context, password string) {
 	// Result and error are intentionally discarded: only the argon2id cost matters.
 	_, _ = VerifyPasswordContext(ctx, password, DummyPasswordHash) //nolint:errcheck // verification outcome intentionally discarded
-}
-
-// VerifyPassword compares a plaintext password against a PHC-formatted argon2id hash in constant time.
-func VerifyPassword(password, encoded string) (bool, error) {
-	return VerifyPasswordContext(context.Background(), password, encoded)
 }
 
 // VerifyPasswordContext compares a plaintext password against a PHC-formatted

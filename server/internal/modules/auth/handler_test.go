@@ -146,9 +146,9 @@ func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 }
 
 func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
-	pwHash, err := security.HashPassword("CurrentPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CurrentPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, err := security.NewID()
 	if err != nil {

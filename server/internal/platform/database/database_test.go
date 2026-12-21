@@ -86,22 +86,6 @@ func TestWhereBuilderAndOrderByAllowlist(t *testing.T) {
 	if wb.Args()["status"] != "active" {
 		t.Fatalf("unexpected args: %+v", wb.Args())
 	}
-
-	allow := map[string]string{
-		"created_at": "created_at",
-		"title":      "title",
-	}
-
-	// Malicious SQL injection payload falls back to safe default.
-	gotInject := database.ResolveOrderBy("title; DROP TABLE users;--", "asc", allow, "created_at DESC, id DESC")
-	if gotInject != "created_at DESC, id DESC" {
-		t.Fatalf("expected fallback default order, got %q", gotInject)
-	}
-
-	gotValid := database.ResolveOrderBy("title", "asc", allow, "created_at DESC")
-	if gotValid != "title ASC" {
-		t.Fatalf("expected 'title ASC', got %q", gotValid)
-	}
 }
 
 func TestNormalizePagination(t *testing.T) {

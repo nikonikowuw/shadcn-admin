@@ -261,7 +261,7 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 	}
 
 	// Wrong password returns 401 AUTH_INVALID_CREDENTIALS.
-	pwHash, _ := security.HashPassword("CorrectPass!1")
+	pwHash, _ := security.HashPasswordContext(t.Context(), "CorrectPass!1")
 	uid, _ := security.NewID()
 	store := &stubAuthStore{
 		userByEmail: authdb.User{
@@ -310,9 +310,9 @@ func TestServiceLoginUnknownUserRunsDummyHash(t *testing.T) {
 }
 
 func TestServiceLoginCancelledContextDoesNotReportInvalidCredentials(t *testing.T) {
-	pwHash, err := security.HashPassword("CorrectPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CorrectPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, _ := security.NewID()
 	store := &stubAuthStore{
@@ -492,9 +492,9 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 }
 
 func TestServiceChangePassword(t *testing.T) {
-	pwHash, err := security.HashPassword("CurrentPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CurrentPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, err := security.NewID()
 	if err != nil {
@@ -546,7 +546,7 @@ func TestServiceChangePassword(t *testing.T) {
 	if store.revokedUserID != uid {
 		t.Fatalf("expected refresh tokens revoked for %s, got %s", uid, store.revokedUserID)
 	}
-	valid, err := security.VerifyPassword("BrandNewPass!2", store.updatedPass)
+	valid, err := security.VerifyPasswordContext(t.Context(), "BrandNewPass!2", store.updatedPass)
 	if err != nil || !valid {
 		t.Fatalf("stored hash does not verify new password: valid=%v err=%v", valid, err)
 	}

@@ -262,14 +262,6 @@ type RetentionPurger interface {
 	PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
-// NewCleanupWorker returns a background worker that periodically prunes audit logs
-// older than retention so append-only log tables remain bounded.
-func NewCleanupWorker(purger RetentionPurger, log *slog.Logger, interval, retention time.Duration) func(ctx context.Context) {
-	return NewCleanupWorkerDynamic(purger, log, interval, func(context.Context) time.Duration {
-		return retention
-	})
-}
-
 // NewCleanupWorkerDynamic periodically prunes audit logs using a dynamically resolved
 // retention duration on each tick. Durations shorter than 30 days are clamped to prevent
 // accidental mass deletion through misconfiguration.

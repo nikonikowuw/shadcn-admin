@@ -386,16 +386,9 @@ func NewRateLimiter(ctx context.Context, rps float64, burst int, resolver *IPRes
 // enforces one global per-IP limit. Backend errors fail open (request allowed) and
 // are logged, so a database hiccup degrades rate limiting instead of the whole API.
 func NewPGSharedRateLimiter(ctx context.Context, pool *pgxpool.Pool, rps float64, burst int, resolver *IPResolver, log *slog.Logger) *RateLimiter {
-	if log == nil {
-		log = slog.Default()
-	}
-	backend := newPGTokenBucketBackend(pool, rps, burst, log)
-	go backend.cleanupLoop(ctx)
-	return &RateLimiter{
-		resolver: resolver,
-		backend:  backend,
-		log:      log,
-	}
+	rl := NewPGSharedRateLimiterWithoutCleanup(pool, rps, burst, resolver, log)
+	go rl.backend.(*pgTokenBucketBackend).cleanupLoop(ctx) //nolint:errcheck // type guaranteed by NewPGSharedRateLimiterWithoutCleanup
+	return rl
 }
 
 // NewPGSharedRateLimiterWithoutCleanup shares the PostgreSQL token bucket table

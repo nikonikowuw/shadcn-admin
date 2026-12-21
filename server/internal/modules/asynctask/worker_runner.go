@@ -21,6 +21,14 @@ const (
 	progressMinInterval = 500 * time.Millisecond
 )
 
+// ArtifactMeta describes a stored downloadable task artifact.
+type ArtifactMeta struct {
+	Name string
+	Key  string
+	Mime string
+	Size int64
+}
+
 // TaskOutput is returned by a task handler upon successful completion.
 type TaskOutput struct {
 	Stage    string

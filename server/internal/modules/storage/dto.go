@@ -83,11 +83,6 @@ func DownloadPath(id uuid.UUID) string {
 	return "/api/v1/files/" + id.String() + "/download"
 }
 
-// InlinePath returns the authenticated inline preview path for safe image files.
-func InlinePath(id uuid.UUID) string {
-	return DownloadPath(id) + "?inline=1"
-}
-
 func toFileDTO(row *storagedb.StoredFile, now time.Time) FileDTO {
 	var expiresAt *time.Time
 	expired := false
