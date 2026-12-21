@@ -479,10 +479,69 @@ export async function apiRequest<T>(
   return (await res.json()) as T
 }
 
+type SaveFileWritable = {
+  write: (chunk: Uint8Array) => Promise<void>
+  close: () => Promise<void>
+  abort?: () => Promise<void>
+}
+
+type SaveFileHandle = {
+  createWritable: () => Promise<SaveFileWritable>
+}
+
+type SaveFilePickerWindow = Window & {
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string
+  }) => Promise<SaveFileHandle>
+}
+
 export async function downloadApiFile(
   path: string,
   fallbackFilename: string
 ): Promise<void> {
+  const picker =
+    typeof window !== 'undefined'
+      ? (window as SaveFilePickerWindow).showSaveFilePicker
+      : undefined
+
+  // Request the save handle while the click user gesture is still active so large
+  // downloads stream straight to disk instead of buffering in tab memory.
+  if (typeof picker === 'function') {
+    let handle: SaveFileHandle
+    try {
+      handle = await picker({ suggestedName: fallbackFilename })
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return
+      }
+      handle = undefined as unknown as SaveFileHandle
+    }
+    if (handle) {
+      const res = await apiFetchResponse(path, { method: 'GET' })
+      if (res.body) {
+        const writable = await handle.createWritable()
+        const reader = res.body.getReader()
+        try {
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            await writable.write(value)
+          }
+          await writable.close()
+        } catch (err) {
+          await writable.abort?.()
+          throw err
+        }
+        return
+      }
+      const blob = await res.blob()
+      const writable = await handle.createWritable()
+      await writable.write(new Uint8Array(await blob.arrayBuffer()))
+      await writable.close()
+      return
+    }
+  }
+
   const res = await apiFetchResponse(path, { method: 'GET' })
   const blob = await res.blob()
   const objectUrl = URL.createObjectURL(blob)
