@@ -165,3 +165,9 @@ func As(err error) (*AppError, bool) {
 	}
 	return nil, false
 }
+
+// HasCode reports whether err wraps an *AppError with the given semantic code.
+func HasCode(err error, code string) bool {
+	var appErr *AppError
+	return errors.As(err, &appErr) && appErr.Code == code
+}

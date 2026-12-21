@@ -18,6 +18,7 @@ import (
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/i18n"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 func TestIntegrationAuditLogCSVExport(t *testing.T) {
@@ -69,7 +70,7 @@ func TestIntegrationAuditLogCSVExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCatalog: %v", err)
 	}
-	store, err := asynctask.NewLocalDiskStore(t.TempDir())
+	store, err := platformstorage.NewLocalDiskStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewLocalDiskStore: %v", err)
 	}

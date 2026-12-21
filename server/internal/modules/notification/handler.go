@@ -1,9 +1,6 @@
 package notification
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,6 +11,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
+	"tianshu/server/internal/platform/ssebroker"
 )
 
 // Handler exposes REST and SSE HTTP endpoints for notifications and announcements.
@@ -296,88 +294,11 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Use ResponseController instead of w.(http.Flusher) because AccessLogWithIP wraps ResponseWriter.
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
-		h.log.DebugContext(r.Context(), "could not clear write deadline for notification sse", slog.Any("error", err))
-	}
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	if _, writeErr := fmt.Fprint(w, ": connected\n\n"); writeErr != nil {
-		return
-	}
-	if flushErr := rc.Flush(); flushErr != nil {
-		if !errors.Is(flushErr, http.ErrNotSupported) {
-			return
-		}
-		h.log.WarnContext(r.Context(), "response writer does not support flushing for notification sse", slog.Any("error", flushErr))
-		return
-	}
-
-	if h.broker == nil {
-		<-r.Context().Done()
-		return
-	}
-
-	sub := h.broker.Subscribe(principal.UserID)
-	defer sub.Close()
-
-	ticker := time.NewTicker(h.heartbeat)
-	defer ticker.Stop()
-
-	writeResync := func() bool {
-		if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
-			return false
-		}
-		return rc.Flush() == nil
-	}
-
-	for {
-		if sub.TakeResync() && !writeResync() {
-			return
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ticker.C:
-			if sub.TakeResync() {
-				if !writeResync() {
-					return
-				}
-				continue
-			}
-			if _, writeErr := fmt.Fprint(w, ": keepalive\n\n"); writeErr != nil {
-				return
-			}
-			if flushErr := rc.Flush(); flushErr != nil {
-				return
-			}
-		case msg, open := <-sub.Events:
-			if !open {
-				return
-			}
-			if msg.Type == "resync" {
-				if !writeResync() {
-					return
-				}
-				continue
-			}
-
-			data, marshalErr := json.Marshal(msg.Event)
-			if marshalErr != nil {
-				continue
-			}
-			if _, writeErr := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.Type, data); writeErr != nil {
-				return
-			}
-			if flushErr := rc.Flush(); flushErr != nil {
-				return
-			}
+	var subscribe func() *Subscription
+	if h.broker != nil {
+		subscribe = func() *Subscription {
+			return h.broker.Subscribe(principal.UserID)
 		}
 	}
+	ssebroker.StreamSSE(w, r, h.log, h.heartbeat, subscribe, nil)
 }

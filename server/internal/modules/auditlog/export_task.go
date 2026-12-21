@@ -134,7 +134,7 @@ func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[Oper
 			return asynctask.TaskOutput{}, reserveErr
 		}
 
-		// Stream CSV directly into ArtifactStore; the bounded store also caps its S3 spool.
+		// Stream CSV directly into the artifact store; MaxBytes also caps the S3 spool.
 		pr, pw := io.Pipe()
 		writeCtx, cancelWrite := context.WithCancel(ctx)
 		var exported int64
@@ -147,7 +147,8 @@ func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[Oper
 			writeDone <- writeErr
 		}()
 
-		size, putErr := w.taskSvc.ArtifactStore().PutBounded(ctx, artifactKey, pr, maxAuditExportBytes)
+		putRes, putErr := w.taskSvc.ArtifactStore().Put(ctx, artifactKey, pr, platformstorage.PutOptions{MaxBytes: maxAuditExportBytes})
+		size := putRes.Size
 		cancelWrite()
 		if closeErr := pr.CloseWithError(putErr); closeErr != nil && putErr == nil {
 			putErr = closeErr

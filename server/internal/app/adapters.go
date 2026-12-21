@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/notification"
 	"tianshu/server/internal/modules/storage"
@@ -42,11 +41,11 @@ func initStorageBackend(cfg *config.StorageConfig) (platformstorage.Store, error
 
 // initArtifactStore keeps task artifacts on the shared S3 backend when configured;
 // otherwise artifacts stay on local disk under task.artifact_dir.
-func initArtifactStore(cfg *config.Config, backend platformstorage.Store) (asynctask.ArtifactStore, error) {
+func initArtifactStore(cfg *config.Config, backend platformstorage.Store) (platformstorage.Store, error) {
 	if cfg.Storage.Driver == "s3" {
-		return asynctask.NewArtifactStore(backend), nil
+		return backend, nil
 	}
-	return asynctask.NewLocalDiskStore(cfg.Task.ArtifactDir)
+	return platformstorage.NewLocalDiskStore(cfg.Task.ArtifactDir)
 }
 
 // avatarStorageAdapter bridges auth's narrow AvatarManager contract to the storage module.

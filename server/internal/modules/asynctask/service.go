@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/i18n"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 // EnqueueRequest specifies parameters for creating a tracked async task and River job atomically.
@@ -80,7 +80,7 @@ type taskStore interface {
 // Service coordinates dual-table task lifecycle, artifact access, and notifications.
 type Service struct {
 	repo             taskStore
-	store            ArtifactStore
+	store            platformstorage.Store
 	broker           *Broker
 	terminalNotifier TerminalNotifier
 	catalog          *i18n.Catalog
@@ -117,7 +117,7 @@ func (s *Service) WithTerminalNotifier(notifier TerminalNotifier) *Service {
 }
 
 // NewService constructs an asynctask Service.
-func NewService(repo *Repo, store ArtifactStore, broker *Broker, catalog *i18n.Catalog, artifactTTL time.Duration, log *slog.Logger) *Service {
+func NewService(repo *Repo, store platformstorage.Store, broker *Broker, catalog *i18n.Catalog, artifactTTL time.Duration, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -159,7 +159,7 @@ func (s *Service) RegisterRetryBuilder(taskType string, builder RetryBuilder) {
 }
 
 // ArtifactStore returns the configured binary artifact storage backend.
-func (s *Service) ArtifactStore() ArtifactStore {
+func (s *Service) ArtifactStore() platformstorage.Store {
 	return s.store
 }
 
@@ -479,7 +479,7 @@ func (s *Service) openArtifactForUser(ctx context.Context, userID uuid.UUID, can
 
 	reader, err := s.store.Open(ctx, *row.ArtifactKey)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, platformstorage.ErrNotFound) {
 			return ArtifactDownload{}, apperr.NotFound(CodeArtifactNotFound, "artifact file not found")
 		}
 		return ArtifactDownload{}, err

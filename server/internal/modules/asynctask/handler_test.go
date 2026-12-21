@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 type stubPermChecker struct {
@@ -34,18 +34,21 @@ func (s *stubPermChecker) HasPermission(_ context.Context, _ uuid.UUID, _ string
 
 type errNotExistArtifactStore struct{}
 
-func (errNotExistArtifactStore) Put(_ context.Context, _ string, _ io.Reader) (int64, error) {
-	return 0, nil
-}
+func (errNotExistArtifactStore) Driver() string { return "stub" }
 
-func (errNotExistArtifactStore) PutBounded(_ context.Context, _ string, _ io.Reader, _ int64) (int64, error) {
-	return 0, nil
+func (errNotExistArtifactStore) Put(_ context.Context, _ string, _ io.Reader, _ platformstorage.PutOptions) (platformstorage.PutResult, error) {
+	return platformstorage.PutResult{}, nil
 }
 
 func (errNotExistArtifactStore) Open(_ context.Context, _ string) (io.ReadCloser, error) {
-	return nil, os.ErrNotExist
+	return nil, platformstorage.ErrNotFound
 }
+
 func (errNotExistArtifactStore) Delete(_ context.Context, _ string) error { return nil }
+
+func (errNotExistArtifactStore) Stat(_ context.Context, _ string) (platformstorage.ObjectInfo, error) {
+	return platformstorage.ObjectInfo{}, platformstorage.ErrNotFound
+}
 
 func newTestRouter(userID uuid.UUID, svc *Service, broker *Broker, perms PermissionChecker) *chi.Mux {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

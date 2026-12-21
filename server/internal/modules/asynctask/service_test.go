@@ -210,32 +210,30 @@ type stubArtifactStore struct {
 	deleteErr error
 }
 
-func (s *stubArtifactStore) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
-	return s.PutBounded(ctx, key, r, 0)
-}
+func (s *stubArtifactStore) Driver() string { return "stub" }
 
-func (s *stubArtifactStore) PutBounded(_ context.Context, key string, r io.Reader, maxBytes int64) (int64, error) {
+func (s *stubArtifactStore) Put(_ context.Context, key string, r io.Reader, opts platformstorage.PutOptions) (platformstorage.PutResult, error) {
 	var b []byte
 	var err error
-	if maxBytes > 0 {
-		b, err = io.ReadAll(io.LimitReader(r, maxBytes+1))
-		if err == nil && int64(len(b)) > maxBytes {
-			return 0, platformstorage.ErrTooLarge
+	if opts.MaxBytes > 0 {
+		b, err = io.ReadAll(io.LimitReader(r, opts.MaxBytes+1))
+		if err == nil && int64(len(b)) > opts.MaxBytes {
+			return platformstorage.PutResult{}, platformstorage.ErrTooLarge
 		}
 	} else {
 		b, err = io.ReadAll(r)
 	}
 	if err != nil {
-		return 0, err
+		return platformstorage.PutResult{}, err
 	}
 	s.data[key] = b
-	return int64(len(b)), nil
+	return platformstorage.PutResult{Key: key, Size: int64(len(b))}, nil
 }
 
 func (s *stubArtifactStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
 	b, ok := s.data[key]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, platformstorage.ErrNotFound
 	}
 	return io.NopCloser(bytes.NewReader(b)), nil
 }
@@ -248,7 +246,15 @@ func (s *stubArtifactStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-func newTestService(repo taskStore, store ArtifactStore) *Service {
+func (s *stubArtifactStore) Stat(_ context.Context, key string) (platformstorage.ObjectInfo, error) {
+	b, ok := s.data[key]
+	if !ok {
+		return platformstorage.ObjectInfo{}, platformstorage.ErrNotFound
+	}
+	return platformstorage.ObjectInfo{Key: key, Size: int64(len(b))}, nil
+}
+
+func newTestService(repo taskStore, store platformstorage.Store) *Service {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return &Service{
 		repo:          repo,
@@ -257,11 +263,6 @@ func newTestService(repo taskStore, store ArtifactStore) *Service {
 		artifactTTL:   time.Hour,
 		retryBuilders: make(map[string]RetryBuilder),
 	}
-}
-
-func isAppErrCode(err error, code string) bool {
-	appErr, ok := apperr.As(err)
-	return ok && appErr.Code == code
 }
 
 func TestRunTaskNonRetryableErrorMarksFailedAndCancelsJob(t *testing.T) {
@@ -319,14 +320,14 @@ func TestArtifactIsUnavailableUntilTaskIsFinalized(t *testing.T) {
 	if dto.HasArtifact || dto.ArtifactName != nil || dto.ArtifactMime != nil || dto.ArtifactSize != nil || dto.ArtifactExpiresAt != nil {
 		t.Fatalf("running task exposed artifact metadata: %+v", dto)
 	}
-	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !isAppErrCode(err, CodeArtifactNotFound) {
+	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !apperr.HasCode(err, CodeArtifactNotFound) {
 		t.Fatalf("OpenArtifact running task error = %v, want artifact not found", err)
 	}
 
 	row.Status = StatusSucceeded
 	row.ArtifactExpiresAt = nil
 	repo.task = row
-	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !isAppErrCode(err, CodeArtifactNotFound) {
+	if _, err := svc.OpenArtifact(context.Background(), userID, false, taskID); !apperr.HasCode(err, CodeArtifactNotFound) {
 		t.Fatalf("OpenArtifact unfinalized task error = %v, want artifact not found", err)
 	}
 
@@ -461,7 +462,7 @@ func TestRunTaskLeavesArtifactWhenSuccessCommitOutcomeIsUnknown(t *testing.T) {
 	svc := newTestService(repo, store)
 
 	err := svc.RunTask(context.Background(), taskID, 1, 3, func(ctx context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
-		if _, putErr := store.Put(ctx, key, bytes.NewBufferString("csv")); putErr != nil {
+		if _, putErr := store.Put(ctx, key, bytes.NewBufferString("csv"), platformstorage.PutOptions{}); putErr != nil {
 			return TaskOutput{}, putErr
 		}
 		return TaskOutput{Artifact: &ArtifactMeta{
