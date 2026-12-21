@@ -137,6 +137,32 @@ func (q *Queries) ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, err
 	return items, nil
 }
 
+const listPermissionCodesByIDs = `-- name: ListPermissionCodesByIDs :many
+SELECT code
+FROM permissions
+WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) ListPermissionCodesByIDs(ctx context.Context, permissionIds []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPermissionCodesByIDs, permissionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRolePermissionIDs = `-- name: ListRolePermissionIDs :many
 SELECT permission_id
 FROM role_permissions

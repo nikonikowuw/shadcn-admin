@@ -497,7 +497,9 @@ func (s *Service) CleanupWorkerDynamic(interval time.Duration, retentionFn func(
 			case <-ticker.C:
 				retention := effectiveNotificationRetention(retentionFn(ctx))
 				cutoff := time.Now().UTC().Add(-retention)
-				deleted, err := s.repo.DeleteExpiredNotifications(ctx, cutoff)
+				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				deleted, err := s.repo.DeleteExpiredNotifications(cleanupCtx, cutoff)
+				cancel()
 				if err != nil {
 					s.log.WarnContext(ctx, "cleanup expired notifications failed", slog.Any("error", err))
 					continue

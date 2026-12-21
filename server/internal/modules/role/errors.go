@@ -4,10 +4,11 @@ import "tianshu/server/internal/platform/apperr"
 
 // Role module semantic error codes.
 const (
-	CodeNotFound           = "ROLE_NOT_FOUND"
-	CodeAlreadyExists      = "ROLE_ALREADY_EXISTS"
-	CodeSystemImmutable    = "ROLE_SYSTEM_IMMUTABLE"
-	CodePermissionNotFound = "ROLE_PERMISSION_NOT_FOUND"
+	CodeNotFound            = "ROLE_NOT_FOUND"
+	CodeAlreadyExists       = "ROLE_ALREADY_EXISTS"
+	CodeSystemImmutable     = "ROLE_SYSTEM_IMMUTABLE"
+	CodePermissionNotFound  = "ROLE_PERMISSION_NOT_FOUND"
+	CodePrivilegeEscalation = "ROLE_PRIVILEGE_ESCALATION"
 )
 
 // Allowed role statuses.
@@ -30,4 +31,8 @@ func errSystemImmutable() *apperr.AppError {
 
 func errPermissionNotFound() *apperr.AppError {
 	return apperr.BadRequest(CodePermissionNotFound, "one or more referenced permissions were not found")
+}
+
+func errPrivilegeEscalation() *apperr.AppError {
+	return apperr.Forbidden(CodePrivilegeEscalation, "cannot assign permissions that you do not hold")
 }

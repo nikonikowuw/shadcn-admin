@@ -62,11 +62,69 @@ type Service struct {
 	deleteHooks        []DeleteHook
 	avatarDeleteHook   AvatarDeleteHook
 	passwordPolicyFn   func(ctx context.Context) (security.PasswordPolicy, error)
+	isSuperAdminFn     func(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 // NewService constructs a user service.
 func NewService(repo Store) *Service {
 	return &Service{repo: repo}
+}
+
+// WithPrivilegeGuard restricts mutations against super_admin accounts and assignment
+// of the super_admin role to callers who themselves hold super_admin.
+func (s *Service) WithPrivilegeGuard(isSuperAdmin func(ctx context.Context, userID uuid.UUID) (bool, error)) *Service {
+	s.isSuperAdminFn = isSuperAdmin
+	return s
+}
+
+func hasSuperAdminRoleCode(codes []string) bool {
+	for _, code := range codes {
+		if strings.EqualFold(code, "super_admin") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) ensureCanManageTarget(ctx context.Context, actorID uuid.UUID, targetRoleCodes []string) error {
+	if s.isSuperAdminFn == nil || actorID == uuid.Nil || !hasSuperAdminRoleCode(targetRoleCodes) {
+		return nil
+	}
+	ok, err := s.isSuperAdminFn(ctx, actorID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errSuperAdminRequired()
+	}
+	return nil
+}
+
+func (s *Service) ensureCanAssignRoles(ctx context.Context, actorID uuid.UUID, roleIDs []uuid.UUID) error {
+	if s.isSuperAdminFn == nil || actorID == uuid.Nil || len(roleIDs) == 0 {
+		return nil
+	}
+	checker, ok := s.repo.(interface {
+		ContainsSuperAdminRole(context.Context, []uuid.UUID) (bool, error)
+	})
+	if !ok {
+		return nil
+	}
+	includesSuperAdmin, err := checker.ContainsSuperAdminRole(ctx, roleIDs)
+	if err != nil {
+		return err
+	}
+	if !includesSuperAdmin {
+		return nil
+	}
+	callerIsSuperAdmin, err := s.isSuperAdminFn(ctx, actorID)
+	if err != nil {
+		return err
+	}
+	if !callerIsSuperAdmin {
+		return errSuperAdminRequired()
+	}
+	return nil
 }
 
 // WithPasswordPolicy attaches a full dynamic password policy reader (length + complexity).
@@ -227,6 +285,9 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 		}
 		return DTO{}, err
 	}
+	if guardErr := s.ensureCanManageTarget(ctx, actorID, existing.RoleCodes); guardErr != nil {
+		return DTO{}, guardErr
+	}
 
 	displayName := existing.DisplayName
 	if req.DisplayName != nil {
@@ -274,11 +335,15 @@ func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req 
 	if err := s.validatePasswordMinLength(ctx, "new_password", req.NewPassword); err != nil {
 		return err
 	}
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
 		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
+	}
+	if guardErr := s.ensureCanManageTarget(ctx, actorID, existing.RoleCodes); guardErr != nil {
+		return guardErr
 	}
 
 	hash, err := security.HashPasswordContext(ctx, req.NewPassword)
@@ -307,11 +372,15 @@ func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) err
 	if actorID != uuid.Nil && actorID == id {
 		return errSelfOperation()
 	}
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
 		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
+	}
+	if guardErr := s.ensureCanManageTarget(ctx, actorID, existing.RoleCodes); guardErr != nil {
+		return guardErr
 	}
 	for _, hook := range s.sessionRevokeHooks {
 		if hookErr := hook(ctx, id); hookErr != nil {
@@ -325,6 +394,18 @@ func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) err
 func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 	if actorID != uuid.Nil && actorID == id {
 		return errSelfOperation()
+	}
+	if s.isSuperAdminFn != nil && actorID != uuid.Nil {
+		existing, getErr := s.repo.GetByID(ctx, id)
+		if getErr != nil {
+			if apperr.HasCode(getErr, apperr.CodeNotFound) {
+				return errNotFound()
+			}
+			return getErr
+		}
+		if err := s.ensureCanManageTarget(ctx, actorID, existing.RoleCodes); err != nil {
+			return err
+		}
 	}
 	avatarID, deleted, err := s.repo.DeleteReturningAvatar(ctx, id)
 	if err != nil {
@@ -360,10 +441,17 @@ func (s *Service) SetRoles(ctx context.Context, actorID, id uuid.UUID, roleIDs [
 	if actorID != uuid.Nil && actorID == id {
 		return errSelfOperation()
 	}
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	existing, err := s.repo.GetByID(ctx, id)
+	if err != nil {
 		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
+		return err
+	}
+	if guardErr := s.ensureCanManageTarget(ctx, actorID, existing.RoleCodes); guardErr != nil {
+		return guardErr
+	}
+	if err := s.ensureCanAssignRoles(ctx, actorID, roleIDs); err != nil {
 		return err
 	}
 	if err := s.repo.SetRoles(ctx, id, roleIDs); err != nil {

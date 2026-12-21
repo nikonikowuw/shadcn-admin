@@ -35,6 +35,15 @@ func NewIPResolver(trustedProxies []string) (*IPResolver, error) {
 	return &IPResolver{trusted: prefixes}, nil
 }
 
+// IsTrustedPeer reports whether the direct peer IP matches a configured trusted proxy CIDR.
+func (r *IPResolver) IsTrustedPeer(req *http.Request) bool {
+	if r == nil || req == nil || len(r.trusted) == 0 {
+		return false
+	}
+	peer, ok := parseIP(remoteIP(req.RemoteAddr))
+	return ok && r.isTrusted(peer)
+}
+
 // ClientIP returns the direct peer IP by default. Only when the peer is a trusted proxy does it
 // walk X-Forwarded-For right to left and return the first untrusted hop, falling back to
 // X-Real-IP and finally to the direct peer address.

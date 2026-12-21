@@ -304,4 +304,41 @@ describe('apiRequest & 401 Single-Flight lock', () => {
       remoteChannel.close()
     }
   })
+
+  it('streams downloadApiFile via showSaveFilePicker when supported', async () => {
+    const written: Uint8Array[] = []
+    let closed = false
+    const mockPicker = vi.fn().mockResolvedValue({
+      createWritable: vi.fn().mockResolvedValue({
+        write: vi.fn(async (chunk: Uint8Array) => {
+          written.push(chunk)
+        }),
+        close: vi.fn(async () => {
+          closed = true
+        }),
+      }),
+    })
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      value: mockPicker,
+      configurable: true,
+    })
+
+    const payload = new TextEncoder().encode('id,name\n1,alice\n')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(payload, { status: 200 })
+    )
+
+    try {
+      const { downloadApiFile } = await import('./api-client')
+      await downloadApiFile('/exports/users.csv', 'users.csv')
+      expect(mockPicker).toHaveBeenCalledWith({ suggestedName: 'users.csv' })
+      expect(closed).toBe(true)
+      const combined = new TextDecoder().decode(
+        new Uint8Array(written.flatMap((c) => Array.from(c)))
+      )
+      expect(combined).toBe('id,name\n1,alice\n')
+    } finally {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker
+    }
+  })
 })

@@ -340,8 +340,11 @@ func (r *Repo) RotateRefreshToken(
 		// no mutations and let the handler answer STALE without clearing the new
 		// cookie. Reuse outside the window (or a revocation without replacement,
 		// e.g. logout or family revocation) triggers full family revocation.
+		// Compare against PostgreSQL's own NOW() from the FOR UPDATE query so clock
+		// skew across API replicas cannot shrink the grace window or extend expiry.
+		dbNow := stored.DbNow
 		if stored.RevokedAt != nil {
-			if stored.ReplacedBy != nil && now.Sub(*stored.RevokedAt) <= refreshReuseGrace {
+			if stored.ReplacedBy != nil && dbNow.Sub(*stored.RevokedAt) <= refreshReuseGrace {
 				outcome.Stale = true
 				return nil
 			}
@@ -353,7 +356,7 @@ func (r *Repo) RotateRefreshToken(
 			return nil
 		}
 
-		if !stored.ExpiresAt.After(now) {
+		if !stored.ExpiresAt.After(dbNow) {
 			if revErr := q.RevokeRefreshToken(ctx, authdb.RevokeRefreshTokenParams{
 				ID:         stored.ID,
 				ReplacedBy: nil,

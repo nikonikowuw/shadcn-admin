@@ -305,15 +305,29 @@ func (q *Queries) GetOAuthProviderByKey(ctx context.Context, providerKey string)
 }
 
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at
+SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at, NOW()::timestamptz AS db_now
 FROM refresh_tokens
 WHERE token_hash = $1
 FOR UPDATE
 `
 
-func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error) {
+type GetRefreshTokenByHashForUpdateRow struct {
+	ID         uuid.UUID  `json:"id"`
+	UserID     uuid.UUID  `json:"user_id"`
+	FamilyID   uuid.UUID  `json:"family_id"`
+	TokenHash  string     `json:"token_hash"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	ReplacedBy *uuid.UUID `json:"replaced_by"`
+	UserAgent  string     `json:"user_agent"`
+	IpAddress  string     `json:"ip_address"`
+	CreatedAt  time.Time  `json:"created_at"`
+	DbNow      time.Time  `json:"db_now"`
+}
+
+func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getRefreshTokenByHashForUpdate, tokenHash)
-	var i RefreshToken
+	var i GetRefreshTokenByHashForUpdateRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -325,6 +339,7 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 		&i.UserAgent,
 		&i.IpAddress,
 		&i.CreatedAt,
+		&i.DbNow,
 	)
 	return i, err
 }

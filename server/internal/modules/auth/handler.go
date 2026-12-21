@@ -412,19 +412,27 @@ func (h *Handler) extractSessionMeta(r *http.Request) SessionMetadata {
 	ip := ""
 	if h.clientIPFn != nil {
 		ip = strings.TrimSpace(h.clientIPFn(r))
-	}
-	if ip == "" {
+	} else {
 		ip = strings.TrimSpace(r.RemoteAddr)
-	}
-	if host, _, err := net.SplitHostPort(ip); err == nil && host != "" {
-		ip = host
-	}
-	ua := r.UserAgent()
-	if len(ua) > 512 {
-		ua = ua[:512]
+		if host, _, err := net.SplitHostPort(ip); err == nil && host != "" {
+			ip = host
+		}
 	}
 	return SessionMetadata{
-		UserAgent: ua,
+		UserAgent: truncateUTF8(r.UserAgent(), 512),
 		IPAddress: ip,
 	}
+}
+
+// truncateUTF8 cuts s to at most maxBytes without splitting a multi-byte UTF-8 rune,
+// preventing PostgreSQL UTF-8 encoding errors (22021) on non-ASCII User-Agent headers.
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && (s[end]&0xC0) == 0x80 {
+		end--
+	}
+	return s[:end]
 }

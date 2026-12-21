@@ -15,6 +15,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/security"
 )
 
 func newTestRoleCatalog(t *testing.T) *i18n.Catalog {
@@ -37,7 +38,15 @@ func newTestRoleCatalog(t *testing.T) *i18n.Catalog {
 func newTestRoleRouter(t *testing.T, store Store) chi.Router {
 	t.Helper()
 	res := httpx.NewResponder(slog.New(slog.NewTextHandler(io.Discard, nil)), newTestRoleCatalog(t))
-	pass := func(next http.Handler) http.Handler { return next }
+	pass := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := security.WithPrincipal(r.Context(), security.Principal{
+				UserID: uuid.Must(uuid.NewV7()),
+				Role:   "admin",
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 	passPerm := func(_ string) func(http.Handler) http.Handler { return pass }
 
 	h := NewHandler(NewService(store), res, pass, passPerm)

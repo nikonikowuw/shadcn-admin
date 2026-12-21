@@ -640,6 +640,45 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 	return resp, nil
 }
 
+// IsSuperAdmin reports whether userID is active and holds the super_admin role.
+func (s *Service) IsSuperAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
+	set, err := s.permissionSet(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return set.active && set.isSuperAdmin, nil
+}
+
+// IsUserActive reports whether userID is active using the cached authorization snapshot.
+func (s *Service) IsUserActive(ctx context.Context, userID uuid.UUID) (bool, error) {
+	set, err := s.permissionSet(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return set.active, nil
+}
+
+// HasAnyPermission checks whether an active user holds at least one permission code
+// using a single authorization snapshot lookup.
+func (s *Service) HasAnyPermission(ctx context.Context, userID uuid.UUID, codes ...string) (bool, error) {
+	set, err := s.permissionSet(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if !set.active {
+		return false, nil
+	}
+	if set.isSuperAdmin {
+		return true, nil
+	}
+	for _, code := range codes {
+		if _, ok := set.codes[code]; ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // HasPermission checks whether an active user holds the given permission code (super_admin bypasses).
 func (s *Service) HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
 	set, err := s.permissionSet(ctx, userID)

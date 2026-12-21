@@ -1,5 +1,7 @@
 {
   "USER_NOT_FOUND": "用户不存在。",
   "USER_ALREADY_EXISTS": "用户邮箱已存在。",
-  "USER_SELF_OPERATION_FORBIDDEN": "不能对当前登录账号执行该操作。"
+  "USER_SELF_OPERATION_FORBIDDEN": "不能对当前登录账号执行该操作。",
+  "USER_ROLE_NOT_FOUND": "部分所选角色不存在。",
+  "USER_SUPER_ADMIN_REQUIRED": "仅超级管理员可管理超级管理员账号或分配 super_admin 角色。"
 }

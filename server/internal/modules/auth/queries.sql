@@ -45,7 +45,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at;
 
 -- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at
+SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at, NOW()::timestamptz AS db_now
 FROM refresh_tokens
 WHERE token_hash = $1
 FOR UPDATE;

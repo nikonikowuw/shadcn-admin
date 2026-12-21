@@ -19,6 +19,7 @@ func TestLocaleBundlesCoverRoleErrorCodes(t *testing.T) {
 		CodeAlreadyExists,
 		CodeSystemImmutable,
 		CodePermissionNotFound,
+		CodePrivilegeEscalation,
 	}
 	byLocale := make(map[string]map[string]string, len(bundles))
 	for _, bundle := range bundles {

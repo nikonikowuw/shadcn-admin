@@ -92,6 +92,18 @@ func (r *Repo) ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error)
 	return ids, nil
 }
 
+// ListPermissionCodesByIDs returns the permission codes for the given IDs.
+func (r *Repo) ListPermissionCodesByIDs(ctx context.Context, ids []uuid.UUID) ([]string, error) {
+	if len(ids) == 0 {
+		return []string{}, nil
+	}
+	codes, err := r.queries.ListPermissionCodesByIDs(ctx, dedupeUUIDs(ids))
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return codes, nil
+}
+
 // SetPermissions atomically replaces all permissions assigned to a non-system role.
 func (r *Repo) SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error {
 	// 在同一事务内先对角色加行锁校验存在性与系统角色状态，再清空旧关联并批量写入新关联，消除 TOCTOU 竞态与 N+1 往返。

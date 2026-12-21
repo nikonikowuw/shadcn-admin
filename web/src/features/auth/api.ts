@@ -58,13 +58,32 @@ export function setupSystem(input: SetupSystemInput) {
 
 /**
  * Only allow in-app relative paths so ?redirect= cannot trigger an open redirect.
+ * Mirrors the backend OAuth redirect sanitizer (rejecting //, \, and control characters).
  */
 export function sanitizeRedirectPath(redirectTo?: string): string {
   if (!redirectTo) return '/'
-  if (redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
-    return redirectTo
+  if (!redirectTo.startsWith('/') || redirectTo.startsWith('//')) {
+    return '/'
   }
-  return '/'
+  if (
+    redirectTo.includes('\\') ||
+    redirectTo.includes('\r') ||
+    redirectTo.includes('\n')
+  ) {
+    return '/'
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const resolved = new URL(redirectTo, window.location.origin)
+      if (resolved.origin !== window.location.origin) {
+        return '/'
+      }
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`
+    } catch {
+      return '/'
+    }
+  }
+  return redirectTo
 }
 
 /**

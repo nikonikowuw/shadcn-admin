@@ -115,6 +115,37 @@ func TestOriginCSRF(t *testing.T) {
 	if recAllowed.Code != http.StatusOK {
 		t.Fatalf("expected 200 for allowed origin, got %d", recAllowed.Code)
 	}
+
+	// Scheme mismatch on same host must be blocked.
+	resolver, err := middleware.NewIPResolver([]string{"10.0.0.1"})
+	if err != nil {
+		t.Fatalf("NewIPResolver: %v", err)
+	}
+	hTrust := middleware.OriginCSRFWithTrust(nil, res, resolver)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	reqDowngrade := httptest.NewRequest(http.MethodPost, "https://app.example/api/v1/auth/refresh", nil)
+	reqDowngrade.Host = "app.example"
+	reqDowngrade.RemoteAddr = "10.0.0.1:443"
+	reqDowngrade.Header.Set("X-Forwarded-Proto", "https")
+	reqDowngrade.Header.Set("Origin", "http://app.example")
+	recDowngrade := httptest.NewRecorder()
+	hTrust.ServeHTTP(recDowngrade, reqDowngrade)
+	if recDowngrade.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for scheme mismatch, got %d", recDowngrade.Code)
+	}
+
+	// Matching trusted proxy scheme and host succeeds.
+	reqHTTPS := httptest.NewRequest(http.MethodPost, "https://app.example/api/v1/auth/refresh", nil)
+	reqHTTPS.Host = "app.example"
+	reqHTTPS.RemoteAddr = "10.0.0.1:443"
+	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	reqHTTPS.Header.Set("Origin", "https://app.example")
+	recHTTPS := httptest.NewRecorder()
+	hTrust.ServeHTTP(recHTTPS, reqHTTPS)
+	if recHTTPS.Code != http.StatusOK {
+		t.Fatalf("expected 200 for matching https origin, got %d", recHTTPS.Code)
+	}
 }
 
 func TestRateLimiter(t *testing.T) {
