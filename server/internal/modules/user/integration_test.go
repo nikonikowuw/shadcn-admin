@@ -77,8 +77,9 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		disabledHookCalledWith = userID
 		return nil
 	})
+	updatedName := "Updated User"
 	updated, err := svc.Update(ctx, uuid.New(), created.ID, UpdateRequest{
-		DisplayName: "Updated User",
+		DisplayName: &updatedName,
 		Status:      StatusDisabled,
 	})
 	if err != nil {

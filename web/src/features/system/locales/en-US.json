@@ -80,7 +80,7 @@
       "revokeConfirmTitle": "Force sign out selected users?",
       "revokeConfirmDesc": "Revoke all active login sessions for {{count}} selected users?",
       "partialFailed": "{{failed}} of {{total}} operations failed.",
-      "done": "Updated {{count}} users."
+      "done": "Processed {{count}} users."
     },
     "validation": {
       "emailRequired": "Please enter an email address.",

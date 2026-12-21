@@ -41,8 +41,33 @@ import {
 import { PasswordInput } from '@/components/password-input'
 import type { RoleItem, UserItem } from '../../api'
 
-function createUserSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
+function passwordFieldSchema(
+  t: TFunction,
+  passwordPolicy: PasswordPolicyValues
+) {
   const passwordMinLength = passwordPolicy.minLength
+  return z
+    .string()
+    .min(1, t('system.users.validation.passwordRequired'))
+    .refine((value) => Array.from(value).length >= passwordMinLength, {
+      message: t('system.users.validation.passwordMin', {
+        min: passwordMinLength,
+      }),
+    })
+    .refine((value) => Array.from(value).length <= 72, {
+      message: t('system.users.validation.passwordMax', { max: 72 }),
+    })
+    .superRefine((val, ctx) => {
+      applyPasswordPolicyIssues(
+        val,
+        passwordPolicy,
+        (message) => ctx.addIssue({ code: 'custom', message }),
+        t
+      )
+    })
+}
+
+function createUserSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
   return z.object({
     email: z
       .string()
@@ -55,25 +80,7 @@ function createUserSchema(t: TFunction, passwordPolicy: PasswordPolicyValues) {
       .trim()
       .min(1, t('system.users.validation.displayNameRequired'))
       .max(100, t('system.users.validation.displayNameMax', { max: 100 })),
-    password: z
-      .string()
-      .min(1, t('system.users.validation.passwordRequired'))
-      .refine((value) => Array.from(value).length >= passwordMinLength, {
-        message: t('system.users.validation.passwordMin', {
-          min: passwordMinLength,
-        }),
-      })
-      .refine((value) => Array.from(value).length <= 72, {
-        message: t('system.users.validation.passwordMax', { max: 72 }),
-      })
-      .superRefine((val, ctx) => {
-        applyPasswordPolicyIssues(
-          val,
-          passwordPolicy,
-          (message) => ctx.addIssue({ code: 'custom', message }),
-          t
-        )
-      }),
+    password: passwordFieldSchema(t, passwordPolicy),
   })
 }
 
@@ -536,28 +543,9 @@ function resetPasswordSchema(
   t: TFunction,
   passwordPolicy: PasswordPolicyValues
 ) {
-  const passwordMinLength = passwordPolicy.minLength
   return z
     .object({
-      new_password: z
-        .string()
-        .min(1, t('system.users.validation.passwordRequired'))
-        .refine((value) => Array.from(value).length >= passwordMinLength, {
-          message: t('system.users.validation.passwordMin', {
-            min: passwordMinLength,
-          }),
-        })
-        .refine((value) => Array.from(value).length <= 72, {
-          message: t('system.users.validation.passwordMax', { max: 72 }),
-        })
-        .superRefine((val, ctx) => {
-          applyPasswordPolicyIssues(
-            val,
-            passwordPolicy,
-            (message) => ctx.addIssue({ code: 'custom', message }),
-            t
-          )
-        }),
+      new_password: passwordFieldSchema(t, passwordPolicy),
       confirm_password: z
         .string()
         .min(1, t('system.users.validation.confirmPasswordRequired')),

@@ -132,7 +132,7 @@ export const systemApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateUser: (id: string, body: { display_name: string; status: string }) =>
+  updateUser: (id: string, body: { display_name?: string; status: string }) =>
     apiRequest<UserItem>(`/users/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),

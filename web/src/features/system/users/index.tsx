@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   keepPreviousData,
   useMutation,
@@ -16,6 +16,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
+import type { TFunction } from 'i18next'
 import {
   KeyRound,
   Loader2,
@@ -29,7 +30,9 @@ import {
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
+import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
+import { handleClientError } from '@/lib/query-client'
 import { cn } from '@/lib/utils'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
 import { Badge } from '@/components/ui/badge'
@@ -84,38 +87,67 @@ function extractSingleStatusFilter(
   return values.length === 1 ? values[0] : undefined
 }
 
-// 后端仅接受单值 status，多选时保留最后一次选择，避免徽标与实际查询条件不一致。
-function normalizeSingleStatusFilter(
-  filters: ColumnFiltersState
-): ColumnFiltersState {
-  const out: ColumnFiltersState = []
-  for (const entry of filters) {
-    if (entry.id !== 'status' || !Array.isArray(entry.value)) {
-      out.push(entry)
-      continue
-    }
-    const values = entry.value.filter(
-      (v): v is string => typeof v === 'string' && v.length > 0
-    )
-    if (values.length > 0) {
-      out.push({ ...entry, value: [values[values.length - 1]] })
-    }
-  }
-  return out
-}
-
 function userStatusBadgeClass(status: UserItem['status']): string {
   return status === 'active'
     ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
     : 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300'
 }
 
-function summarizeBatch(results: PromiseSettledResult<unknown>[]) {
+type BatchSummary = {
+  succeeded: number
+  failed: number
+  firstError: unknown
+  authError: unknown
+}
+
+function summarizeBatch(
+  results: PromiseSettledResult<unknown>[]
+): BatchSummary {
   let succeeded = 0
+  let firstError: unknown
+  let authError: unknown
   for (const result of results) {
-    if (result.status === 'fulfilled') succeeded++
+    if (result.status === 'fulfilled') {
+      succeeded++
+      continue
+    }
+    if (firstError === undefined) firstError = result.reason
+    if (
+      authError === undefined &&
+      isApiError(result.reason) &&
+      result.reason.status === 401
+    ) {
+      authError = result.reason
+    }
   }
-  return { succeeded, failed: results.length - succeeded }
+  return {
+    succeeded,
+    failed: results.length - succeeded,
+    firstError,
+    authError,
+  }
+}
+
+function notifyBatchResult(summary: BatchSummary, t: TFunction) {
+  if (summary.failed === 0) {
+    toast.success(t('system.users.bulk.done', { count: summary.succeeded }))
+    return
+  }
+  // 批量操作使用 allSettled，不会触发全局 MutationCache.onError；401 与全量失败需手动交给统一错误处理。
+  if (summary.authError !== undefined) {
+    handleClientError(summary.authError)
+    return
+  }
+  if (summary.succeeded === 0 && summary.firstError !== undefined) {
+    handleClientError(summary.firstError)
+    return
+  }
+  toast.error(
+    t('system.users.bulk.partialFailed', {
+      failed: summary.failed,
+      total: summary.succeeded + summary.failed,
+    })
+  )
 }
 
 export function SystemUsersPage() {
@@ -159,15 +191,24 @@ function SystemUsersContent() {
   const hasRowActions = canAssignRoles || canUpdateUser || canDeleteUser
   const canBulkAct = canUpdateUser || canDeleteUser
 
+  const appliedSearchRef = useRef('')
   useEffect(() => {
     const trimmed = globalFilter.trim()
+    const applySearch = () => {
+      if (appliedSearchRef.current === trimmed) return
+      appliedSearchRef.current = trimmed
+      setDebouncedSearch(trimmed)
+      // 在防抖真正生效时才重置页码和勾选，避免在第 2+ 页输入搜索词时先发一次未过滤的第 1 页请求。
+      setPagination((prev) =>
+        prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }
+      )
+      setRowSelection({})
+    }
     if (!trimmed) {
-      setDebouncedSearch('')
+      applySearch()
       return
     }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed)
-    }, 300)
+    const timer = window.setTimeout(applySearch, 300)
     return () => window.clearTimeout(timer)
   }, [globalFilter])
 
@@ -252,20 +293,32 @@ function SystemUsersContent() {
     },
   })
 
+  const refreshAfterDelete = (deletedCount: number) => {
+    const visibleCount = usersQuery.data?.items.length ?? 0
+    const stepBack =
+      deletedCount > 0 &&
+      deletedCount >= visibleCount &&
+      pagination.pageIndex > 0
+    if (stepBack) {
+      setPagination((prev) => ({
+        ...prev,
+        pageIndex: Math.max(0, prev.pageIndex - 1),
+      }))
+    }
+    // 即将回退到上一页时仅标记过期，避免 React 提交新页码前立刻重拉已清空的当前页。
+    void queryClient.invalidateQueries({
+      queryKey: ['system-users'],
+      ...(stepBack ? { refetchType: 'none' } : {}),
+    })
+  }
+
   const deleteMutation = useMutation({
     mutationFn: systemApi.deleteUser,
     onSuccess: () => {
       toast.success(t('system.users.deleted'))
       setDeleteUser(null)
       setRowSelection({})
-      const visibleCount = usersQuery.data?.items.length ?? 0
-      if (visibleCount === 1 && pagination.pageIndex > 0) {
-        setPagination((prev) => ({
-          ...prev,
-          pageIndex: Math.max(0, prev.pageIndex - 1),
-        }))
-      }
-      void queryClient.invalidateQueries({ queryKey: ['system-users'] })
+      refreshAfterDelete(1)
     },
   })
 
@@ -274,8 +327,13 @@ function SystemUsersContent() {
       systemApi.setUserRoles(id, roleIds),
     onSuccess: (_data, variables) => {
       toast.success(t('system.users.rolesAssigned'))
+      // 先同步缓存再标记过期，避免关闭后快速重开弹窗时闪现保存前的旧角色。
+      queryClient.setQueryData(['system-user-roles', variables.id], {
+        role_ids: variables.roleIds,
+      })
       void queryClient.invalidateQueries({
         queryKey: ['system-user-roles', variables.id],
+        refetchType: 'none',
       })
       // 列表展示 role_codes，分配后必须同步失效避免角色列陈旧
       void queryClient.invalidateQueries({ queryKey: ['system-users'] })
@@ -308,93 +366,52 @@ function SystemUsersContent() {
   // 后端未提供批量端点，批量操作以 allSettled 并发调用单条接口并汇总部分失败。
   const bulkStatusMutation = useMutation({
     mutationFn: async ({
-      users,
+      ids,
       status,
     }: {
-      users: UserItem[]
+      ids: string[]
       status: 'active' | 'disabled'
-    }) => {
-      const results = await Promise.allSettled(
-        users.map((u) =>
-          systemApi.updateUser(u.id, {
-            display_name: u.display_name,
-            status,
-          })
+    }) =>
+      summarizeBatch(
+        await Promise.allSettled(
+          ids.map((id) => systemApi.updateUser(id, { status }))
         )
-      )
-      return summarizeBatch(results)
-    },
+      ),
     onSuccess: (summary) => {
       setRowSelection({})
-      void queryClient.invalidateQueries({ queryKey: ['system-users'] })
-      if (summary.failed > 0) {
-        toast.error(
-          t('system.users.bulk.partialFailed', {
-            failed: summary.failed,
-            total: summary.succeeded + summary.failed,
-          })
-        )
-      } else {
-        toast.success(t('system.users.bulk.done', { count: summary.succeeded }))
+      if (summary.succeeded > 0) {
+        void queryClient.invalidateQueries({ queryKey: ['system-users'] })
       }
+      notifyBatchResult(summary, t)
     },
   })
 
   const bulkDeleteMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const results = await Promise.allSettled(
-        ids.map((id) => systemApi.deleteUser(id))
-      )
-      return summarizeBatch(results)
-    },
+    mutationFn: async (ids: string[]) =>
+      summarizeBatch(
+        await Promise.allSettled(ids.map((id) => systemApi.deleteUser(id)))
+      ),
     onSuccess: (summary) => {
       setBulkDeleteOpen(false)
       setRowSelection({})
-      const visibleCount = usersQuery.data?.items.length ?? 0
-      if (
-        summary.succeeded > 0 &&
-        summary.succeeded >= visibleCount &&
-        pagination.pageIndex > 0
-      ) {
-        setPagination((prev) => ({
-          ...prev,
-          pageIndex: Math.max(0, prev.pageIndex - 1),
-        }))
+      if (summary.succeeded > 0) {
+        refreshAfterDelete(summary.succeeded)
       }
-      void queryClient.invalidateQueries({ queryKey: ['system-users'] })
-      if (summary.failed > 0) {
-        toast.error(
-          t('system.users.bulk.partialFailed', {
-            failed: summary.failed,
-            total: summary.succeeded + summary.failed,
-          })
-        )
-      } else {
-        toast.success(t('system.users.bulk.done', { count: summary.succeeded }))
-      }
+      notifyBatchResult(summary, t)
     },
   })
 
   const bulkRevokeMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const results = await Promise.allSettled(
-        ids.map((id) => systemApi.revokeUserSessions(id))
-      )
-      return summarizeBatch(results)
-    },
+    mutationFn: async (ids: string[]) =>
+      summarizeBatch(
+        await Promise.allSettled(
+          ids.map((id) => systemApi.revokeUserSessions(id))
+        )
+      ),
     onSuccess: (summary) => {
       setBulkRevokeOpen(false)
       setRowSelection({})
-      if (summary.failed > 0) {
-        toast.error(
-          t('system.users.bulk.partialFailed', {
-            failed: summary.failed,
-            total: summary.succeeded + summary.failed,
-          })
-        )
-      } else {
-        toast.success(t('system.users.bulk.done', { count: summary.succeeded }))
-      }
+      notifyBatchResult(summary, t)
     },
   })
 
@@ -639,26 +656,17 @@ function SystemUsersContent() {
     onRowSelectionChange: setRowSelection,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnFiltersChange: (updater) => {
-      setColumnFilters((prev) =>
-        normalizeSingleStatusFilter(
-          typeof updater === 'function' ? updater(prev) : updater
-        )
-      )
+      setColumnFilters(updater)
       setPagination((prev) => ({ ...prev, pageIndex: 0 }))
       setRowSelection({})
     },
-    onGlobalFilterChange: (updater) => {
-      setGlobalFilter(updater)
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-      setRowSelection({})
-    },
+    onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
   })
 
-  const selectedUsers = table
+  const selectedUserIds = table
     .getFilteredSelectedRowModel()
-    .rows.map((row) => row.original)
-  const selectedUserIds = selectedUsers.map((u) => u.id)
+    .rows.map((row) => row.original.id)
 
   const rolesDenied = canAssignRoles && !canReadRoles
   const bulkPending =
@@ -708,6 +716,7 @@ function SystemUsersContent() {
               {
                 columnId: 'status',
                 title: t('system.common.status'),
+                selectionMode: 'single',
                 options: [
                   { label: t('system.common.active'), value: 'active' },
                   { label: t('system.common.disabled'), value: 'disabled' },
@@ -817,7 +826,7 @@ function SystemUsersContent() {
                   disabled={bulkPending}
                   onClick={() =>
                     bulkStatusMutation.mutate({
-                      users: selectedUsers,
+                      ids: selectedUserIds,
                       status: 'active',
                     })
                   }
@@ -830,7 +839,7 @@ function SystemUsersContent() {
                   disabled={bulkPending}
                   onClick={() =>
                     bulkStatusMutation.mutate({
-                      users: selectedUsers,
+                      ids: selectedUserIds,
                       status: 'disabled',
                     })
                   }

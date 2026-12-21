@@ -4,6 +4,7 @@ import { setAppLocale } from '@/i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
+import { ApiError } from '@/lib/api-client'
 import type { RoleItem, UserItem } from '../api'
 import {
   AssignUserRolesDialog,
@@ -22,6 +23,9 @@ const {
   resetUserPasswordMock,
   revokeUserSessionsMock,
   listRolesMock,
+  handleClientErrorMock,
+  toastSuccessMock,
+  toastErrorMock,
   authState,
   passwordPolicy,
 } = vi.hoisted(() => ({
@@ -34,6 +38,9 @@ const {
   resetUserPasswordMock: vi.fn(),
   revokeUserSessionsMock: vi.fn(),
   listRolesMock: vi.fn(),
+  handleClientErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
   authState: {
     id: 'current-user',
     roles: [] as string[],
@@ -43,6 +50,26 @@ const {
     passwordMinLength: 8,
   },
 }))
+
+vi.mock('sonner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('sonner')>()
+  return {
+    ...actual,
+    toast: {
+      ...actual.toast,
+      success: (...args: unknown[]) => toastSuccessMock(...args),
+      error: (...args: unknown[]) => toastErrorMock(...args),
+    },
+  }
+})
+
+vi.mock('@/lib/query-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/query-client')>()
+  return {
+    ...actual,
+    handleClientError: (...args: unknown[]) => handleClientErrorMock(...args),
+  }
+})
 
 vi.mock('../api', () => ({
   systemApi: {
@@ -855,10 +882,212 @@ describe('SystemUsersPage', () => {
 
     await vi.waitFor(() =>
       expect(updateUserMock).toHaveBeenCalledWith('user-2', {
-        display_name: 'Bob',
         status: 'disabled',
       })
     )
+    expect(toastSuccessMock).toHaveBeenCalledWith('Processed 1 users.')
+  })
+
+  it('bulk deletes all rows on page 2 and returns to page 1 without refetching page 2', async () => {
+    authState.permissions = ['user:read', 'user:delete']
+    listUsersMock.mockImplementation((params: { page?: number }) => {
+      if (params.page === 2) {
+        return Promise.resolve({
+          items: [sampleUsers[1]],
+          pagination: { total: 21, page: 2, page_size: 20 },
+        })
+      }
+      return Promise.resolve({
+        items: sampleUsers,
+        pagination: { total: 21, page: 1, page_size: 20 },
+      })
+    })
+    deleteUserMock.mockResolvedValue(undefined)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /Go to page 2/ }))
+    await expect
+      .element(screen.getByText('bob@example.com'))
+      .toBeInTheDocument()
+    const callsBeforeDelete = listUsersMock.mock.calls.length
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select row' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await userEvent.click(
+      screen.getByRole('alertdialog').getByRole('button', { name: 'Delete' })
+    )
+
+    await vi.waitFor(() => {
+      expect(deleteUserMock).toHaveBeenCalledWith('user-2')
+      expect(listUsersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1 })
+      )
+    })
+    const callsAfterDelete = listUsersMock.mock.calls.slice(callsBeforeDelete)
+    expect(callsAfterDelete.every(([params]) => params.page === 1)).toBe(true)
+    expect(toastSuccessMock).toHaveBeenCalledWith('Processed 1 users.')
+  })
+
+  it('bulk revokes sessions and reports partial failures accurately', async () => {
+    authState.permissions = ['user:read', 'user:update']
+    revokeUserSessionsMock
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('network error'))
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Force Sign Out' })
+    )
+    await userEvent.click(
+      screen
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Force Sign Out' })
+    )
+
+    await vi.waitFor(() => {
+      expect(revokeUserSessionsMock).toHaveBeenCalledTimes(2)
+      expect(toastErrorMock).toHaveBeenCalledWith('1 of 2 operations failed.')
+    })
+  })
+
+  it('delegates 401 errors from bulk mutations to handleClientError', async () => {
+    authState.permissions = ['user:read', 'user:update']
+    const authError = new ApiError(401, {
+      code: 'UNAUTHORIZED',
+      message: 'Session expired',
+    })
+    updateUserMock.mockRejectedValue(authError)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Select row' }).nth(0)
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Disable' }))
+
+    await vi.waitFor(() =>
+      expect(handleClientErrorMock).toHaveBeenCalledWith(authError)
+    )
+    expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('waits for search debounce before resetting page 2 back to page 1', async () => {
+    authState.permissions = ['user:read']
+    listUsersMock.mockImplementation((params: { page?: number }) => {
+      if (params.page === 2) {
+        return Promise.resolve({
+          items: [sampleUsers[1]],
+          pagination: { total: 21, page: 2, page_size: 20 },
+        })
+      }
+      return Promise.resolve({
+        items: sampleUsers,
+        pagination: { total: 21, page: 1, page_size: 20 },
+      })
+    })
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Go to page 2/ }))
+    await expect
+      .element(screen.getByText('bob@example.com'))
+      .toBeInTheDocument()
+    const callsBeforeSearch = listUsersMock.mock.calls.length
+
+    await userEvent.fill(
+      screen.getByPlaceholder('Search by email or name...'),
+      'bob'
+    )
+
+    await vi.waitFor(() =>
+      expect(listUsersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'bob', page: 1 })
+      )
+    )
+    const callsDuringSearch = listUsersMock.mock.calls.slice(callsBeforeSearch)
+    expect(callsDuringSearch).toHaveLength(1)
+    expect(callsDuringSearch[0][0]).toMatchObject({ search: 'bob', page: 1 })
+  })
+
+  it('immediately reflects saved roles when reopening Assign Roles', async () => {
+    authState.permissions = ['user:read', 'user:assign', 'role:read']
+    getUserRolesMock.mockResolvedValue({ role_ids: ['role-viewer'] })
+    setUserRolesMock.mockResolvedValue(undefined)
+    const queryClient = createTestQueryClient()
+
+    const screen = await render(
+      <QueryClientProvider client={queryClient}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await expect
+      .element(screen.getByText('alice@example.com'))
+      .toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(0)
+    )
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: 'Assign Roles' })
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Admin' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save Roles' }))
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+
+    // Simulate slow background revalidation returning stale data; cache must already hold saved roles.
+    getUserRolesMock.mockImplementation(() => new Promise(() => {}))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Actions' }).nth(0)
+    )
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: 'Assign Roles' })
+    )
+
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Admin' }))
+      .toBeChecked()
+    await expect
+      .element(screen.getByRole('checkbox', { name: 'Viewer' }))
+      .toBeChecked()
   })
 
   it('returns to the previous page after deleting the last row of a later page', async () => {
@@ -899,6 +1128,7 @@ describe('SystemUsersPage', () => {
         page_size: 20,
       })
     )
+    const callsBeforeDelete = listUsersMock.mock.calls.length
 
     await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
@@ -914,5 +1144,10 @@ describe('SystemUsersPage', () => {
         page_size: 20,
       })
     )
+    expect(
+      listUsersMock.mock.calls
+        .slice(callsBeforeDelete)
+        .every(([params]) => params.page === 1)
+    ).toBe(true)
   })
 })

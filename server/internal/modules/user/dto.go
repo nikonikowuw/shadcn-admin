@@ -59,9 +59,10 @@ type CreateRequest struct {
 }
 
 // UpdateRequest is the payload for updating a user.
+// DisplayName is optional so status-only PATCH requests do not overwrite concurrent renames.
 type UpdateRequest struct {
-	DisplayName string `json:"display_name" validate:"required,min=1,max=100"`
-	Status      string `json:"status" validate:"required,oneof=active disabled"`
+	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=100"`
+	Status      string  `json:"status" validate:"required,oneof=active disabled"`
 }
 
 // ResetPasswordRequest is the payload for an administrator resetting a user's password.

@@ -228,9 +228,18 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 		return DTO{}, err
 	}
 
+	displayName := existing.DisplayName
+	if req.DisplayName != nil {
+		trimmed := strings.TrimSpace(*req.DisplayName)
+		if trimmed == "" {
+			return DTO{}, apperr.ValidationFailed([]apperr.FieldDetail{{Field: "display_name", Tag: "required"}})
+		}
+		displayName = trimmed
+	}
+
 	u, err := s.repo.Update(ctx, userdb.UpdateUserParams{
 		ID:          id,
-		DisplayName: strings.TrimSpace(req.DisplayName),
+		DisplayName: displayName,
 		Status:      req.Status,
 	})
 	if err != nil {

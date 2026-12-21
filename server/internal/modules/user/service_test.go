@@ -15,6 +15,7 @@ import (
 type stubUserStore struct {
 	userByID       userdb.GetUserByIDRow
 	getErr         error
+	updatedUser    userdb.UpdateUserParams
 	updatedHash    string
 	updatedUserID  uuid.UUID
 	updateRows     int64
@@ -38,8 +39,13 @@ func (s *stubUserStore) List(_ context.Context, _, _, sort, order string, _, _ i
 	return nil, 0, nil
 }
 
-func (s *stubUserStore) Update(_ context.Context, _ userdb.UpdateUserParams) (userdb.UpdateUserRow, error) {
-	return userdb.UpdateUserRow{}, nil
+func (s *stubUserStore) Update(_ context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error) {
+	s.updatedUser = arg
+	return userdb.UpdateUserRow{
+		ID:          arg.ID,
+		DisplayName: arg.DisplayName,
+		Status:      arg.Status,
+	}, nil
 }
 
 func (s *stubUserStore) UpdatePassword(_ context.Context, id uuid.UUID, passwordHash string) (int64, error) {
@@ -195,7 +201,8 @@ func TestServiceSelfOperationGuards(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.Update(context.Background(), selfID, selfID, UpdateRequest{DisplayName: "Self", Status: StatusDisabled}); err == nil {
+	selfName := "Self"
+	if _, err := svc.Update(context.Background(), selfID, selfID, UpdateRequest{DisplayName: &selfName, Status: StatusDisabled}); err == nil {
 		t.Fatal("expected self disable to be rejected")
 	} else {
 		assertForbidden("Update disable self", err)
@@ -274,5 +281,51 @@ func TestServiceWithPasswordPolicy(t *testing.T) {
 		NewPassword: "Strong!1234",
 	}); err != nil {
 		t.Fatalf("expected compliant password to succeed in ResetPassword, got %v", err)
+	}
+}
+
+func TestServiceUpdateOptionalDisplayName(t *testing.T) {
+	uid := uuid.New()
+	store := &stubUserStore{
+		userByID: userdb.GetUserByIDRow{
+			ID:          uid,
+			Email:       "bob@example.com",
+			DisplayName: "Robert",
+			Status:      StatusActive,
+		},
+	}
+	svc := NewService(store)
+
+	// Omitting DisplayName preserves the latest stored value.
+	updated, err := svc.Update(context.Background(), uuid.New(), uid, UpdateRequest{
+		Status: StatusDisabled,
+	})
+	if err != nil {
+		t.Fatalf("status-only Update failed: %v", err)
+	}
+	if updated.DisplayName != "Robert" || store.updatedUser.DisplayName != "Robert" || updated.Status != StatusDisabled {
+		t.Fatalf("expected preserved display name Robert and status disabled, got dto=%+v params=%+v", updated, store.updatedUser)
+	}
+
+	// Explicitly providing a blank DisplayName is rejected.
+	blank := "   "
+	if _, updateErr := svc.Update(context.Background(), uuid.New(), uid, UpdateRequest{
+		DisplayName: &blank,
+		Status:      StatusActive,
+	}); !isAppErrCode(updateErr, apperr.CodeValidationFailed) {
+		t.Fatalf("expected %s for blank display_name, got %v", apperr.CodeValidationFailed, updateErr)
+	}
+
+	// Explicitly providing a non-empty DisplayName trims and persists it.
+	renamed := "  Rob  "
+	updated, err = svc.Update(context.Background(), uuid.New(), uid, UpdateRequest{
+		DisplayName: &renamed,
+		Status:      StatusActive,
+	})
+	if err != nil {
+		t.Fatalf("Update with DisplayName failed: %v", err)
+	}
+	if updated.DisplayName != "Rob" || store.updatedUser.DisplayName != "Rob" {
+		t.Fatalf("expected trimmed display name Rob, got dto=%+v params=%+v", updated, store.updatedUser)
 	}
 }

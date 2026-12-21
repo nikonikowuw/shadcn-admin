@@ -560,8 +560,9 @@ func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
 	}
 
 	// Disabling operator triggers DisableHook -> RevokeAllByUser in PostgreSQL.
+	opDisplayName := "MCP Operator"
 	disableRec := doJSON(t, h, http.MethodPatch, "/api/v1/users/"+opAuth.User.ID.String(), user.UpdateRequest{
-		DisplayName: "MCP Operator",
+		DisplayName: &opDisplayName,
 		Status:      user.StatusDisabled,
 	}, adminHdr)
 	if disableRec.Code != http.StatusOK {
@@ -582,7 +583,7 @@ func TestIntegrationAPIKeyAndMCPLifecycle(t *testing.T) {
 
 	// Re-enabling the user must NOT resurrect keys revoked by DisableHook.
 	reenableRec := doJSON(t, h, http.MethodPatch, "/api/v1/users/"+opAuth.User.ID.String(), user.UpdateRequest{
-		DisplayName: "MCP Operator",
+		DisplayName: &opDisplayName,
 		Status:      user.StatusActive,
 	}, adminHdr)
 	if reenableRec.Code != http.StatusOK {
