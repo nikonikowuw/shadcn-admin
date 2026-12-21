@@ -72,15 +72,11 @@ func ResolveOrderBy(sortBy, sortDir string, allowlist map[string]string, default
 
 // NormalizePagination enforces positive page numbers and bounds pageSize within [1, MaxPageSize].
 func NormalizePagination(page, pageSize int) (normPage, normSize, offset int) {
-	if page < 1 {
-		page = 1
-	}
+	page = max(page, 1)
 	if pageSize < 1 {
 		pageSize = DefaultPageSize
 	}
-	if pageSize > MaxPageSize {
-		pageSize = MaxPageSize
-	}
+	pageSize = min(pageSize, MaxPageSize)
 	return page, pageSize, (page - 1) * pageSize
 }
 

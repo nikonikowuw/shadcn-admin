@@ -23,19 +23,19 @@ func TestHandlerListValidation(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected validation error, got nil")
 	}
-	if !isAppErrCode(err, apperr.CodeValidationFailed) {
+	if !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s, got %v", apperr.CodeValidationFailed, err)
 	}
 
 	for _, badSort := range []string{"password_hash", "display_name", "status", "updated_at"} {
 		badSortReq := httptest.NewRequest(http.MethodGet, "/api/v1/users?sort="+badSort+"&order=asc", nil)
-		if err := h.List(httptest.NewRecorder(), badSortReq); !isAppErrCode(err, apperr.CodeValidationFailed) {
+		if err := h.List(httptest.NewRecorder(), badSortReq); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 			t.Fatalf("expected %s for invalid sort=%q, got %v", apperr.CodeValidationFailed, badSort, err)
 		}
 	}
 
 	badOrderReq := httptest.NewRequest(http.MethodGet, "/api/v1/users?sort=email&order=sideways", nil)
-	if err := h.List(httptest.NewRecorder(), badOrderReq); !isAppErrCode(err, apperr.CodeValidationFailed) {
+	if err := h.List(httptest.NewRecorder(), badOrderReq); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for invalid order, got %v", apperr.CodeValidationFailed, err)
 	}
 }
@@ -72,7 +72,7 @@ func TestHandlerDeleteRejectsSelf(t *testing.T) {
 	r := chi.NewRouter()
 	r.Delete("/users/{id}", func(w http.ResponseWriter, req *http.Request) {
 		err := h.Delete(w, req)
-		if !isAppErrCode(err, CodeSelfOperationForbidden) {
+		if !apperr.HasCode(err, CodeSelfOperationForbidden) {
 			t.Fatalf("expected %s, got %v", CodeSelfOperationForbidden, err)
 		}
 	})
@@ -91,7 +91,7 @@ func TestHandlerUUIDValidation(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected validation error for invalid uuid")
 		}
-		if !isAppErrCode(err, apperr.CodeValidationFailed) {
+		if !apperr.HasCode(err, apperr.CodeValidationFailed) {
 			t.Fatalf("expected %s, got %v", apperr.CodeValidationFailed, err)
 		}
 	})

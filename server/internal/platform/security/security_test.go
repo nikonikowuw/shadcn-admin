@@ -46,8 +46,8 @@ func TestDummyPasswordHashAndVerify(t *testing.T) {
 		t.Fatal("DummyPasswordHash must not accept arbitrary candidate passwords")
 	}
 
-	// VerifyDummyPassword must complete without panicking and return nothing.
-	security.VerifyDummyPassword("any-candidate-password")
+	// VerifyDummyPasswordContext must complete without panicking and return nothing.
+	security.VerifyDummyPasswordContext(t.Context(), "any-candidate-password")
 }
 
 func TestJWTIssueParseAndExpiry(t *testing.T) {

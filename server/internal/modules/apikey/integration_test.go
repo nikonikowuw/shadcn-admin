@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/migrations"
 )
@@ -74,7 +75,7 @@ func TestIntegrationPerUserActiveKeyNameUniqueness(t *testing.T) {
 	if _, err := svc.Create(ctx, userA, []string{"item:read"}, CreateRequest{
 		Name:   "cursor mcp",
 		Scopes: []string{"item:read"},
-	}); !isAppErrCode(err, CodeNameExists) {
+	}); !apperr.HasCode(err, CodeNameExists) {
 		t.Fatalf("expected %s for duplicate active name, got %v", CodeNameExists, err)
 	}
 

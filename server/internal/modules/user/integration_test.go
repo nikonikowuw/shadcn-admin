@@ -51,7 +51,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 		Email:       email,
 		Password:    "StrongPass123!",
 		DisplayName: "Dup User",
-	}); !isAppErrCode(err, CodeAlreadyExists) {
+	}); !apperr.HasCode(err, CodeAlreadyExists) {
 		t.Fatalf("expected %s on duplicate email, got %v", CodeAlreadyExists, err)
 	}
 
@@ -148,7 +148,7 @@ func TestUserLifecycleAndDuplicateEmail(t *testing.T) {
 	if taskOwner != nil {
 		t.Fatalf("expected async_tasks.created_by to be NULL after user delete, got %s", *taskOwner)
 	}
-	if err := svc.Delete(ctx, uuid.New(), created.ID); !isAppErrCode(err, CodeNotFound) {
+	if err := svc.Delete(ctx, uuid.New(), created.ID); !apperr.HasCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on missing user, got %v", CodeNotFound, err)
 	}
 	_ = apperr.CodeNotFound

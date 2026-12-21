@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tianshu/server/internal/platform/httpx"
 )
 
 // Notification categories, severities, announcement lifecycle statuses, and permission codes.
@@ -84,11 +86,7 @@ type ListQuery struct {
 }
 
 // PaginationMeta summarizes offset pagination counts for list endpoints.
-type PaginationMeta struct {
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-}
+type PaginationMeta = httpx.PaginationMeta
 
 // ListResponse returns paginated personal notifications.
 type ListResponse struct {

@@ -115,7 +115,7 @@ func (s *Service) LookupConfigKeyByID(ctx context.Context, id uuid.UUID) (string
 func (s *Service) GetConfigByKey(ctx context.Context, key string) (ConfigDTO, error) {
 	item, err := s.repo.GetConfigByKey(ctx, keyTrimLower(key))
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return ConfigDTO{}, errConfigNotFound()
 		}
 		return ConfigDTO{}, err

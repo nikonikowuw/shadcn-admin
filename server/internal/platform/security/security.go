@@ -97,16 +97,10 @@ func HashPasswordContext(ctx context.Context, password string) (string, error) {
 //nolint:gosec // Fixed dummy hash for timing equalization, not a credential.
 const DummyPasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$WbdH/l6kd/Rk/BwQSNO6YA$hdvls7bVe/r/3Ty5lUYvmsl3H6dQYUy6zSz7xZo4h9o"
 
-// VerifyDummyPassword performs the same argon2id verification work as
-// VerifyPassword against DummyPasswordHash and discards the outcome. Callers
-// invoke it on authentication failure paths (such as unknown accounts) so
-// response timing does not disclose whether an account exists.
-func VerifyDummyPassword(password string) {
-	VerifyDummyPasswordContext(context.Background(), password)
-}
-
 // VerifyDummyPasswordContext performs the same bounded argon2id verification work
 // as VerifyPasswordContext against DummyPasswordHash and discards the outcome.
+// Callers invoke it on authentication failure paths (such as unknown accounts) so
+// response timing does not disclose whether an account exists.
 func VerifyDummyPasswordContext(ctx context.Context, password string) {
 	// Result and error are intentionally discarded: only the argon2id cost matters.
 	_, _ = VerifyPasswordContext(ctx, password, DummyPasswordHash) //nolint:errcheck // verification outcome intentionally discarded
@@ -259,11 +253,5 @@ const (
 // ClampPasswordMinLength constrains a runtime-configured password minimum length
 // into [MinPasswordLength, MaxPasswordLength].
 func ClampPasswordMinLength(configured int) int {
-	if configured < MinPasswordLength {
-		return MinPasswordLength
-	}
-	if configured > MaxPasswordLength {
-		return MaxPasswordLength
-	}
-	return configured
+	return min(max(configured, MinPasswordLength), MaxPasswordLength)
 }

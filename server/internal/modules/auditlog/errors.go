@@ -1,7 +1,6 @@
 package auditlog
 
 import (
-	"errors"
 	"net/http"
 
 	"tianshu/server/internal/platform/apperr"
@@ -24,9 +23,4 @@ func errLoginLogNotFound() *apperr.AppError {
 
 func errExportTooLarge() *apperr.AppError {
 	return apperr.New(http.StatusRequestEntityTooLarge, CodeExportTooLarge, "audit log export exceeds the maximum file size")
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

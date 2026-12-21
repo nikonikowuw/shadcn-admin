@@ -2,7 +2,6 @@ package permission
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -17,11 +16,6 @@ import (
 func strPtr(v string) *string { return &v }
 
 func optUUID(v *uuid.UUID) OptionalUUID { return OptionalUUID{Set: true, Value: v} }
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
-}
 
 type stubPermissionStore struct {
 	perms     map[uuid.UUID]permissiondb.Permission
@@ -209,7 +203,7 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		Code: "SYSTEM:USERS.READ",
 		Name: "Dup",
 		Type: TypeButton,
-	}); !isAppErrCode(dupErr, CodeAlreadyExists) {
+	}); !apperr.HasCode(dupErr, CodeAlreadyExists) {
 		t.Fatalf("expected %s, got %v", CodeAlreadyExists, dupErr)
 	}
 
@@ -220,7 +214,7 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		Code:     "user:create",
 		Name:     "Create User",
 		Type:     TypeButton,
-	}); !isAppErrCode(pErr, CodeParentNotFound) {
+	}); !apperr.HasCode(pErr, CodeParentNotFound) {
 		t.Fatalf("expected %s, got %v", CodeParentNotFound, pErr)
 	}
 
@@ -237,7 +231,7 @@ func TestServiceCreateValidationAndErrors(t *testing.T) {
 		{ParentID: &nilID, Code: "valid:code4", Name: "Valid", Type: TypeMenu},
 	}
 	for i := range invalidCases {
-		if _, vErr := svc.Create(ctx, &invalidCases[i]); !isAppErrCode(vErr, apperr.CodeValidationFailed) {
+		if _, vErr := svc.Create(ctx, &invalidCases[i]); !apperr.HasCode(vErr, apperr.CodeValidationFailed) {
 			t.Fatalf("Create(%+v): expected %s, got %v", invalidCases[i], apperr.CodeValidationFailed, vErr)
 		}
 	}
@@ -286,7 +280,7 @@ func TestServiceTreeHierarchyCycleAndDelete(t *testing.T) {
 		Name:     strPtr("System"),
 		Type:     strPtr(TypeMenu),
 		Status:   strPtr(StatusActive),
-	}); !isAppErrCode(selfErr, CodeCyclicHierarchy) {
+	}); !apperr.HasCode(selfErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on self-parent, got %v", CodeCyclicHierarchy, selfErr)
 	}
 	if _, cycleErr := svc.Update(ctx, root.ID, &UpdateRequest{
@@ -294,12 +288,12 @@ func TestServiceTreeHierarchyCycleAndDelete(t *testing.T) {
 		Name:     strPtr("System"),
 		Type:     strPtr(TypeMenu),
 		Status:   strPtr(StatusActive),
-	}); !isAppErrCode(cycleErr, CodeCyclicHierarchy) {
+	}); !apperr.HasCode(cycleErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on multi-hop cycle, got %v", CodeCyclicHierarchy, cycleErr)
 	}
 
 	// Delete parent with children fails with PERMISSION_HAS_CHILDREN.
-	if delErr := svc.Delete(ctx, child.ID); !isAppErrCode(delErr, CodeHasChildren) {
+	if delErr := svc.Delete(ctx, child.ID); !apperr.HasCode(delErr, CodeHasChildren) {
 		t.Fatalf("expected %s, got %v", CodeHasChildren, delErr)
 	}
 
@@ -307,7 +301,7 @@ func TestServiceTreeHierarchyCycleAndDelete(t *testing.T) {
 	if delErr := svc.Delete(ctx, grandchild.ID); delErr != nil {
 		t.Fatalf("delete grandchild: %v", delErr)
 	}
-	if delErr := svc.Delete(ctx, grandchild.ID); !isAppErrCode(delErr, CodeNotFound) {
+	if delErr := svc.Delete(ctx, grandchild.ID); !apperr.HasCode(delErr, CodeNotFound) {
 		t.Fatalf("expected %s on missing delete, got %v", CodeNotFound, delErr)
 	}
 }
@@ -359,10 +353,10 @@ func TestServiceUpdatePartialPatchPreservesOmittedFields(t *testing.T) {
 	}
 
 	// Invalid enum values are rejected at the service layer as well.
-	if _, badType := svc.Update(ctx, child.ID, &UpdateRequest{Type: strPtr("bogus")}); !isAppErrCode(badType, apperr.CodeValidationFailed) {
+	if _, badType := svc.Update(ctx, child.ID, &UpdateRequest{Type: strPtr("bogus")}); !apperr.HasCode(badType, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for invalid type, got %v", apperr.CodeValidationFailed, badType)
 	}
-	if _, badStatus := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr("bogus")}); !isAppErrCode(badStatus, apperr.CodeValidationFailed) {
+	if _, badStatus := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr("bogus")}); !apperr.HasCode(badStatus, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for invalid status, got %v", apperr.CodeValidationFailed, badStatus)
 	}
 }
@@ -383,7 +377,7 @@ func TestServiceSystemPermissionImmutable(t *testing.T) {
 	}
 
 	// Disabling a system permission is forbidden.
-	if _, err := svc.Update(ctx, sysID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !isAppErrCode(err, CodeSystemImmutable) {
+	if _, err := svc.Update(ctx, sysID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on disabling system permission, got %v", CodeSystemImmutable, err)
 	}
 	// Renaming remains allowed for system permissions.
@@ -392,7 +386,7 @@ func TestServiceSystemPermissionImmutable(t *testing.T) {
 		t.Fatalf("expected system permission rename to succeed, got dto=%+v err=%v", renamed, err)
 	}
 	// Deleting a system permission is forbidden.
-	if err := svc.Delete(ctx, sysID); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.Delete(ctx, sysID); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on deleting system permission, got %v", CodeSystemImmutable, err)
 	}
 }
@@ -412,7 +406,7 @@ func TestServiceListTreeRejectsCorruptHierarchy(t *testing.T) {
 		Type:     TypeMenu,
 		Status:   StatusActive,
 	}
-	if _, err := NewService(orphanStore).ListTree(ctx); !isAppErrCode(err, apperr.CodeInternal) {
+	if _, err := NewService(orphanStore).ListTree(ctx); !apperr.HasCode(err, apperr.CodeInternal) {
 		t.Fatalf("expected %s for orphan node, got %v", apperr.CodeInternal, err)
 	}
 
@@ -422,7 +416,7 @@ func TestServiceListTreeRejectsCorruptHierarchy(t *testing.T) {
 	idB := uuid.Must(uuid.NewV7())
 	cycleStore.perms[idA] = permissiondb.Permission{ID: idA, ParentID: &idB, Code: "cycle:a", Name: "A", Type: TypeMenu, Status: StatusActive}
 	cycleStore.perms[idB] = permissiondb.Permission{ID: idB, ParentID: &idA, Code: "cycle:b", Name: "B", Type: TypeMenu, Status: StatusActive}
-	if _, err := NewService(cycleStore).ListTree(ctx); !isAppErrCode(err, apperr.CodeInternal) {
+	if _, err := NewService(cycleStore).ListTree(ctx); !apperr.HasCode(err, apperr.CodeInternal) {
 		t.Fatalf("expected %s for cyclic hierarchy, got %v", apperr.CodeInternal, err)
 	}
 }
@@ -438,7 +432,7 @@ func TestValidateHierarchyGuardsPreExistingCycle(t *testing.T) {
 		idB: &idA,
 		idC: nil,
 	}
-	if err := validateHierarchy(idC, &idA, parentMap); !isAppErrCode(err, CodeCyclicHierarchy) {
+	if err := validateHierarchy(idC, &idA, parentMap); !apperr.HasCode(err, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on pre-existing cycle, got %v", CodeCyclicHierarchy, err)
 	}
 }

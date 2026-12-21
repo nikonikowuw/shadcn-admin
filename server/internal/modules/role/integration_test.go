@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/migrations"
 )
@@ -57,7 +58,7 @@ func TestRoleLifecycleCaseInsensitiveConflictAndPermissions(t *testing.T) {
 	if _, dupErr := svc.Create(ctx, CreateRequest{
 		Code: upperCode,
 		Name: "Dup Role",
-	}); !isAppErrCode(dupErr, CodeAlreadyExists) {
+	}); !apperr.HasCode(dupErr, CodeAlreadyExists) {
 		t.Fatalf("expected %s on case-insensitive duplicate code, got %v", CodeAlreadyExists, dupErr)
 	}
 
@@ -78,7 +79,7 @@ func TestRoleLifecycleCaseInsensitiveConflictAndPermissions(t *testing.T) {
 
 	// Invalid permission_id must map to ROLE_PERMISSION_NOT_FOUND without leaving partial state.
 	missingPerm := uuid.Must(uuid.NewV7())
-	if setErr := svc.SetPermissions(ctx, created.ID, []uuid.UUID{perm1, missingPerm}); !isAppErrCode(setErr, CodePermissionNotFound) {
+	if setErr := svc.SetPermissions(ctx, created.ID, []uuid.UUID{perm1, missingPerm}); !apperr.HasCode(setErr, CodePermissionNotFound) {
 		t.Fatalf("expected %s for missing permission_id, got %v", CodePermissionNotFound, setErr)
 	}
 
@@ -107,7 +108,7 @@ func TestRoleLifecycleCaseInsensitiveConflictAndPermissions(t *testing.T) {
 	}
 
 	// SetPermissions on missing role returns ROLE_NOT_FOUND even with empty slice.
-	if missErr := svc.SetPermissions(ctx, uuid.Must(uuid.NewV7()), []uuid.UUID{}); !isAppErrCode(missErr, CodeNotFound) {
+	if missErr := svc.SetPermissions(ctx, uuid.Must(uuid.NewV7()), []uuid.UUID{}); !apperr.HasCode(missErr, CodeNotFound) {
 		t.Fatalf("expected %s on missing role SetPermissions, got %v", CodeNotFound, missErr)
 	}
 
@@ -127,7 +128,7 @@ func TestRoleLifecycleCaseInsensitiveConflictAndPermissions(t *testing.T) {
 	if err := svc.Delete(ctx, created.ID); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
-	if err := svc.Delete(ctx, created.ID); !isAppErrCode(err, CodeNotFound) {
+	if err := svc.Delete(ctx, created.ID); !apperr.HasCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on missing role delete, got %v", CodeNotFound, err)
 	}
 }
@@ -149,13 +150,13 @@ func TestSystemRoleImmutability(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), "DELETE FROM roles WHERE id = $1", sysID)
 	})
 
-	if _, err := svc.Update(ctx, sysID, UpdateRequest{Name: "System Test", Status: StatusDisabled}); !isAppErrCode(err, CodeSystemImmutable) {
+	if _, err := svc.Update(ctx, sysID, UpdateRequest{Name: "System Test", Status: StatusDisabled}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on disable system role, got %v", CodeSystemImmutable, err)
 	}
-	if err := svc.Delete(ctx, sysID); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.Delete(ctx, sysID); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on delete system role, got %v", CodeSystemImmutable, err)
 	}
-	if err := svc.SetPermissions(ctx, sysID, []uuid.UUID{}); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.SetPermissions(ctx, sysID, []uuid.UUID{}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on SetPermissions for system role, got %v", CodeSystemImmutable, err)
 	}
 }

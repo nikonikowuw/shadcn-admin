@@ -291,18 +291,18 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	ctx := context.Background()
 
 	// Invalid key format rejected.
-	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "bad key!", ValueType: ValueTypeString}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "bad key!", ValueType: ValueTypeString}); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for bad key, got %v", err)
 	}
 
 	// Typed value validation.
-	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "flag.a", Value: "yes", ValueType: ValueTypeBoolean}); !isAppErrCode(err, CodeConfigValueInvalid) {
+	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "flag.a", Value: "yes", ValueType: ValueTypeBoolean}); !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected invalid boolean error, got %v", err)
 	}
-	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.a", Value: "NaN", ValueType: ValueTypeNumber}); !isAppErrCode(err, CodeConfigValueInvalid) {
+	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.a", Value: "NaN", ValueType: ValueTypeNumber}); !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected invalid number error, got %v", err)
 	}
-	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "json.a", Value: "{bad", ValueType: ValueTypeJSON}); !isAppErrCode(err, CodeConfigValueInvalid) {
+	if _, err := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "json.a", Value: "{bad", ValueType: ValueTypeJSON}); !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected invalid json error, got %v", err)
 	}
 
@@ -316,7 +316,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	}
 
 	// Duplicate key conflict (case-insensitive).
-	if _, dupErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "FEATURE.DEMO", Value: "false", ValueType: ValueTypeBoolean}); !isAppErrCode(dupErr, CodeConfigAlreadyExists) {
+	if _, dupErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "FEATURE.DEMO", Value: "false", ValueType: ValueTypeBoolean}); !apperr.HasCode(dupErr, CodeConfigAlreadyExists) {
 		t.Fatalf("expected conflict error, got %v", dupErr)
 	}
 
@@ -327,10 +327,10 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	// System config allows value updates, blocks type change and deletion.
 	sysID := uuid.Must(uuid.NewV7())
 	store.configs[sysID] = ConfigDTO{ID: sysID, Key: "site.name", Value: "Tianshu", ValueType: ValueTypeString, GroupName: "general", Description: "Workspace name", IsPublic: true, IsSystem: true}
-	if _, immErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
+	if _, immErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !apperr.HasCode(immErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on type change, got %v", immErr)
 	}
-	if delErr := svc.DeleteConfig(ctx, sysID); !isAppErrCode(delErr, CodeConfigSystemImmutable) {
+	if delErr := svc.DeleteConfig(ctx, sysID); !apperr.HasCode(delErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on delete, got %v", delErr)
 	}
 	// Partial PATCH omitting Description and IsPublic must preserve existing values.
@@ -350,7 +350,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 
 	// Strict number validation rejects Go-only ParseFloat extensions.
 	for _, bad := range []string{"NaN", "Inf", "1_000", "0x1p2", "+1"} {
-		if _, numErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.bad", Value: bad, ValueType: ValueTypeNumber}); !isAppErrCode(numErr, CodeConfigValueInvalid) {
+		if _, numErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "num.bad", Value: bad, ValueType: ValueTypeNumber}); !apperr.HasCode(numErr, CodeConfigValueInvalid) {
 			t.Fatalf("expected invalid number error for %q, got %v", bad, numErr)
 		}
 	}
@@ -390,7 +390,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 		if !IsSensitiveKey(key) {
 			t.Fatalf("expected %q to be classified sensitive", key)
 		}
-		if _, sensErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: key, Value: "x", ValueType: ValueTypeString, IsPublic: true}); !isAppErrCode(sensErr, CodeConfigSensitivePublic) {
+		if _, sensErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: key, Value: "x", ValueType: ValueTypeString, IsPublic: true}); !apperr.HasCode(sensErr, CodeConfigSensitivePublic) {
 			t.Fatalf("expected sensitive public rejection for %q, got %v", key, sensErr)
 		}
 	}
@@ -419,7 +419,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 
 	// Known key domain validation enforces integer [8, 72] for security.password_min_length.
 	for _, badLen := range []string{"12.5", "7", "73", "-3"} {
-		if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: badLen, ValueType: ValueTypeNumber}); !isAppErrCode(domErr, CodeConfigValueInvalid) {
+		if _, domErr := svc.CreateConfig(ctx, &CreateConfigRequest{Key: "security.password_min_length", Value: badLen, ValueType: ValueTypeNumber}); !apperr.HasCode(domErr, CodeConfigValueInvalid) {
 			t.Fatalf("expected domain validation error for password_min_length=%q, got %v", badLen, domErr)
 		}
 	}
@@ -463,7 +463,7 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	cfgFlipID := uuid.Must(uuid.NewV7())
 	cfgFlipStore.configs[cfgFlipID] = ConfigDTO{ID: cfgFlipID, Key: "custom.flip", Value: "v", ValueType: ValueTypeString, GroupName: "general"}
 	cfgFlipSvc := NewService(cfgFlipStore)
-	if flipErr := cfgFlipSvc.DeleteConfig(ctx, cfgFlipID); !isAppErrCode(flipErr, CodeConfigSystemImmutable) {
+	if flipErr := cfgFlipSvc.DeleteConfig(ctx, cfgFlipID); !apperr.HasCode(flipErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on DeleteConfig, got %v", flipErr)
 	}
 
@@ -547,7 +547,7 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	if _, disableErr := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "Order Status", Status: StatusDisabled}); disableErr != nil {
 		t.Fatalf("disable dict type: %v", disableErr)
 	}
-	if _, lookupErr := svc.LookupActiveDictItems(ctx, "order_status"); !isAppErrCode(lookupErr, CodeDictTypeNotFound) {
+	if _, lookupErr := svc.LookupActiveDictItems(ctx, "order_status"); !apperr.HasCode(lookupErr, CodeDictTypeNotFound) {
 		t.Fatalf("expected not found for disabled dict type lookup, got %v", lookupErr)
 	}
 
@@ -557,54 +557,54 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	store.types[sysTypeID] = DictTypeDTO{ID: sysTypeID, Code: "common_status", Name: "Common", Status: StatusActive, IsSystem: true}
 	store.items[sysItemID] = DictItemDTO{ID: sysItemID, TypeID: sysTypeID, Label: "Enabled", Value: "active", Status: StatusActive, IsSystem: true}
 
-	if _, immErr := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common", Status: StatusDisabled}); !isAppErrCode(immErr, CodeDictTypeSystemImmutable) {
+	if _, immErr := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common", Status: StatusDisabled}); !apperr.HasCode(immErr, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected system dict type immutable on disable, got %v", immErr)
 	}
 	updatedSysType, err := svc.UpdateDictType(ctx, sysTypeID, UpdateDictTypeRequest{Name: "Common Updated", Status: StatusActive})
 	if err != nil || updatedSysType.ItemCount != 1 {
 		t.Fatalf("expected UpdateDictType to preserve item_count=1, got %+v err=%v", updatedSysType, err)
 	}
-	if delErr := svc.DeleteDictType(ctx, sysTypeID); !isAppErrCode(delErr, CodeDictTypeSystemImmutable) {
+	if delErr := svc.DeleteDictType(ctx, sysTypeID); !apperr.HasCode(delErr, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected system dict type immutable on delete, got %v", delErr)
 	}
-	if _, updErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "renamed", Status: StatusActive}); !isAppErrCode(updErr, CodeDictItemSystemImmutable) {
+	if _, updErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "renamed", Status: StatusActive}); !apperr.HasCode(updErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on value rename, got %v", updErr)
 	}
-	if _, disErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "active", Status: StatusDisabled}); !isAppErrCode(disErr, CodeDictItemSystemImmutable) {
+	if _, disErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "Enabled", Value: "active", Status: StatusDisabled}); !apperr.HasCode(disErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on disable, got %v", disErr)
 	}
-	if delErr := svc.DeleteDictItem(ctx, sysItemID); !isAppErrCode(delErr, CodeDictItemSystemImmutable) {
+	if delErr := svc.DeleteDictItem(ctx, sysItemID); !apperr.HasCode(delErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on delete, got %v", delErr)
 	}
 
 	// Invalid dictionary codes rejected.
 	for _, badCode := range []string{"a", "bad code", ".leading", strings.Repeat("a", 65)} {
-		if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: badCode, Name: "Bad"}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+		if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: badCode, Name: "Bad"}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 			t.Fatalf("expected validation error for code %q, got %v", badCode, valErr)
 		}
 	}
 
 	// Whitespace-only dictionary type names and item labels/values are rejected.
-	if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: "ws_type", Name: "   "}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+	if _, valErr := svc.CreateDictType(ctx, CreateDictTypeRequest{Code: "ws_type", Name: "   "}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for whitespace dict type name, got %v", valErr)
 	}
-	if _, valErr := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "\t ", Status: StatusActive}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+	if _, valErr := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "\t ", Status: StatusActive}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for whitespace dict type name on update, got %v", valErr)
 	}
-	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "  ", Value: "ok"}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "  ", Value: "ok"}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for whitespace dict item label, got %v", valErr)
 	}
-	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "OK", Value: "  "}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+	if _, valErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "OK", Value: "  "}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for whitespace dict item value, got %v", valErr)
 	}
-	if _, valErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "  ", Value: "active", Status: StatusActive}); !isAppErrCode(valErr, apperr.CodeValidationFailed) {
+	if _, valErr := svc.UpdateDictItem(ctx, sysItemID, &UpdateDictItemRequest{Label: "  ", Value: "active", Status: StatusActive}); !apperr.HasCode(valErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected validation error for whitespace dict item label on update, got %v", valErr)
 	}
 
 	// Concurrent parent deletion during CreateDictItem surfaces DICT_TYPE_NOT_FOUND, not duplicate conflict.
 	raceStore := &dictParentDeleteRaceStore{memoryStore: store}
 	raceSvc := NewService(raceStore)
-	if _, raceErr := raceSvc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Orphan", Value: "orphan"}); !isAppErrCode(raceErr, CodeDictTypeNotFound) {
+	if _, raceErr := raceSvc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Orphan", Value: "orphan"}); !apperr.HasCode(raceErr, CodeDictTypeNotFound) {
 		t.Fatalf("expected DICT_TYPE_NOT_FOUND when parent disappears before insert, got %v", raceErr)
 	}
 
@@ -615,18 +615,18 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	flipStore.types[flipTypeID] = DictTypeDTO{ID: flipTypeID, Code: "flip_type", Name: "Flip", Status: StatusActive}
 	flipStore.items[flipItemID] = DictItemDTO{ID: flipItemID, TypeID: flipTypeID, Label: "Flip", Value: "flip", Status: StatusActive}
 	flipSvc := NewService(flipStore)
-	if _, flipErr := flipSvc.UpdateDictType(ctx, flipTypeID, UpdateDictTypeRequest{Name: "Flip", Status: StatusDisabled}); !isAppErrCode(flipErr, CodeDictTypeSystemImmutable) {
+	if _, flipErr := flipSvc.UpdateDictType(ctx, flipTypeID, UpdateDictTypeRequest{Name: "Flip", Status: StatusDisabled}); !apperr.HasCode(flipErr, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on UpdateDictType, got %v", flipErr)
 	}
 	flipStore.types[flipTypeID] = DictTypeDTO{ID: flipTypeID, Code: "flip_type", Name: "Flip", Status: StatusActive}
-	if flipErr := flipSvc.DeleteDictType(ctx, flipTypeID); !isAppErrCode(flipErr, CodeDictTypeSystemImmutable) {
+	if flipErr := flipSvc.DeleteDictType(ctx, flipTypeID); !apperr.HasCode(flipErr, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on DeleteDictType, got %v", flipErr)
 	}
-	if _, flipErr := flipSvc.UpdateDictItem(ctx, flipItemID, &UpdateDictItemRequest{Label: "Flip", Value: "renamed", Status: StatusActive}); !isAppErrCode(flipErr, CodeDictItemSystemImmutable) {
+	if _, flipErr := flipSvc.UpdateDictItem(ctx, flipItemID, &UpdateDictItemRequest{Label: "Flip", Value: "renamed", Status: StatusActive}); !apperr.HasCode(flipErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on UpdateDictItem, got %v", flipErr)
 	}
 	flipStore.items[flipItemID] = DictItemDTO{ID: flipItemID, TypeID: flipTypeID, Label: "Flip", Value: "flip", Status: StatusActive}
-	if flipErr := flipSvc.DeleteDictItem(ctx, flipItemID); !isAppErrCode(flipErr, CodeDictItemSystemImmutable) {
+	if flipErr := flipSvc.DeleteDictItem(ctx, flipItemID); !apperr.HasCode(flipErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on DeleteDictItem, got %v", flipErr)
 	}
 }
@@ -772,7 +772,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 		Value:     "8192",
 		ValueType: ValueTypeNumber,
 		GroupName: "storage",
-	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+	}); err == nil || !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected cross-field CONFIG_VALUE_INVALID for avatar > upload, got %v", err)
 	}
 	if _, err = svc.CreateConfig(ctx, &CreateConfigRequest{
@@ -798,7 +798,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 		Value:     "30",
 		ValueType: ValueTypeNumber,
 		GroupName: "security",
-	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+	}); err == nil || !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected cross-field CONFIG_VALUE_INVALID for lock_max < lock_base, got %v", err)
 	}
 
@@ -808,7 +808,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 		Value:     "7",
 		ValueType: ValueTypeNumber,
 		GroupName: "retention",
-	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+	}); err == nil || !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected CONFIG_VALUE_INVALID for audit_log_days=7, got %v", err)
 	}
 
@@ -842,7 +842,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 				ValueType: ValueTypeString,
 			},
 		},
-	}); err == nil || !isAppErrCode(err, CodeConfigNotFound) {
+	}); err == nil || !apperr.HasCode(err, CodeConfigNotFound) {
 		t.Fatalf("expected CONFIG_NOT_FOUND for unknown key in batch upsert, got %v", err)
 	}
 
@@ -852,7 +852,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 			{Key: "retention.notification_days", Value: "14", ValueType: ValueTypeNumber},
 			{Key: "RETENTION.NOTIFICATION_DAYS", Value: "30", ValueType: ValueTypeNumber},
 		},
-	}); err == nil || !isAppErrCode(err, CodeConfigValueInvalid) {
+	}); err == nil || !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected CONFIG_VALUE_INVALID for duplicate keys in batch upsert, got %v", err)
 	}
 
@@ -892,7 +892,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 			Items: []BatchUpsertConfigItem{
 				{Key: privateKey, Value: val, ValueType: valType, IsPublic: &boolTrue},
 			},
-		}); !isAppErrCode(pubErr, CodeConfigSensitivePublic) {
+		}); !apperr.HasCode(pubErr, CodeConfigSensitivePublic) {
 			t.Fatalf("expected CONFIG_SENSITIVE_PUBLIC for %q with is_public=true, got %v", privateKey, pubErr)
 		}
 	}
@@ -954,7 +954,7 @@ func TestPolicyValidationAndCrossFieldConstraints(t *testing.T) {
 		Items: []BatchUpsertConfigItem{
 			{Key: KeySiteName, Value: "123", ValueType: ValueTypeNumber},
 		},
-	}); !isAppErrCode(immErr, CodeConfigSystemImmutable) {
+	}); !apperr.HasCode(immErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE for system value_type change in batch upsert, got %v", immErr)
 	}
 
@@ -1077,7 +1077,7 @@ func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {
 	}
 
 	// Initially no custom logo: OpenSiteLogo returns 404 and public configs omit site.logo_url.
-	if _, err := svc.OpenSiteLogo(ctx); !isAppErrCode(err, CodeSiteLogoNotFound) {
+	if _, err := svc.OpenSiteLogo(ctx); !apperr.HasCode(err, CodeSiteLogoNotFound) {
 		t.Fatalf("expected CONFIG_LOGO_NOT_FOUND before upload, got %v", err)
 	}
 	pubBefore, etagBefore, err := svc.ListPublicConfigsCached(ctx)
@@ -1130,7 +1130,7 @@ func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {
 		Value:     "https://evil.example/logo.png",
 		ValueType: ValueTypeString,
 		IsPublic:  true,
-	}); !isAppErrCode(createErr, CodeConfigSystemImmutable) {
+	}); !apperr.HasCode(createErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE creating site.logo_url, got %v", createErr)
 	}
 	boolFalse := false
@@ -1138,14 +1138,14 @@ func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {
 		Value:     uuid.Must(uuid.NewV7()).String(),
 		ValueType: ValueTypeString,
 		IsPublic:  &boolFalse,
-	}); !isAppErrCode(updateErr, CodeConfigSystemImmutable) {
+	}); !apperr.HasCode(updateErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE updating site.logo_file_id, got %v", updateErr)
 	}
 	if _, batchErr := svc.BatchUpsertConfigs(ctx, &BatchUpsertConfigsRequest{
 		Items: []BatchUpsertConfigItem{
 			{Key: KeySiteLogoFileID, Value: "", ValueType: ValueTypeString},
 		},
-	}); !isAppErrCode(batchErr, CodeConfigSystemImmutable) {
+	}); !apperr.HasCode(batchErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected CONFIG_SYSTEM_IMMUTABLE batch-upserting site.logo_file_id, got %v", batchErr)
 	}
 

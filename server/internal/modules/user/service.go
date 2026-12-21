@@ -206,7 +206,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		Status:       status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DTO{}, errAlreadyExists()
 		}
 		return DTO{}, err
@@ -222,7 +222,7 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 	}
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -275,7 +275,7 @@ func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req 
 		return err
 	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -308,7 +308,7 @@ func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) err
 		return errSelfOperation()
 	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -347,7 +347,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 // GetRoles returns role IDs assigned to a user.
 func (s *Service) GetRoles(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errNotFound()
 		}
 		return nil, err
@@ -361,7 +361,7 @@ func (s *Service) SetRoles(ctx context.Context, actorID, id uuid.UUID, roleIDs [
 		return errSelfOperation()
 	}
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err

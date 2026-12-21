@@ -312,7 +312,7 @@ func TestServiceUpdateOptionalDisplayName(t *testing.T) {
 	if _, updateErr := svc.Update(context.Background(), uuid.New(), uid, UpdateRequest{
 		DisplayName: &blank,
 		Status:      StatusActive,
-	}); !isAppErrCode(updateErr, apperr.CodeValidationFailed) {
+	}); !apperr.HasCode(updateErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for blank display_name, got %v", apperr.CodeValidationFailed, updateErr)
 	}
 

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tianshu/server/internal/platform/httpx"
 )
 
 // Task lifecycle statuses persisted in async_tasks.status.
@@ -89,11 +91,7 @@ type TaskListFilter struct {
 }
 
 // PaginationMeta summarizes offset pagination counts for list endpoints.
-type PaginationMeta struct {
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-}
+type PaginationMeta = httpx.PaginationMeta
 
 // TaskListResponse is the paginated response returned by GET /api/v1/tasks.
 type TaskListResponse struct {

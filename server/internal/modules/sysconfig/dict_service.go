@@ -57,7 +57,7 @@ func (s *Service) CreateDictType(ctx context.Context, req CreateDictTypeRequest)
 		Status:      status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DictTypeDTO{}, errDictTypeAlreadyExists()
 		}
 		return DictTypeDTO{}, err
@@ -73,7 +73,7 @@ func (s *Service) UpdateDictType(ctx context.Context, id uuid.UUID, req UpdateDi
 	}
 	existing, err := s.repo.GetDictTypeByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DictTypeDTO{}, errDictTypeNotFound()
 		}
 		return DictTypeDTO{}, err
@@ -90,7 +90,7 @@ func (s *Service) UpdateDictType(ctx context.Context, id uuid.UUID, req UpdateDi
 		Status:      status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			// Distinguish concurrent deletion from a concurrent is_system guard rejection.
 			if current, getErr := s.repo.GetDictTypeByID(ctx, id); getErr == nil && current.IsSystem && status != StatusActive {
 				return DictTypeDTO{}, errDictTypeSystemImmutable()
@@ -106,7 +106,7 @@ func (s *Service) UpdateDictType(ctx context.Context, id uuid.UUID, req UpdateDi
 func (s *Service) DeleteDictType(ctx context.Context, id uuid.UUID) error {
 	existing, err := s.repo.GetDictTypeByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errDictTypeNotFound()
 		}
 		return err
@@ -131,7 +131,7 @@ func (s *Service) DeleteDictType(ctx context.Context, id uuid.UUID) error {
 // ListDictItemsByType returns all items belonging to a dictionary type.
 func (s *Service) ListDictItemsByType(ctx context.Context, typeID uuid.UUID) ([]DictItemDTO, error) {
 	if _, err := s.repo.GetDictTypeByID(ctx, typeID); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errDictTypeNotFound()
 		}
 		return nil, err
@@ -143,7 +143,7 @@ func (s *Service) ListDictItemsByType(ctx context.Context, typeID uuid.UUID) ([]
 func (s *Service) LookupActiveDictItems(ctx context.Context, code string) ([]DictLookupItemDTO, error) {
 	dt, err := s.repo.GetDictTypeByCode(ctx, strings.TrimSpace(code))
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errDictTypeNotFound()
 		}
 		return nil, err
@@ -194,7 +194,7 @@ func (s *Service) CreateDictItem(ctx context.Context, typeID uuid.UUID, req *Cre
 		return DictItemDTO{}, valErr
 	}
 	if _, err := s.repo.GetDictTypeByID(ctx, typeID); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DictItemDTO{}, errDictTypeNotFound()
 		}
 		return DictItemDTO{}, err
@@ -219,12 +219,12 @@ func (s *Service) CreateDictItem(ctx context.Context, typeID uuid.UUID, req *Cre
 		Remark:    strings.TrimSpace(req.Remark),
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			// database.MapError collapses both unique (23505) and FK (23503) violations
 			// into CodeConflict; recheck the parent type to avoid misreporting deletion
 			// as a duplicate item value.
 			if _, getErr := s.repo.GetDictTypeByID(ctx, typeID); getErr != nil {
-				if isAppErrCode(getErr, apperr.CodeNotFound) {
+				if apperr.HasCode(getErr, apperr.CodeNotFound) {
 					return DictItemDTO{}, errDictTypeNotFound()
 				}
 				return DictItemDTO{}, getErr
@@ -244,7 +244,7 @@ func (s *Service) UpdateDictItem(ctx context.Context, id uuid.UUID, req *UpdateD
 	}
 	existing, err := s.repo.GetDictItemByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DictItemDTO{}, errDictItemNotFound()
 		}
 		return DictItemDTO{}, err
@@ -264,10 +264,10 @@ func (s *Service) UpdateDictItem(ctx context.Context, id uuid.UUID, req *UpdateD
 		Remark:    strings.TrimSpace(req.Remark),
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DictItemDTO{}, errDictItemAlreadyExists()
 		}
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			// Distinguish concurrent deletion from a concurrent is_system guard rejection.
 			if current, getErr := s.repo.GetDictItemByID(ctx, id); getErr == nil && current.IsSystem && (value != current.Value || status != StatusActive) {
 				return DictItemDTO{}, errDictItemSystemImmutable()
@@ -283,7 +283,7 @@ func (s *Service) UpdateDictItem(ctx context.Context, id uuid.UUID, req *UpdateD
 func (s *Service) DeleteDictItem(ctx context.Context, id uuid.UUID) error {
 	existing, err := s.repo.GetDictItemByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errDictItemNotFound()
 		}
 		return err

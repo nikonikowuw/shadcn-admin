@@ -1,10 +1,6 @@
 package user
 
-import (
-	"errors"
-
-	"tianshu/server/internal/platform/apperr"
-)
+import "tianshu/server/internal/platform/apperr"
 
 // User module semantic error codes.
 const (
@@ -31,9 +27,4 @@ func errAlreadyExists() *apperr.AppError {
 // preventing an administrator from locking themselves out of the console.
 func errSelfOperation() *apperr.AppError {
 	return apperr.Forbidden(CodeSelfOperationForbidden, "cannot perform this operation on your own account")
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

@@ -94,7 +94,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		Status:      status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DTO{}, errAlreadyExists()
 		}
 		return DTO{}, err
@@ -112,7 +112,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -130,7 +130,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 		Status:      req.Status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -143,7 +143,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -168,7 +168,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errNotFound()
 		}
 		return nil, err

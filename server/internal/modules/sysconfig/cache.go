@@ -140,7 +140,7 @@ func (s *Service) lookupRawCached(ctx context.Context, key string) (value string
 	item, err := s.repo.GetConfigByKey(ctx, norm)
 	var entry cachedConfigEntry
 	if err != nil {
-		if !isAppErrCode(err, apperr.CodeNotFound) {
+		if !apperr.HasCode(err, apperr.CodeNotFound) {
 			return "", false, err
 		}
 		entry = cachedConfigEntry{found: false}

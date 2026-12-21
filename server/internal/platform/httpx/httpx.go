@@ -23,6 +23,13 @@ const maxJSONBodyBytes = 1 << 20 // 1 MiB
 // HandlerFunc is the standard application HTTP handler signature returning a domain error.
 type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
 
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
+
 var (
 	defaultValidator = newValidator()
 	queryDecoder     = newFormDecoder()
