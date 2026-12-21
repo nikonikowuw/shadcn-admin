@@ -17,6 +17,8 @@ const (
 	defaultWriteTimeout    = 3 * time.Second
 	defaultFallbackTimeout = 2 * time.Second
 	defaultDrainTimeout    = 5 * time.Second
+	auditWriteMaxAttempts  = 3
+	auditRetryBackoff      = 25 * time.Millisecond
 )
 
 // Writer defines the persistence contract required by the async audit Recorder.
@@ -60,9 +62,8 @@ func (r *Recorder) WithMetrics(m *metrics.Metrics) *Recorder {
 	return r
 }
 
-// RecordOperation enqueues an operation log entry without blocking the caller.
-// When the buffer is full the entry is persisted synchronously with a short
-// timeout instead of being silently dropped.
+// RecordOperation enqueues an operation log entry without blocking when capacity is available.
+// When the buffer is full, it persists synchronously with a short timeout.
 func (r *Recorder) RecordOperation(ctx context.Context, entry *auditlogdb.InsertOperationLogParams) {
 	if r == nil || entry == nil {
 		return
@@ -71,6 +72,8 @@ func (r *Recorder) RecordOperation(ctx context.Context, entry *auditlogdb.Insert
 	if cp.ID == uuid.Nil {
 		id, err := uuid.NewV7()
 		if err != nil {
+			r.dropped.Add(1)
+			r.recordWriteFailure()
 			r.log.Error("failed to generate operation log id",
 				slog.String("request_id", cp.RequestID),
 				slog.Any("error", err),
@@ -98,6 +101,8 @@ func (r *Recorder) RecordLogin(ctx context.Context, entry *auditlogdb.InsertLogi
 	if cp.ID == uuid.Nil {
 		id, err := uuid.NewV7()
 		if err != nil {
+			r.dropped.Add(1)
+			r.recordWriteFailure()
 			r.log.Error("failed to generate login log id",
 				slog.String("request_id", cp.RequestID),
 				slog.Any("error", err),
@@ -116,8 +121,8 @@ func (r *Recorder) RecordLogin(ctx context.Context, entry *auditlogdb.InsertLogi
 	}
 }
 
-// Dropped returns the cumulative count of audit events that could neither be queued
-// nor persisted synchronously (i.e. synchronous fallback also failed).
+// Dropped returns the cumulative count of events that could not be persisted,
+// including ID generation failures and exhausted async or fallback writes.
 func (r *Recorder) Dropped() int64 {
 	if r == nil {
 		return 0
@@ -170,44 +175,80 @@ func (r *Recorder) persistFallback(ctx context.Context, ev auditEvent) {
 	}
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultFallbackTimeout)
 	defer cancel()
-	if !r.write(writeCtx, ev) {
-		n := r.dropped.Add(1)
-		r.log.Error("audit log queue full and synchronous fallback failed; entry lost",
-			slog.Int64("dropped_total", n),
-		)
-	}
+	_ = r.write(writeCtx, ev)
 }
 
-// write persists one event and reports whether the database write succeeded.
+// write persists one event with bounded retries and reports whether it succeeded.
 func (r *Recorder) write(writeCtx context.Context, ev auditEvent) bool {
-	if r.writer == nil {
+	if r.writer == nil || (ev.op == nil && ev.login == nil) {
 		return true
 	}
 
-	if ev.op != nil {
-		if err := r.writer.InsertOperationLog(writeCtx, ev.op); err != nil {
-			r.recordWriteFailure()
-			r.log.ErrorContext(writeCtx, "failed to persist operation log",
-				slog.String("request_id", ev.op.RequestID),
-				slog.String("path", ev.op.Path),
-				slog.Any("error", err),
-			)
-			return false
+	writeOnce := func(ctx context.Context) error {
+		if ev.op != nil {
+			return r.writer.InsertOperationLog(ctx, ev.op)
 		}
+		return r.writer.InsertLoginLog(ctx, ev.login)
+	}
+	attempts, err := retryAuditWrite(writeCtx, writeOnce)
+	if err == nil {
 		return true
 	}
-	if ev.login != nil {
-		if err := r.writer.InsertLoginLog(writeCtx, ev.login); err != nil {
-			r.recordWriteFailure()
-			r.log.ErrorContext(writeCtx, "failed to persist login log",
-				slog.String("request_id", ev.login.RequestID),
-				slog.String("event", ev.login.Event),
-				slog.Any("error", err),
-			)
-			return false
+
+	r.recordWriteFailure()
+	droppedTotal := r.dropped.Add(1)
+	if ev.op != nil {
+		r.log.ErrorContext(writeCtx, "failed to persist operation log",
+			slog.String("request_id", ev.op.RequestID),
+			slog.String("path", ev.op.Path),
+			slog.Int("attempts", attempts),
+			slog.Int64("dropped_total", droppedTotal),
+			slog.Any("error", err),
+		)
+	} else {
+		r.log.ErrorContext(writeCtx, "failed to persist login log",
+			slog.String("request_id", ev.login.RequestID),
+			slog.String("event", ev.login.Event),
+			slog.Int("attempts", attempts),
+			slog.Int64("dropped_total", droppedTotal),
+			slog.Any("error", err),
+		)
+	}
+	return false
+}
+
+func retryAuditWrite(ctx context.Context, write func(context.Context) error) (int, error) {
+	var lastErr error
+	for attempt := 1; attempt <= auditWriteMaxAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			if lastErr != nil {
+				return attempt - 1, lastErr
+			}
+			return 0, err
+		}
+		err := write(ctx)
+		if err == nil {
+			return attempt, nil
+		}
+		lastErr = err
+		if attempt == auditWriteMaxAttempts {
+			break
+		}
+
+		timer := time.NewTimer(time.Duration(attempt) * auditRetryBackoff)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return attempt, lastErr
+		case <-timer.C:
 		}
 	}
-	return true
+	return auditWriteMaxAttempts, lastErr
 }
 
 func (r *Recorder) recordWriteFailure() {

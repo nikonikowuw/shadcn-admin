@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,12 +21,16 @@ import (
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/security"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 // ExportOperationLogsTaskType is the stable task type / River job kind for audit log CSV exports.
 const ExportOperationLogsTaskType = "audit_log.export_operations"
 
-const exportBatchSize = 500
+const (
+	exportBatchSize     = 500
+	maxAuditExportBytes = int64(256 << 20)
+)
 
 // ExportOperationLogsRequest specifies optional filters for an async CSV export job.
 type ExportOperationLogsRequest struct {
@@ -101,7 +106,7 @@ func RegisterExportWorker(taskSvc *asynctask.Service, workers *river.Workers, re
 
 // Work implements river.Worker.
 func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[OperationLogExportArgs]) error {
-	return w.taskSvc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(ctx context.Context, _ asynctask.TaskInfo, reporter asynctask.ProgressReporter) (asynctask.TaskOutput, error) {
+	return w.taskSvc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(ctx context.Context, taskInfo asynctask.TaskInfo, reporter asynctask.ProgressReporter) (asynctask.TaskOutput, error) {
 		tr, rangeErr := normalizeTimeRange(job.Args.Params.StartAt, job.Args.Params.EndAt)
 		if rangeErr != nil {
 			return asynctask.TaskOutput{}, rangeErr
@@ -121,35 +126,37 @@ func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[Oper
 			return asynctask.TaskOutput{}, err
 		}
 
-		artifactKey, keyErr := uuid.NewV7()
+		artifactKey, keyErr := operationLogExportArtifactKey(&taskInfo)
 		if keyErr != nil {
-			return asynctask.TaskOutput{}, fmt.Errorf("generate artifact key: %w", keyErr)
+			return asynctask.TaskOutput{}, keyErr
+		}
+		if reserveErr := w.taskSvc.ReserveArtifact(ctx, taskInfo.ID, artifactKey); reserveErr != nil {
+			return asynctask.TaskOutput{}, reserveErr
 		}
 
-		// Stream CSV directly into ArtifactStore to avoid buffering the full export in /tmp.
+		// Stream CSV directly into ArtifactStore; the bounded store also caps its S3 spool.
 		pr, pw := io.Pipe()
+		writeCtx, cancelWrite := context.WithCancel(ctx)
 		var exported int64
 		writeDone := make(chan error, 1)
 		go func() {
-			writeErr := w.streamOperationLogsCSV(ctx, pw, filter, total, reporter, &exported)
+			writeErr := w.streamOperationLogsCSV(writeCtx, pw, filter, total, reporter, &exported)
 			if closeErr := pw.CloseWithError(writeErr); closeErr != nil && writeErr == nil {
 				writeErr = closeErr
 			}
 			writeDone <- writeErr
 		}()
 
-		size, putErr := w.taskSvc.ArtifactStore().Put(ctx, artifactKey.String(), pr)
+		size, putErr := w.taskSvc.ArtifactStore().PutBounded(ctx, artifactKey, pr, maxAuditExportBytes)
+		cancelWrite()
 		if closeErr := pr.CloseWithError(putErr); closeErr != nil && putErr == nil {
 			putErr = closeErr
 		}
 		writeErr := <-writeDone
 		if putErr != nil {
-			return asynctask.TaskOutput{}, putErr
+			return asynctask.TaskOutput{}, mapExportPutError(putErr)
 		}
 		if writeErr != nil {
-			if delErr := w.taskSvc.ArtifactStore().Delete(context.WithoutCancel(ctx), artifactKey.String()); delErr != nil {
-				w.log.WarnContext(ctx, "cleanup partial export artifact failed", slog.String("key", artifactKey.String()), slog.Any("error", delErr))
-			}
 			return asynctask.TaskOutput{}, writeErr
 		}
 
@@ -159,12 +166,30 @@ func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[Oper
 			Result: OperationLogExportResult{ExportedRows: exported},
 			Artifact: &asynctask.ArtifactMeta{
 				Name: fileName,
-				Key:  artifactKey.String(),
+				Key:  artifactKey,
 				Mime: "text/csv; charset=utf-8",
 				Size: size,
 			},
 		}, nil
 	})
+}
+
+func operationLogExportArtifactKey(taskInfo *asynctask.TaskInfo) (string, error) {
+	if taskInfo.ArtifactKey != nil && strings.TrimSpace(*taskInfo.ArtifactKey) != "" {
+		return *taskInfo.ArtifactKey, nil
+	}
+	key, err := platformstorage.BuildKey("audit-operation-logs", taskInfo.ID)
+	if err != nil {
+		return "", fmt.Errorf("build artifact key: %w", err)
+	}
+	return key, nil
+}
+
+func mapExportPutError(err error) error {
+	if errors.Is(err, platformstorage.ErrTooLarge) {
+		return asynctask.NonRetryableError(errExportTooLarge())
+	}
+	return err
 }
 
 func (w *OperationLogExportWorker) streamOperationLogsCSV(

@@ -57,7 +57,7 @@ func New() *Metrics {
 		}),
 		AuditSyncFallbacks: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "tianshu_audit_log_sync_fallbacks_total",
-			Help: "Audit events persisted synchronously because the async queue was saturated.",
+			Help: "Audit events sent through synchronous fallback because the async queue was saturated.",
 		}),
 		AuditWriteFailures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "tianshu_audit_log_write_failures_total",

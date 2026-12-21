@@ -1,8 +1,10 @@
 package auditlog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,6 +23,25 @@ import (
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/metrics"
 )
+
+type scriptedAuditWriter struct {
+	calls    atomic.Int32
+	failures int32
+}
+
+func (w *scriptedAuditWriter) InsertOperationLog(_ context.Context, _ *auditlogdb.InsertOperationLogParams) error {
+	if w.calls.Add(1) <= w.failures {
+		return errors.New("transient audit storage failure")
+	}
+	return nil
+}
+
+func (w *scriptedAuditWriter) InsertLoginLog(_ context.Context, _ *auditlogdb.InsertLoginLogParams) error {
+	if w.calls.Add(1) <= w.failures {
+		return errors.New("transient audit storage failure")
+	}
+	return nil
+}
 
 type stubStore struct {
 	lastOpFilter    *OperationLogFilter
@@ -284,6 +305,47 @@ func TestTimeRangeValidationAndNormalization(t *testing.T) {
 	if _, err := svc.ListLoginLogs(context.Background(), &LoginLogFilter{StartAt: &start, EndAt: &end}); !isAppErrCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected VALIDATION_FAILED from ListLoginLogs, got %v", err)
 	}
+}
+
+func TestRecorderRetriesAuditWritesAndCountsOnlyFinalFailure(t *testing.T) {
+	t.Run("transient failure succeeds within retry budget", func(t *testing.T) {
+		writer := &scriptedAuditWriter{failures: 2}
+		recorder := NewRecorder(writer, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+		if !recorder.write(context.Background(), auditEvent{op: &auditlogdb.InsertOperationLogParams{Path: "/transient"}}) {
+			t.Fatal("expected retry to persist the operation log")
+		}
+		if got := writer.calls.Load(); got != auditWriteMaxAttempts {
+			t.Fatalf("write attempts = %d, want %d", got, auditWriteMaxAttempts)
+		}
+		if got := recorder.Dropped(); got != 0 {
+			t.Fatalf("Dropped() = %d, want 0", got)
+		}
+	})
+
+	t.Run("final failure is counted and logged once", func(t *testing.T) {
+		writer := &scriptedAuditWriter{failures: auditWriteMaxAttempts}
+		var logBuffer bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&logBuffer, nil))
+		reg := metrics.New()
+		recorder := NewRecorder(writer, log, 1).WithMetrics(reg)
+		recorder.persistFallback(context.Background(), auditEvent{op: &auditlogdb.InsertOperationLogParams{Path: "/final-failure"}})
+
+		if got := writer.calls.Load(); got != auditWriteMaxAttempts {
+			t.Fatalf("write attempts = %d, want %d", got, auditWriteMaxAttempts)
+		}
+		if got := recorder.Dropped(); got != 1 {
+			t.Fatalf("Dropped() = %d, want 1", got)
+		}
+		if got := strings.Count(logBuffer.String(), "failed to persist operation log"); got != 1 {
+			t.Fatalf("final failure log count = %d, want 1", got)
+		}
+
+		rec := httptest.NewRecorder()
+		reg.Handler("").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if !strings.Contains(rec.Body.String(), "tianshu_audit_log_write_failures_total 1") {
+			t.Fatalf("expected one write failure metric, got:\n%s", rec.Body.String())
+		}
+	})
 }
 
 func TestRecorderSyncFallbackAndCleanupWorker(t *testing.T) {

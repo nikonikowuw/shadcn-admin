@@ -155,6 +155,7 @@ INSERT INTO login_logs (
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
+ON CONFLICT (id) DO NOTHING
 `
 
 type InsertLoginLogParams struct {
@@ -209,6 +210,7 @@ INSERT INTO operation_logs (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
   COALESCE((SELECT u.email FROM users u WHERE u.id = $3), '')
 )
+ON CONFLICT (id) DO NOTHING
 `
 
 type InsertOperationLogParams struct {

@@ -1,4 +1,5 @@
 {
   "AUDIT_OPERATION_LOG_NOT_FOUND": "操作日志不存在。",
-  "AUDIT_LOGIN_LOG_NOT_FOUND": "登录日志不存在。"
+  "AUDIT_LOGIN_LOG_NOT_FOUND": "登录日志不存在。",
+  "AUDIT_EXPORT_TOO_LARGE": "审计日志导出超过允许的文件大小上限。"
 }

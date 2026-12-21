@@ -1,4 +1,5 @@
 {
   "AUDIT_OPERATION_LOG_NOT_FOUND": "Operation log was not found.",
-  "AUDIT_LOGIN_LOG_NOT_FOUND": "Login log was not found."
+  "AUDIT_LOGIN_LOG_NOT_FOUND": "Login log was not found.",
+  "AUDIT_EXPORT_TOO_LARGE": "The audit log export exceeds the maximum file size."
 }
