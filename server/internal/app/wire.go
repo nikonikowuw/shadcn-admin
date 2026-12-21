@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
@@ -41,8 +42,14 @@ func wire(
 	m *metrics.Metrics,
 ) (*Dependencies, error) {
 	res := httpx.NewResponder(log, catalog)
-	authMW := auth.Authenticate(jwtMgr, res)
-	originCSRF := middleware.OriginCSRF(cfg.Server.CSRFAllowedOrigins, res)
+	var activeUserCheck func(context.Context, uuid.UUID) (bool, error)
+	authMW := auth.AuthenticateWithActiveCheck(jwtMgr, res, func(ctx context.Context, userID uuid.UUID) (bool, error) {
+		if activeUserCheck == nil {
+			return true, nil
+		}
+		return activeUserCheck(ctx, userID)
+	})
+	originCSRF := middleware.OriginCSRFWithTrust(cfg.Server.CSRFAllowedOrigins, res, ipResolver)
 
 	defaults := seedDefaults{
 		oauthEnabled: cfg.Auth.OAuth != nil && cfg.Auth.OAuth.Enabled,
@@ -57,6 +64,7 @@ func wire(
 	}
 
 	ident := wireIdentity(pool, cfg, log, jwtMgr, res, authMW, originCSRF)
+	activeUserCheck = ident.authSvc.IsUserActive
 	ident.authHandler.WithClientIPResolver(ipResolver.ClientIP)
 
 	storageBackend, err := initStorageBackend(&cfg.Storage)

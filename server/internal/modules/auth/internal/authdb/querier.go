@@ -26,7 +26,7 @@ type Querier interface {
 	GetAuthzCacheVersion(ctx context.Context) (int64, error)
 	GetLoginGuardEntryForUpdate(ctx context.Context, keyHash string) (GetLoginGuardEntryForUpdateRow, error)
 	GetOAuthProviderByKey(ctx context.Context, providerKey string) (OauthProvider, error)
-	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (RefreshToken, error)
+	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
 	GetRoleIDByCode(ctx context.Context, lower string) (uuid.UUID, error)
 	GetRoleIDByCodeForUpdate(ctx context.Context, lower string) (uuid.UUID, error)
 	GetSystemSetupComplete(ctx context.Context) (bool, error)

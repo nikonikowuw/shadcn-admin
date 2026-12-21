@@ -159,3 +159,42 @@ func TestRequireAnyPermission(t *testing.T) {
 		t.Fatalf("expected 401 without token, got %d", unauthRec.Code)
 	}
 }
+
+func TestAuthenticateWithActiveCheckRejectsDisabledUser(t *testing.T) {
+	jwtMgr, res := newTestDeps(t)
+	uid, err := security.NewID()
+	if err != nil {
+		t.Fatalf("NewID: %v", err)
+	}
+	tok, err := jwtMgr.IssueAccessToken(uid, auth.RoleUser, time.Now())
+	if err != nil {
+		t.Fatalf("IssueAccessToken: %v", err)
+	}
+
+	active := false
+	mw := auth.AuthenticateWithActiveCheck(jwtMgr, res, func(_ context.Context, got uuid.UUID) (bool, error) {
+		if got != uid {
+			t.Fatalf("unexpected user id %s", got)
+		}
+		return active, nil
+	})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.NoContent(w)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/files", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	mw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for disabled user, got %d", rec.Code)
+	}
+
+	active = true
+	okReq := httptest.NewRequest(http.MethodGet, "/files", nil)
+	okReq.Header.Set("Authorization", "Bearer "+tok)
+	okRec := httptest.NewRecorder()
+	mw.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for active user, got %d", okRec.Code)
+	}
+}

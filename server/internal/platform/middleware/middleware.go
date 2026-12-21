@@ -189,6 +189,12 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 // OriginCSRF protects Cookie-authenticated state-changing endpoints against cross-site requests
 // using Sec-Fetch-Site and Origin allowlist verification.
 func OriginCSRF(allowedOrigins []string, res *httpx.Responder) func(http.Handler) http.Handler {
+	return OriginCSRFWithTrust(allowedOrigins, res, nil)
+}
+
+// OriginCSRFWithTrust protects Cookie-authenticated state-changing endpoints and honors
+// X-Forwarded-Proto only when the direct peer matches a trusted proxy CIDR.
+func OriginCSRFWithTrust(allowedOrigins []string, res *httpx.Responder, ipResolver *IPResolver) func(http.Handler) http.Handler {
 	allowed := toOriginSet(allowedOrigins)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +212,7 @@ func OriginCSRF(allowedOrigins []string, res *httpx.Responder) func(http.Handler
 			originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 			if originHeader != "" {
 				origin := normalizeOrigin(originHeader)
-				if !isSameOrigin(origin, r) {
+				if !isSameOrigin(origin, r, ipResolver) {
 					if _, ok := allowed[origin]; !ok {
 						res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "origin not allowed"))
 						return
@@ -223,15 +229,27 @@ func isSafeMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions || method == http.MethodTrace
 }
 
-func isSameOrigin(origin string, r *http.Request) bool {
+func requestScheme(r *http.Request, ipResolver *IPResolver) string {
+	if ipResolver != nil && ipResolver.IsTrustedPeer(r) {
+		if proto := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])); proto == "http" || proto == "https" {
+			return proto
+		}
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+func isSameOrigin(origin string, r *http.Request, ipResolver *IPResolver) bool {
 	if origin == "" || r.Host == "" {
 		return false
 	}
 	u, err := url.Parse(origin)
-	if err != nil {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host)
+	return strings.EqualFold(u.Scheme, requestScheme(r, ipResolver)) && strings.EqualFold(u.Host, r.Host)
 }
 
 func toOriginSet(origins []string) map[string]struct{} {

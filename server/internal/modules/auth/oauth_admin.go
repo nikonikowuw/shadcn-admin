@@ -346,6 +346,9 @@ func validateOptionalURL(field, raw string, requireHTTPS bool) error {
 	if requireHTTPS && u.Scheme != "https" {
 		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: field, Tag: "url", Param: "https"}})
 	}
+	if requireHTTPS && validateOAuthURLHost(trimmed) != nil {
+		return apperr.ValidationFailed([]apperr.FieldDetail{{Field: field, Tag: "url"}})
+	}
 	return nil
 }
 

@@ -11,6 +11,7 @@ import (
 
 const (
 	permissionCacheTTL        = 30 * time.Second
+	permissionVersionTTL      = 2 * time.Second
 	permissionCacheMaxEntries = 10000
 )
 
@@ -24,13 +25,15 @@ type cachedPermissionSet struct {
 }
 
 // permissionCache keeps bounded local snapshots. A shared database version clears
-// entries after mutations from any server replica.
+// entries after mutations from any server replica, checked at most once per
+// permissionVersionTTL so hot requests avoid per-call database round-trips.
 type permissionCache struct {
-	mu         sync.RWMutex
-	entries    map[uuid.UUID]cachedPermissionSet
-	now        func() time.Time
-	version    int64
-	hasVersion bool
+	mu               sync.RWMutex
+	entries          map[uuid.UUID]cachedPermissionSet
+	now              func() time.Time
+	version          int64
+	hasVersion       bool
+	versionExpiresAt time.Time
 }
 
 func newPermissionCache() *permissionCache {
@@ -40,16 +43,43 @@ func newPermissionCache() *permissionCache {
 	}
 }
 
+func (c *permissionCache) cachedVersion() (int64, bool) {
+	if c == nil {
+		return 0, false
+	}
+	c.mu.RLock()
+	has := c.hasVersion
+	version := c.version
+	expiresAt := c.versionExpiresAt
+	c.mu.RUnlock()
+	if !has || !c.now().Before(expiresAt) {
+		return 0, false
+	}
+	return version, true
+}
+
 func (c *permissionCache) setVersion(version int64) {
 	if c == nil {
 		return
 	}
+	expiresAt := c.now().Add(permissionVersionTTL)
 	c.mu.Lock()
 	if !c.hasVersion || c.version != version {
 		clear(c.entries)
 		c.version = version
 		c.hasVersion = true
 	}
+	c.versionExpiresAt = expiresAt
+	c.mu.Unlock()
+}
+
+func (c *permissionCache) invalidateVersion() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.hasVersion = false
+	c.versionExpiresAt = time.Time{}
 	c.mu.Unlock()
 }
 
@@ -137,12 +167,16 @@ func (s *Service) permissionSet(ctx context.Context, userID uuid.UUID) (cachedPe
 	if versionStore, ok := s.repo.(interface {
 		GetAuthzCacheVersion(context.Context) (int64, error)
 	}); ok {
-		current, err := versionStore.GetAuthzCacheVersion(ctx)
-		if err != nil {
-			return cachedPermissionSet{}, err
+		if cachedVer, fresh := s.permCache.cachedVersion(); fresh {
+			version = cachedVer
+		} else {
+			current, err := versionStore.GetAuthzCacheVersion(ctx)
+			if err != nil {
+				return cachedPermissionSet{}, err
+			}
+			version = current
+			s.permCache.setVersion(version)
 		}
-		version = current
-		s.permCache.setVersion(version)
 	}
 	if entry, ok := s.permCache.get(userID, version); ok {
 		return entry, nil
@@ -202,12 +236,14 @@ func (s *Service) bumpAuthzVersion(ctx context.Context) error {
 // publishes a shared version so other replicas discard their snapshots.
 func (s *Service) InvalidateUserPermissions(ctx context.Context, userID uuid.UUID) error {
 	s.permCache.delete(userID)
+	s.permCache.invalidateVersion()
 	return s.bumpAuthzVersion(ctx)
 }
 
 // InvalidateAllPermissions clears local snapshots and advances the shared version.
 func (s *Service) InvalidateAllPermissions(ctx context.Context) {
 	s.permCache.clear()
+	s.permCache.invalidateVersion()
 	if err := s.bumpAuthzVersion(ctx); err != nil {
 		s.log.WarnContext(ctx, "permission cache version update failed", slog.Any("error", err))
 	}

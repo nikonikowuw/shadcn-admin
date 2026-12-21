@@ -98,7 +98,7 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) error {
 
 	enabled, err := h.oauth.EnabledContext(r.Context())
 	if err != nil {
-		return err
+		return redirectErr(CodeOAuthFailed)
 	}
 	if !enabled {
 		return redirectErr(CodeOAuthDisabled)

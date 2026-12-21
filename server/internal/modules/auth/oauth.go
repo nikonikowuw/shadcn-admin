@@ -171,6 +171,9 @@ func (m *OAuthManager) WithDynamicStore(
 	m.switchReader = switchReader
 	m.isProd = isProd
 	m.requireExplicitKey = isProd && strings.TrimSpace(explicitEncryptionKey) == ""
+	if isProd && m.httpClient == nil {
+		m.httpClient = newSSRFSafeHTTPClient()
+	}
 	switch {
 	case strings.TrimSpace(explicitEncryptionKey) != "":
 		m.encKey = security.DeriveEncryptionKey(strings.TrimSpace(explicitEncryptionKey), oauthSecretDomainTag)
