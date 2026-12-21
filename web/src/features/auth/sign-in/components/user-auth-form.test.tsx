@@ -144,6 +144,7 @@ describe('UserAuthForm', () => {
         expect(toastErrorMock).toHaveBeenCalledWith(
           'Invalid email or password',
           {
+            id: 'server-error:401:AUTH_INVALID_CREDENTIALS:Invalid email or password',
             description: 'Request ID: req-123',
           }
         )

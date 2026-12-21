@@ -203,6 +203,7 @@ describe('Setup', () => {
       expect(toastErrorMock).toHaveBeenCalledWith(
         'Resource already exists or conflicts with current state',
         {
+          id: 'server-error:409:RESOURCE_CONFLICT:Resource already exists or conflicts with current state',
           description: 'Request ID: req-789',
         }
       )

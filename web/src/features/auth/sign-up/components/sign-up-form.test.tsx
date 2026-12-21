@@ -156,6 +156,7 @@ describe('SignUpForm', () => {
       expect(toastErrorMock).toHaveBeenCalledWith(
         'An account with this email already exists',
         {
+          id: 'server-error:409:AUTH_EMAIL_ALREADY_EXISTS:An account with this email already exists',
           description: 'Request ID: req-456',
         }
       )
