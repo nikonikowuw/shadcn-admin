@@ -1,6 +1,9 @@
 {
   "menu": {
-    "group": "权限管理",
+    "group": "管理",
+    "security": "权限与安全",
+    "operations": "运营与资源",
+    "config": "系统配置",
     "system": "系统管理",
     "system_users": "用户管理",
     "system_roles": "角色管理",

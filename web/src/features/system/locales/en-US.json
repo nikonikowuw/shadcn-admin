@@ -1,6 +1,9 @@
 {
   "menu": {
-    "group": "RBAC",
+    "group": "Administration",
+    "security": "Access & Security",
+    "operations": "Operations",
+    "config": "Configuration",
     "system": "System Management",
     "system_users": "User Management",
     "system_roles": "Role Management",

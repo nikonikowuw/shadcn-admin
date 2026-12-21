@@ -98,49 +98,51 @@ func ensureSuperAdminRole(ctx context.Context, tx pgx.Tx) (uuid.UUID, error) {
 
 func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 	perms := []seedPerm{
-		{code: "system", name: "System Management", permType: "menu", path: "/system", icon: "Settings", sortOrder: 100},
-		{code: "system:users", parent: "system", name: "User Management", permType: "menu", path: "/system/users", icon: "Users", sortOrder: 10},
+		{code: "security", name: "Access & Security", permType: "menu", icon: "Shield", sortOrder: 10},
+		{code: "system:users", parent: "security", name: "User Management", permType: "menu", path: "/system/users", icon: "Users", sortOrder: 10},
 		{code: "user:read", parent: "system:users", name: "View Users", permType: "button", sortOrder: 1},
 		{code: "user:create", parent: "system:users", name: "Create User", permType: "button", sortOrder: 2},
 		{code: "user:update", parent: "system:users", name: "Update User", permType: "button", sortOrder: 3},
 		{code: "user:delete", parent: "system:users", name: "Delete User", permType: "button", sortOrder: 4},
 		{code: "user:assign", parent: "system:users", name: "Assign User Roles", permType: "button", sortOrder: 5},
-		{code: "system:roles", parent: "system", name: "Role Management", permType: "menu", path: "/system/roles", icon: "Shield", sortOrder: 20},
+		{code: "system:roles", parent: "security", name: "Role Management", permType: "menu", path: "/system/roles", icon: "Shield", sortOrder: 20},
 		{code: "role:read", parent: "system:roles", name: "View Roles", permType: "button", sortOrder: 1},
 		{code: "role:create", parent: "system:roles", name: "Create Role", permType: "button", sortOrder: 2},
 		{code: "role:update", parent: "system:roles", name: "Update Role", permType: "button", sortOrder: 3},
 		{code: "role:delete", parent: "system:roles", name: "Delete Role", permType: "button", sortOrder: 4},
 		{code: "role:assign", parent: "system:roles", name: "Assign Role Permissions", permType: "button", sortOrder: 5},
-		{code: "system:permissions", parent: "system", name: "Permission Management", permType: "menu", path: "/system/permissions", icon: "KeyRound", sortOrder: 30},
+		{code: "system:permissions", parent: "security", name: "Permission Management", permType: "menu", path: "/system/permissions", icon: "KeyRound", sortOrder: 30},
 		{code: "permission:read", parent: "system:permissions", name: "View Permissions", permType: "button", sortOrder: 1},
 		{code: "permission:create", parent: "system:permissions", name: "Create Permission", permType: "button", sortOrder: 2},
 		{code: "permission:update", parent: "system:permissions", name: "Update Permission", permType: "button", sortOrder: 3},
 		{code: "permission:delete", parent: "system:permissions", name: "Delete Permission", permType: "button", sortOrder: 4},
-		{code: "system:audit-logs", parent: "system", name: "Audit Logs", permType: "menu", path: "/system/audit-logs", icon: "ScrollText", sortOrder: 40},
+		{code: "system:audit-logs", parent: "security", name: "Audit Logs", permType: "menu", path: "/system/audit-logs", icon: "ScrollText", sortOrder: 40},
 		{code: "audit_log:read", parent: "system:audit-logs", name: "View Audit Logs", permType: "button", sortOrder: 1},
-		{code: "system:configs", parent: "system", name: "System Parameters", permType: "menu", path: "/system/configs", icon: "SlidersHorizontal", sortOrder: 50},
-		{code: "config:read", parent: "system:configs", name: "View Parameters", permType: "button", sortOrder: 1},
-		{code: "config:create", parent: "system:configs", name: "Create Parameter", permType: "button", sortOrder: 2},
-		{code: "config:update", parent: "system:configs", name: "Update Parameter", permType: "button", sortOrder: 3},
-		{code: "config:delete", parent: "system:configs", name: "Delete Parameter", permType: "button", sortOrder: 4},
-		{code: "system:dicts", parent: "system", name: "Data Dictionaries", permType: "menu", path: "/system/dicts", icon: "BookText", sortOrder: 60},
-		{code: "dict:read", parent: "system:dicts", name: "View Dictionaries", permType: "button", sortOrder: 1},
-		{code: "dict:create", parent: "system:dicts", name: "Create Dictionary", permType: "button", sortOrder: 2},
-		{code: "dict:update", parent: "system:dicts", name: "Update Dictionary", permType: "button", sortOrder: 3},
-		{code: "dict:delete", parent: "system:dicts", name: "Delete Dictionary", permType: "button", sortOrder: 4},
-		{code: "system:tasks", parent: "system", name: "Async Tasks", permType: "menu", path: "/system/tasks", icon: "ListChecks", sortOrder: 70},
-		{code: "async_task:read_all", parent: "system:tasks", name: "View All Tasks", permType: "button", sortOrder: 1},
-		{code: "async_task:manage", parent: "system:tasks", name: "Manage All Tasks", permType: "button", sortOrder: 2},
-		{code: "async_task:download_all", parent: "system:tasks", name: "Download Any Artifact", permType: "button", sortOrder: 3},
-		{code: "system:files", parent: "system", name: "File Storage", permType: "menu", path: "/system/files", icon: "FolderOpen", sortOrder: 75},
-		{code: "file:read_all", parent: "system:files", name: "View All Files", permType: "button", sortOrder: 1},
-		{code: "file:download_all", parent: "system:files", name: "Download Any File", permType: "button", sortOrder: 2},
-		{code: "file:manage", parent: "system:files", name: "Manage All Files", permType: "button", sortOrder: 3},
-		{code: "system:announcements", parent: "system", name: "Announcements", permType: "menu", path: "/system/announcements", icon: "Megaphone", sortOrder: 80},
+		{code: "operations", name: "Operations", permType: "menu", icon: "FolderOpen", sortOrder: 20},
+		{code: "system:announcements", parent: "operations", name: "Announcements", permType: "menu", path: "/system/announcements", icon: "Megaphone", sortOrder: 10},
 		{code: "announcement:read", parent: "system:announcements", name: "View Announcements", permType: "button", sortOrder: 1},
 		{code: "announcement:create", parent: "system:announcements", name: "Create Announcement", permType: "button", sortOrder: 2},
 		{code: "announcement:update", parent: "system:announcements", name: "Update Announcement", permType: "button", sortOrder: 3},
 		{code: "announcement:delete", parent: "system:announcements", name: "Delete Announcement", permType: "button", sortOrder: 4},
+		{code: "system:files", parent: "operations", name: "File Storage", permType: "menu", path: "/system/files", icon: "FolderOpen", sortOrder: 20},
+		{code: "file:read_all", parent: "system:files", name: "View All Files", permType: "button", sortOrder: 1},
+		{code: "file:download_all", parent: "system:files", name: "Download Any File", permType: "button", sortOrder: 2},
+		{code: "file:manage", parent: "system:files", name: "Manage All Files", permType: "button", sortOrder: 3},
+		{code: "system:tasks", parent: "operations", name: "Async Tasks", permType: "menu", path: "/system/tasks", icon: "ListChecks", sortOrder: 30},
+		{code: "async_task:read_all", parent: "system:tasks", name: "View All Tasks", permType: "button", sortOrder: 1},
+		{code: "async_task:manage", parent: "system:tasks", name: "Manage All Tasks", permType: "button", sortOrder: 2},
+		{code: "async_task:download_all", parent: "system:tasks", name: "Download Any Artifact", permType: "button", sortOrder: 3},
+		{code: "config", name: "Configuration", permType: "menu", icon: "SlidersHorizontal", sortOrder: 30},
+		{code: "system:configs", parent: "config", name: "System Parameters", permType: "menu", path: "/system/configs", icon: "SlidersHorizontal", sortOrder: 10},
+		{code: "config:read", parent: "system:configs", name: "View Parameters", permType: "button", sortOrder: 1},
+		{code: "config:create", parent: "system:configs", name: "Create Parameter", permType: "button", sortOrder: 2},
+		{code: "config:update", parent: "system:configs", name: "Update Parameter", permType: "button", sortOrder: 3},
+		{code: "config:delete", parent: "system:configs", name: "Delete Parameter", permType: "button", sortOrder: 4},
+		{code: "system:dicts", parent: "config", name: "Data Dictionaries", permType: "menu", path: "/system/dicts", icon: "BookText", sortOrder: 20},
+		{code: "dict:read", parent: "system:dicts", name: "View Dictionaries", permType: "button", sortOrder: 1},
+		{code: "dict:create", parent: "system:dicts", name: "Create Dictionary", permType: "button", sortOrder: 2},
+		{code: "dict:update", parent: "system:dicts", name: "Update Dictionary", permType: "button", sortOrder: 3},
+		{code: "dict:delete", parent: "system:dicts", name: "Delete Dictionary", permType: "button", sortOrder: 4},
 	}
 
 	idByCode := make(map[string]uuid.UUID, len(perms))
@@ -179,6 +181,73 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 			return fmt.Errorf("insert permission %s: %w", p.code, err)
 		}
 		idByCode[p.code] = id
+	}
+
+	return migrateLegacySystemRoot(ctx, tx, perms, idByCode)
+}
+
+// migrateLegacySystemRoot moves seeded children still attached to the historical single
+// `system` root into the three domain roots (`security`, `operations`, `config`) and
+// removes the legacy root once it has no remaining children. Custom reparenting by admins
+// is left untouched because only rows whose parent_id still equals legacyID are updated.
+func migrateLegacySystemRoot(ctx context.Context, tx pgx.Tx, perms []seedPerm, idByCode map[string]uuid.UUID) error {
+	var legacyID uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM permissions WHERE lower(code) = 'system' AND parent_id IS NULL`).Scan(&legacyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("query legacy system permission root: %w", err)
+	}
+
+	for _, p := range perms {
+		if p.parent != "security" && p.parent != "operations" && p.parent != "config" {
+			continue
+		}
+		childID, okChild := idByCode[p.code]
+		newParentID, okParent := idByCode[p.parent]
+		if !okChild || !okParent {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE permissions
+			SET parent_id = $1, sort_order = $2, updated_at = NOW()
+			WHERE id = $3 AND parent_id = $4
+		`, newParentID, p.sortOrder, childID, legacyID); err != nil {
+			return fmt.Errorf("reparent permission %s: %w", p.code, err)
+		}
+	}
+
+	// Ensure roles granted children under the new roots also receive the root menu node
+	// so ListUserPermissions continues to render those menu groups.
+	for _, rootCode := range []string{"security", "operations", "config"} {
+		rootID, ok := idByCode[rootCode]
+		if !ok {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO role_permissions (role_id, permission_id)
+			SELECT DISTINCT rp.role_id, $1::uuid
+			FROM role_permissions rp
+			INNER JOIN permissions p ON p.id = rp.permission_id
+			WHERE p.parent_id = $1::uuid
+			ON CONFLICT DO NOTHING
+		`, rootID); err != nil {
+			return fmt.Errorf("backfill role_permissions for root %s: %w", rootCode, err)
+		}
+	}
+
+	var remainingChildren int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM permissions WHERE parent_id = $1`, legacyID).Scan(&remainingChildren); err != nil {
+		return fmt.Errorf("count legacy system children: %w", err)
+	}
+	if remainingChildren == 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM role_permissions WHERE permission_id = $1`, legacyID); err != nil {
+			return fmt.Errorf("delete legacy system role_permissions: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM permissions WHERE id = $1`, legacyID); err != nil {
+			return fmt.Errorf("delete legacy system root: %w", err)
+		}
 	}
 	return nil
 }

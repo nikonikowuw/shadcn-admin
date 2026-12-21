@@ -27,6 +27,8 @@ type NavItem = NavCollapsible | NavLink
 type NavGroup = {
   title: string
   items: NavItem[]
+  collapsible?: boolean
+  storageKey?: string
 }
 
 type SidebarData = {
