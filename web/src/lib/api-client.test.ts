@@ -4,6 +4,8 @@ import {
   apiRequest,
   getAccessToken,
   setAccessToken,
+  setAuthSession,
+  setAuthSessionMessageHandler,
 } from './api-client'
 
 describe('apiRequest & 401 Single-Flight lock', () => {
@@ -12,6 +14,7 @@ describe('apiRequest & 401 Single-Flight lock', () => {
   })
 
   afterEach(() => {
+    setAuthSessionMessageHandler(null)
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -204,105 +207,101 @@ describe('apiRequest & 401 Single-Flight lock', () => {
   })
 
   it('syncs remote BroadcastChannel session and logout messages', async () => {
-    class FakeBroadcastChannel {
-      static instance: FakeBroadcastChannel | undefined
-      onmessage: ((event: MessageEvent) => void) | null = null
-      postMessage = vi.fn()
-
-      constructor() {
-        FakeBroadcastChannel.instance = this
+    const remoteChannel = new BroadcastChannel('tianshu-auth')
+    try {
+      const user = {
+        id: 'remote-user',
+        email: 'remote@example.com',
+        display_name: 'Remote User',
+        role: 'admin',
       }
+      const received: Array<{
+        accessToken: string
+        user: typeof user | null
+      } | null> = []
+      let notifyReceived: (() => void) | undefined
+      const nextMessage = () =>
+        new Promise<void>((resolve) => {
+          notifyReceived = resolve
+        })
 
-      dispatch(data: unknown) {
-        this.onmessage?.(new MessageEvent('message', { data }))
-      }
+      setAuthSessionMessageHandler((session) => {
+        received.push(session)
+        notifyReceived?.()
+      })
+      // Ensure the client has opened its BroadcastChannel before remote messages arrive.
+      setAuthSession({ accessToken: 'local-token', user })
+
+      const firstMessage = nextMessage()
+      remoteChannel.postMessage({
+        type: 'session',
+        accessToken: 'remote-token',
+        user,
+      })
+      await firstMessage
+      expect(getAccessToken()).toBe('remote-token')
+      expect(received).toEqual([{ accessToken: 'remote-token', user }])
+
+      const secondMessage = nextMessage()
+      remoteChannel.postMessage({ type: 'logout' })
+      await secondMessage
+      expect(getAccessToken()).toBeNull()
+      expect(received).toHaveLength(2)
+      expect(received[1]).toBeNull()
+    } finally {
+      remoteChannel.close()
     }
-
-    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
-    // Previous refresh tests may have initialized the module-level channel.
-    vi.resetModules()
-    const client = await import('./api-client')
-    const handler = vi.fn()
-    const user = {
-      id: 'remote-user',
-      email: 'remote@example.com',
-      display_name: 'Remote User',
-      role: 'admin',
-    }
-
-    client.setAuthSessionMessageHandler(handler)
-    client.setAuthSession({ accessToken: 'local-token', user })
-
-    expect(FakeBroadcastChannel.instance).toBeDefined()
-    FakeBroadcastChannel.instance?.dispatch({
-      type: 'session',
-      accessToken: 'remote-token',
-      user,
-    })
-    expect(client.getAccessToken()).toBe('remote-token')
-    expect(handler).toHaveBeenCalledTimes(1)
-    expect(handler).toHaveBeenCalledWith({
-      accessToken: 'remote-token',
-      user,
-    })
-
-    FakeBroadcastChannel.instance?.dispatch({ type: 'logout' })
-    expect(client.getAccessToken()).toBeNull()
-    expect(handler).toHaveBeenLastCalledWith(null)
-    expect(handler).toHaveBeenCalledTimes(2)
   })
 
   it('does not replay a 401 request under a different user after a cross-tab account switch', async () => {
-    class FakeBroadcastChannel {
-      static instance: FakeBroadcastChannel | undefined
-      onmessage: ((event: MessageEvent) => void) | null = null
-      postMessage = vi.fn()
-
-      constructor() {
-        FakeBroadcastChannel.instance = this
+    const remoteChannel = new BroadcastChannel('tianshu-auth')
+    try {
+      const user1 = {
+        id: 'user-1',
+        email: 'one@example.com',
+        display_name: 'User One',
+        role: 'user',
+      }
+      const user2 = {
+        id: 'user-2',
+        email: 'two@example.com',
+        display_name: 'User Two',
+        role: 'admin',
       }
 
-      dispatch(data: unknown) {
-        this.onmessage?.(new MessageEvent('message', { data }))
-      }
-    }
-
-    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
-    vi.resetModules()
-    const client = await import('./api-client')
-    const user1 = {
-      id: 'user-1',
-      email: 'one@example.com',
-      display_name: 'User One',
-      role: 'user',
-    }
-    const user2 = {
-      id: 'user-2',
-      email: 'two@example.com',
-      display_name: 'User Two',
-      role: 'admin',
-    }
-
-    client.setAuthSession({ accessToken: 'token-u1', user: user1 })
-
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async () => {
-        FakeBroadcastChannel.instance?.dispatch({
-          type: 'session',
-          accessToken: 'token-u2',
-          user: user2,
-        })
-        return new Response(
-          JSON.stringify({ code: 'AUTH_TOKEN_EXPIRED', message: 'expired' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } }
-        )
+      let markSwitched: (() => void) | undefined
+      const switched = new Promise<void>((resolve) => {
+        markSwitched = resolve
       })
+      setAuthSessionMessageHandler((session) => {
+        if (session?.user?.id === user2.id) {
+          markSwitched?.()
+        }
+      })
+      setAuthSession({ accessToken: 'token-u1', user: user1 })
 
-    await expect(
-      client.apiRequest('/auth/me', { method: 'PATCH', body: '{}' })
-    ).rejects.toMatchObject({ status: 401 })
-    expect(fetchSpy).toHaveBeenCalledTimes(1)
-    expect(client.getAccessToken()).toBe('token-u2')
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => {
+          remoteChannel.postMessage({
+            type: 'session',
+            accessToken: 'token-u2',
+            user: user2,
+          })
+          await switched
+          return new Response(
+            JSON.stringify({ code: 'AUTH_TOKEN_EXPIRED', message: 'expired' }),
+            { status: 401, headers: { 'Content-Type': 'application/json' } }
+          )
+        })
+
+      await expect(
+        apiRequest('/auth/me', { method: 'PATCH', body: '{}' })
+      ).rejects.toMatchObject({ status: 401 })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(getAccessToken()).toBe('token-u2')
+    } finally {
+      remoteChannel.close()
+    }
   })
 })
