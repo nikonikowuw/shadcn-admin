@@ -8,11 +8,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tianshu/server/internal/modules/user/internal/userdb"
 	"tianshu/server/internal/platform/database"
 )
+
+const pgCodeForeignKeyViolation = "23503"
 
 // Repo provides PostgreSQL persistence for users.
 type Repo struct {
@@ -192,6 +195,18 @@ func (r *Repo) ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, 
 	return ids, nil
 }
 
+// ContainsSuperAdminRole reports whether any ID in roleIDs refers to the super_admin role.
+func (r *Repo) ContainsSuperAdminRole(ctx context.Context, roleIDs []uuid.UUID) (bool, error) {
+	if len(roleIDs) == 0 {
+		return false, nil
+	}
+	exists, err := r.queries.HasSuperAdminRoleByIDs(ctx, roleIDs)
+	if err != nil {
+		return false, database.MapError(err)
+	}
+	return exists, nil
+}
+
 // SetRoles atomically replaces all roles assigned to a user.
 func (r *Repo) SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error {
 	// 在同一事务内先清空旧角色再写入新角色，避免并发或部分失败导致用户权限处于中间态。
@@ -205,6 +220,10 @@ func (r *Repo) SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UU
 				UserID:  userID,
 				RoleIds: roleIDs,
 			}); err != nil {
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == pgCodeForeignKeyViolation {
+					return errRoleNotFound()
+				}
 				return database.MapError(err)
 			}
 		}

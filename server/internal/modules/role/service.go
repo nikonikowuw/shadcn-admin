@@ -2,6 +2,7 @@ package role
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -24,13 +25,21 @@ type Store interface {
 
 // Service implements role business logic.
 type Service struct {
-	repo         Store
-	mutationHook []func(context.Context)
+	repo            Store
+	mutationHook    []func(context.Context)
+	listCallerPerms func(ctx context.Context, userID uuid.UUID) ([]string, error)
 }
 
 // NewService constructs a role service.
 func NewService(repo Store) *Service {
 	return &Service{repo: repo}
+}
+
+// WithPermissionCeiling restricts non-super_admin callers from granting permissions
+// they do not already hold.
+func (s *Service) WithPermissionCeiling(fn func(ctx context.Context, userID uuid.UUID) ([]string, error)) *Service {
+	s.listCallerPerms = fn
+	return s
 }
 
 // WithMutationHooks registers callbacks invoked after any role mutation so
@@ -181,6 +190,38 @@ func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID
 
 // SetPermissions replaces permission IDs assigned to a non-system role.
 func (s *Service) SetPermissions(ctx context.Context, id uuid.UUID, permissionIDs []uuid.UUID) error {
+	return s.SetPermissionsForActor(ctx, uuid.Nil, id, permissionIDs)
+}
+
+// SetPermissionsForActor replaces permission IDs assigned to a non-system role,
+// preventing non-super_admin callers from granting permissions they do not hold.
+func (s *Service) SetPermissionsForActor(ctx context.Context, actorID, id uuid.UUID, permissionIDs []uuid.UUID) error {
+	if s.listCallerPerms != nil && actorID != uuid.Nil && len(permissionIDs) > 0 {
+		callerCodes, err := s.listCallerPerms(ctx, actorID)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(callerCodes, "*") {
+			lookup, ok := s.repo.(interface {
+				ListPermissionCodesByIDs(context.Context, []uuid.UUID) ([]string, error)
+			})
+			if ok {
+				targetCodes, lookupErr := lookup.ListPermissionCodesByIDs(ctx, permissionIDs)
+				if lookupErr != nil {
+					return lookupErr
+				}
+				allowed := make(map[string]struct{}, len(callerCodes))
+				for _, code := range callerCodes {
+					allowed[code] = struct{}{}
+				}
+				for _, code := range targetCodes {
+					if _, exists := allowed[code]; !exists {
+						return errPrivilegeEscalation()
+					}
+				}
+			}
+		}
+	}
 	if err := s.repo.SetPermissions(ctx, id, permissionIDs); err != nil {
 		return err
 	}

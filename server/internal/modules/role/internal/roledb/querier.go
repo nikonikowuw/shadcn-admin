@@ -17,6 +17,7 @@ type Querier interface {
 	DeleteRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	GetRoleByID(ctx context.Context, id uuid.UUID) (Role, error)
 	ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error)
+	ListPermissionCodesByIDs(ctx context.Context, permissionIds []uuid.UUID) ([]string, error)
 	ListRolePermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
 	ListRoles(ctx context.Context) ([]Role, error)
 	LockRoleByID(ctx context.Context, id uuid.UUID) (LockRoleByIDRow, error)

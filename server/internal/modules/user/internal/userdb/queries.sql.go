@@ -158,6 +158,22 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 	return i, err
 }
 
+const hasSuperAdminRoleByIDs = `-- name: HasSuperAdminRoleByIDs :one
+SELECT EXISTS (
+  SELECT 1
+  FROM roles
+  WHERE id = ANY($1::uuid[])
+    AND lower(code) = 'super_admin'
+) AS exists
+`
+
+func (q *Queries) HasSuperAdminRoleByIDs(ctx context.Context, roleIds []uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSuperAdminRoleByIDs, roleIds)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listUserRoleIDs = `-- name: ListUserRoleIDs :many
 SELECT role_id
 FROM user_roles

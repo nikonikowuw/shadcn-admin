@@ -1,5 +1,7 @@
 {
   "USER_NOT_FOUND": "User was not found.",
   "USER_ALREADY_EXISTS": "User email already exists.",
-  "USER_SELF_OPERATION_FORBIDDEN": "You cannot perform this operation on your own account."
+  "USER_SELF_OPERATION_FORBIDDEN": "You cannot perform this operation on your own account.",
+  "USER_ROLE_NOT_FOUND": "One or more referenced roles were not found.",
+  "USER_SUPER_ADMIN_REQUIRED": "Only a super administrator may manage super administrator accounts or assign the super_admin role."
 }

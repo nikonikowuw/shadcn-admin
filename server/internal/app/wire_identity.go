@@ -61,11 +61,13 @@ func wireIdentity(
 	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW, permAnyMW)
 
 	roleRepo := role.NewRepo(pool)
-	roleSvc := role.NewService(roleRepo).WithMutationHooks(authSvc.InvalidateAllPermissions)
+	roleSvc := role.NewService(roleRepo).
+		WithMutationHooks(authSvc.InvalidateAllPermissions).
+		WithPermissionCeiling(authSvc.ListUserPermissionCodes)
 	roleHandler := role.NewHandler(roleSvc, res, authMW, permMW)
 
 	userRepo := user.NewRepo(pool)
-	userSvc := user.NewService(userRepo)
+	userSvc := user.NewService(userRepo).WithPrivilegeGuard(authSvc.IsSuperAdmin)
 	userHandler := user.NewHandler(userSvc, res, authMW, permMW)
 
 	apikeyRepo := apikey.NewRepository(pool)

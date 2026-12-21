@@ -284,3 +284,53 @@ func TestDedupeUUIDs(t *testing.T) {
 		t.Fatalf("unexpected dedupe result: %v", got)
 	}
 }
+
+type permCodeRoleStore struct {
+	*stubRoleStore
+	codesByID map[uuid.UUID]string
+}
+
+func (s *permCodeRoleStore) ListPermissionCodesByIDs(_ context.Context, ids []uuid.UUID) ([]string, error) {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if code, ok := s.codesByID[id]; ok {
+			out = append(out, code)
+		}
+	}
+	return out, nil
+}
+
+func TestServicePermissionCeiling(t *testing.T) {
+	ctx := context.Background()
+	actorID := uuid.New()
+	roleID := uuid.Must(uuid.NewV7())
+	permRead := uuid.Must(uuid.NewV7())
+	permAssign := uuid.Must(uuid.NewV7())
+
+	base := newStubRoleStore()
+	base.roles[roleID] = roledb.Role{ID: roleID, Code: "custom", Name: "Custom", Status: StatusActive}
+	store := &permCodeRoleStore{
+		stubRoleStore: base,
+		codesByID: map[uuid.UUID]string{
+			permRead:   "user:read",
+			permAssign: "user:assign",
+		},
+	}
+
+	svc := NewService(store).WithPermissionCeiling(func(_ context.Context, _ uuid.UUID) ([]string, error) {
+		return []string{"user:read", "role:assign"}, nil
+	})
+	if err := svc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead, permAssign}); !isAppErrCode(err, CodePrivilegeEscalation) {
+		t.Fatalf("expected %s, got %v", CodePrivilegeEscalation, err)
+	}
+	if err := svc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead}); err != nil {
+		t.Fatalf("expected held permission to succeed, got %v", err)
+	}
+
+	superSvc := NewService(store).WithPermissionCeiling(func(_ context.Context, _ uuid.UUID) ([]string, error) {
+		return []string{"*"}, nil
+	})
+	if err := superSvc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead, permAssign}); err != nil {
+		t.Fatalf("expected super_admin to bypass ceiling, got %v", err)
+	}
+}

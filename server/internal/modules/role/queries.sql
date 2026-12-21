@@ -52,3 +52,8 @@ WHERE role_id = $1;
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT @role_id, unnest(@permission_ids::uuid[])
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- name: ListPermissionCodesByIDs :many
+SELECT code
+FROM permissions
+WHERE id = ANY(@permission_ids::uuid[]);

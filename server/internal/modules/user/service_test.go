@@ -329,3 +329,68 @@ func TestServiceUpdateOptionalDisplayName(t *testing.T) {
 		t.Fatalf("expected trimmed display name Rob, got dto=%+v params=%+v", updated, store.updatedUser)
 	}
 }
+
+type roleCheckUserStore struct {
+	*stubUserStore
+	hasSuperAdmin bool
+}
+
+func (s *roleCheckUserStore) ContainsSuperAdminRole(_ context.Context, _ []uuid.UUID) (bool, error) {
+	return s.hasSuperAdmin, nil
+}
+
+func TestServicePrivilegeGuard(t *testing.T) {
+	ctx := context.Background()
+	actorID := uuid.New()
+	superTargetID := uuid.New()
+	regularTargetID := uuid.New()
+	superRoleID := uuid.New()
+
+	superStore := &roleCheckUserStore{
+		stubUserStore: &stubUserStore{
+			userByID:   userdb.GetUserByIDRow{ID: superTargetID, Status: StatusActive, RoleCodes: []string{"super_admin"}},
+			updateRows: 1,
+			deleted:    true,
+		},
+	}
+	svc := NewService(superStore).WithPrivilegeGuard(func(_ context.Context, _ uuid.UUID) (bool, error) {
+		return false, nil
+	})
+
+	if _, err := svc.Update(ctx, actorID, superTargetID, UpdateRequest{Status: StatusDisabled}); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s for Update on super_admin, got %v", CodeSuperAdminRequired, err)
+	}
+	if err := svc.ResetPassword(ctx, actorID, superTargetID, ResetPasswordRequest{NewPassword: "StrongPass!1"}); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s for ResetPassword on super_admin, got %v", CodeSuperAdminRequired, err)
+	}
+	if err := svc.RevokeSessions(ctx, actorID, superTargetID); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s for RevokeSessions on super_admin, got %v", CodeSuperAdminRequired, err)
+	}
+	if err := svc.Delete(ctx, actorID, superTargetID); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s for Delete on super_admin, got %v", CodeSuperAdminRequired, err)
+	}
+	if err := svc.SetRoles(ctx, actorID, superTargetID, []uuid.UUID{uuid.New()}); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s for SetRoles on super_admin, got %v", CodeSuperAdminRequired, err)
+	}
+
+	assignStore := &roleCheckUserStore{
+		stubUserStore: &stubUserStore{
+			userByID: userdb.GetUserByIDRow{ID: regularTargetID, Status: StatusActive, RoleCodes: []string{"user"}},
+		},
+		hasSuperAdmin: true,
+	}
+	assignSvc := NewService(assignStore).WithPrivilegeGuard(func(_ context.Context, _ uuid.UUID) (bool, error) {
+		return false, nil
+	})
+	if err := assignSvc.SetRoles(ctx, actorID, regularTargetID, []uuid.UUID{superRoleID}); !isAppErrCode(err, CodeSuperAdminRequired) {
+		t.Fatalf("expected %s assigning super_admin role, got %v", CodeSuperAdminRequired, err)
+	}
+
+	// super_admin caller is allowed.
+	allowSvc := NewService(assignStore).WithPrivilegeGuard(func(_ context.Context, _ uuid.UUID) (bool, error) {
+		return true, nil
+	})
+	if err := allowSvc.SetRoles(ctx, actorID, regularTargetID, []uuid.UUID{superRoleID}); err != nil {
+		t.Fatalf("expected super_admin caller to succeed, got %v", err)
+	}
+}

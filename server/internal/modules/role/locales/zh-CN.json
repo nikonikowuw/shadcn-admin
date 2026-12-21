@@ -2,5 +2,6 @@
   "ROLE_NOT_FOUND": "角色不存在。",
   "ROLE_ALREADY_EXISTS": "角色编码已存在。",
   "ROLE_SYSTEM_IMMUTABLE": "系统内置角色不可删除、禁用或修改权限。",
-  "ROLE_PERMISSION_NOT_FOUND": "部分所选权限不存在。"
+  "ROLE_PERMISSION_NOT_FOUND": "部分所选权限不存在。",
+  "ROLE_PRIVILEGE_ESCALATION": "不能为角色分配当前账号未拥有的权限。"
 }

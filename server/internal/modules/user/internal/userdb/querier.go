@@ -16,6 +16,7 @@ type Querier interface {
 	DeleteUserReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, error)
 	DeleteUserRoles(ctx context.Context, userID uuid.UUID) error
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
+	HasSuperAdminRoleByIDs(ctx context.Context, roleIds []uuid.UUID) (bool, error)
 	ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)

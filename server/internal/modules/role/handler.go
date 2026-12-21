@@ -8,6 +8,7 @@ import (
 
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/security"
 )
 
 // Handler serves role HTTP endpoints.
@@ -113,7 +114,11 @@ func (h *Handler) SetPermissions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.SetPermissions(r.Context(), id, req.PermissionIDs); err != nil {
+	principal, ok := security.PrincipalFromContext(r.Context())
+	if !ok {
+		return apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required")
+	}
+	if err := h.svc.SetPermissionsForActor(r.Context(), principal.UserID, id, req.PermissionIDs); err != nil {
 		return err
 	}
 	httpx.NoContent(w)
