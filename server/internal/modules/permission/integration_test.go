@@ -98,7 +98,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		t.Fatalf("create child: %v", err)
 	}
 
-	// Deleting parent with child must map ON DELETE RESTRICT (23503) to PERMISSION_HAS_CHILDREN.
+	// Deleting parent with child must map ON DELETE RESTRICT (23001) to PERMISSION_HAS_CHILDREN.
 	if delErr := svc.Delete(ctx, root.ID); !apperr.HasCode(delErr, CodeHasChildren) {
 		t.Fatalf("expected %s on deleting parent with child, got %v", CodeHasChildren, delErr)
 	}
