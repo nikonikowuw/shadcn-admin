@@ -19,7 +19,6 @@ import (
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/middleware"
-	"tianshu/server/internal/platform/middleware/internal/middlewaredb"
 	"tianshu/server/migrations"
 )
 
@@ -116,15 +115,22 @@ func TestPGSharedRateLimiterSharesBucketAcrossReplicas(t *testing.T) {
 		t.Fatalf("expected independent bucket allowed for other client, got %d", code)
 	}
 
-	// Stale buckets are pruned by the generated batched cleanup query.
+	// Stale buckets are pruned by the batched cleanup query.
 	if _, err := pool.Exec(ctx, "UPDATE rate_limit_buckets SET updated_at = now() - interval '11 minutes' WHERE bucket_key = $1", clientIP); err != nil {
 		t.Fatalf("age bucket row: %v", err)
 	}
-	deleted, err := middlewaredb.New(pool).DeleteStaleRateLimitBuckets(ctx, 100)
+	res, err := pool.Exec(ctx, `
+		DELETE FROM rate_limit_buckets
+		WHERE bucket_key IN (
+			SELECT bucket_key
+			FROM rate_limit_buckets
+			WHERE updated_at < now() - interval '10 minutes'
+			LIMIT $1::int
+		)`, 100)
 	if err != nil {
-		t.Fatalf("DeleteStaleRateLimitBuckets: %v", err)
+		t.Fatalf("delete stale rate limit buckets: %v", err)
 	}
-	if deleted != 1 {
+	if deleted := res.RowsAffected(); deleted != 1 {
 		t.Fatalf("expected 1 stale bucket pruned, got %d", deleted)
 	}
 }

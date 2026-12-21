@@ -8,8 +8,8 @@
 
 | 编号 | 原问题 | 修复 | 关键位置 |
 | :--- | :--- | :--- | :--- |
-| P0-1 | 限流器为进程内内存桶，多副本共享失效 | 新增 PostgreSQL 共享 token bucket 后端 + `server.rate_limit_backend` 开关 | `platform/middleware/ratelimit_pg.go`、`middleware/queries.sql`、`migrations/00019_create_rate_limit_buckets.sql` |
-| P0-1 | 文件与任务产物落本地磁盘，多副本下载 404 | 新增 S3 兼容 `Store`（手写 SigV4，无 SDK），`storage.driver=local\|s3`；`storage.driver=s3` 时任务产物复用同一后端 | `platform/storage/s3.go`、`modules/asynctask/artifact_store.go`（`StoreAdapter`）、`app/adapters.go` |
+| P0-1 | 限流器为进程内内存桶，多副本共享失效 | 新增 PostgreSQL 共享 token bucket 后端 + `server.rate_limit_backend` 开关 | `platform/middleware/ratelimit_pg.go`（直连 `pgxpool.Pool`）、`migrations/00019_create_rate_limit_buckets.sql` |
+| P0-1 | 文件与任务产物落本地磁盘，多副本下载 404 | 新增 S3 兼容 `Store`（手写 SigV4，无 SDK），`storage.driver=local\|s3`；`storage.driver=s3` 时任务产物复用同一后端 | `platform/storage/s3.go`、`modules/asynctask/worker_runner.go`、`app/adapters.go` |
 | P0-2 | 权限校验每请求 2 条 SQL，`RequireAnyPermission` 放大到 2N 条 | `auth.Service` 增加 30s TTL 有界权限快照；PostgreSQL 共享版本号传播多副本变更失效 | `modules/auth/permission_cache.go`、`migrations/00026_auth_security_state.sql` |
 | P1-1 | 审计队列满时静默丢弃 | 队列饱和进入调用方有界同步回退；异步与回退写入最多重试 3 次。`Dropped()` 覆盖 ID 生成失败与所有最终未持久化事件；独立记录回退调用和最终写失败 | `modules/auditlog/recorder.go` |
 | P1-2 | 无可观测性指标端点 | 新增 `platform/metrics`（prometheus client_golang）+ `GET /metrics`，HTTP 计数/延迟/并发、429、审计兜底与失败、SSE 订阅数、River 队列深度 | `platform/metrics/`、`platform/middleware/metrics.go`、`app/routes.go` |

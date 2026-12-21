@@ -14,8 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-
-	"tianshu/server/internal/platform/metrics/internal/metricsdb"
 )
 
 // Metrics groups a private registry and the collectors shared across the process.
@@ -136,13 +134,23 @@ func (m *Metrics) RegisterRiverQueueDepth(pool *pgxpool.Pool, log *slog.Logger) 
 	if log == nil {
 		log = slog.Default()
 	}
-	m.registry.MustRegister(&riverQueueCollector{queries: metricsdb.New(pool), log: log})
+	m.registry.MustRegister(&riverQueueCollector{pool: pool, log: log})
 }
 
 type riverQueueCollector struct {
-	queries *metricsdb.Queries
-	log     *slog.Logger
+	pool *pgxpool.Pool
+	log  *slog.Logger
 }
+
+const riverQueueDepthSQL = `
+SELECT
+    queue,
+    state::text AS state,
+    count(*) AS jobs
+FROM river_job
+WHERE state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+GROUP BY queue, state
+`
 
 var riverQueueDesc = prometheus.NewDesc(
 	"tianshu_river_jobs",
@@ -160,12 +168,23 @@ func (c *riverQueueCollector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	rows, err := c.queries.RiverQueueDepth(ctx)
+	rows, err := c.pool.Query(ctx, riverQueueDepthSQL)
 	if err != nil {
 		c.log.Warn("scrape river queue depth failed", slog.Any("error", err))
 		return
 	}
-	for _, row := range rows {
-		ch <- prometheus.MustNewConstMetric(riverQueueDesc, prometheus.GaugeValue, float64(row.Jobs), row.Queue, row.State)
+	defer rows.Close()
+
+	for rows.Next() {
+		var queue, state string
+		var jobs int64
+		if scanErr := rows.Scan(&queue, &state, &jobs); scanErr != nil {
+			c.log.Warn("scan river queue depth row failed", slog.Any("error", scanErr))
+			return
+		}
+		ch <- prometheus.MustNewConstMetric(riverQueueDesc, prometheus.GaugeValue, float64(jobs), queue, state)
+	}
+	if err := rows.Err(); err != nil {
+		c.log.Warn("iterate river queue depth rows failed", slog.Any("error", err))
 	}
 }

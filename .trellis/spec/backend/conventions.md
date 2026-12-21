@@ -6,7 +6,7 @@
 
 - `server/cmd/server/main.go`：极薄启动入口，只负责加载配置、初始化 `app`、监听系统信号与优雅停机。
 - `server/internal/app/`：显式手工装配全部依赖、注册路由与管理后台协程生命周期；不使用 Wire 代码生成或 Fx 反射 DI。
-- `server/internal/platform/`：纯横切基础设施（`apperr`、`config`、`database`、`httpx`、`i18n`、`logger`、`metrics`、`middleware`、`security`、`ssebroker`、`storage`）；**严禁反向依赖 `server/internal/modules/`**（由 `depguard` 强制拦截）。平台内需要静态 SQL 的包（`middleware` 限流桶、`metrics` River 队列深度）同样各自持有 `queries.sql` 并在 `sqlc.yaml` 注册目标，生成到包私有 `internal/<pkg>db/`。
+- `server/internal/platform/`：纯横切基础设施（`apperr`、`config`、`database`、`httpx`、`i18n`、`logger`、`metrics`、`middleware`、`security`、`ssebroker`、`storage`）；**严禁反向依赖 `server/internal/modules/`**（由 `depguard` 强制拦截）。仅包含极少量固定 SQL 的平台包（如 `middleware` 限流桶、`metrics` River 队列深度）直接通过 `pgxpool.Pool` 执行包内 SQL 常量，不单独维护 `sqlc` target。
 - `server/internal/modules/<domain>/`：按业务域垂直切片，常规数据模块内聚 `handler.go`、`service.go`、`repo.go`、`dto.go`、`errors.go`、`routes.go`、`i18n.go`（可选）、`locales/`（模块专属错误词条，`embed.FS` 内嵌）、`queries.sql` 与 `internal/<domain>db/`（`sqlc` 生成，由 Go 编译器物理隔离）；纯协议适配模块（如 `mcp`）不持有独立数据库表或 `sqlc` 目标，直接通过窄接口消费下游模块 Service。
 - **i18n 归属边界**：模块专属错误码词条由各模块自行内嵌并通过 `LocaleBundles()` 导出，不得写入 `server/internal/platform/i18n/locales/`；完整前后端 i18n 契约与校验见 [frontend/i18n.md](../frontend/i18n.md)。
 - **跨模块协作红线**：模块间仅允许通过 Service 公开方法或显式接口协作，禁止跨模块直接查其他模块的数据表或调用其 Repo。
