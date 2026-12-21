@@ -43,11 +43,23 @@ func TestListQueryBindQuery(t *testing.T) {
 		t.Fatalf("unexpected bound ListQuery: %+v", q)
 	}
 
-	invalidReq := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?limit=101&category=unknown", nil)
+	invalidReq := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?page=10001&limit=101&category=unknown", nil)
 	_, err = httpx.BindQuery[ListQuery](invalidReq)
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
 		t.Fatalf("expected 422 VALIDATION_FAILED for invalid ListQuery, got: %v", err)
+	}
+}
+
+func TestNormalizeListPaginationBounds(t *testing.T) {
+	page, limit := normalizeListPagination(10001, 101)
+	if page != maxListPage || limit != maxListPageSize {
+		t.Fatalf("pagination = (%d, %d), want (%d, %d)", page, limit, maxListPage, maxListPageSize)
+	}
+
+	page, limit = normalizeListPagination(0, 0)
+	if page != 1 || limit != defaultListPageSize {
+		t.Fatalf("default pagination = (%d, %d), want (1, %d)", page, limit, defaultListPageSize)
 	}
 }
 
@@ -61,7 +73,7 @@ func TestAnnouncementListQueryBindQuery(t *testing.T) {
 		t.Fatalf("unexpected bound AnnouncementListQuery: %+v", q)
 	}
 
-	invalidReq := httptest.NewRequest(http.MethodGet, "/api/v1/announcements?status=invalid&severity=fatal", nil)
+	invalidReq := httptest.NewRequest(http.MethodGet, "/api/v1/announcements?page=10001&status=invalid&severity=fatal", nil)
 	_, err = httpx.BindQuery[AnnouncementListQuery](invalidReq)
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {

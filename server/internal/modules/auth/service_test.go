@@ -394,7 +394,7 @@ func TestServiceDisplayNameWhitespaceValidation(t *testing.T) {
 
 	// UpdateMe with whitespace-only display_name -> 422 and repo untouched.
 	uid, _ := security.NewID()
-	store.userByID = authdb.User{ID: uid, Email: "blank@example.com", DisplayName: "Blank"}
+	store.userByID = authdb.User{ID: uid, Email: "blank@example.com", DisplayName: "Blank", Status: "active"}
 	_, err = svc.UpdateMe(context.Background(), uid, UpdateMeRequest{DisplayName: "  \n "})
 	appErr, ok = apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusUnprocessableEntity || appErr.Code != apperr.CodeValidationFailed {
@@ -889,10 +889,12 @@ type stubAvatarManager struct {
 	maxBytes    int64
 	uploadedID  uuid.UUID
 	uploadErr   error
+	uploadCalls int
 	softDeleted []uuid.UUID
 }
 
 func (m *stubAvatarManager) UploadAvatar(_ context.Context, _ uuid.UUID, _ string, r io.Reader) (uuid.UUID, error) {
+	m.uploadCalls++
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return uuid.Nil, err
@@ -970,6 +972,52 @@ func TestServiceAvatarLifecycleAndRollback(t *testing.T) {
 	}
 	if len(mgr.softDeleted) != 1 || mgr.softDeleted[0] != newAvatar {
 		t.Fatalf("expected active avatar %s to be soft-deleted, got %+v", newAvatar, mgr.softDeleted)
+	}
+}
+
+func TestServiceDisabledUserCannotMutateProfileOrAvatar(t *testing.T) {
+	uid := uuid.New()
+	oldAvatar := uuid.New()
+	store := &stubAuthStore{
+		userByID: authdb.User{
+			ID:           uid,
+			Email:        "disabled@example.com",
+			DisplayName:  "Disabled User",
+			Status:       "disabled",
+			AvatarFileID: &oldAvatar,
+		},
+	}
+	mgr := &stubAvatarManager{maxBytes: 1024, uploadedID: uuid.New()}
+	svc, _ := newUnitAuthService(t, store)
+	svc.WithAvatarManager(mgr)
+
+	assertTokenInvalid := func(operation string, err error) {
+		t.Helper()
+		appErr, ok := apperr.As(err)
+		if !ok || appErr.HTTPStatus != http.StatusUnauthorized || appErr.Code != CodeTokenInvalid {
+			t.Fatalf("%s: expected 401 %s, got %v", operation, CodeTokenInvalid, err)
+		}
+	}
+
+	_, err := svc.UpdateMe(context.Background(), uid, UpdateMeRequest{DisplayName: "Updated"})
+	assertTokenInvalid("UpdateMe", err)
+	if store.updatedName != "" {
+		t.Fatalf("disabled user display name was persisted: %q", store.updatedName)
+	}
+
+	_, err = svc.UpdateAvatar(context.Background(), uid, "avatar.png", bytes.NewReader([]byte("png")))
+	assertTokenInvalid("UpdateAvatar", err)
+	if mgr.uploadCalls != 0 {
+		t.Fatalf("disabled user avatar was uploaded %d times", mgr.uploadCalls)
+	}
+
+	_, err = svc.DeleteAvatar(context.Background(), uid)
+	assertTokenInvalid("DeleteAvatar", err)
+	if store.userByID.AvatarFileID == nil || *store.userByID.AvatarFileID != oldAvatar {
+		t.Fatalf("disabled user avatar was changed: %+v", store.userByID.AvatarFileID)
+	}
+	if len(mgr.softDeleted) != 0 {
+		t.Fatalf("disabled user avatar files were deleted: %+v", mgr.softDeleted)
 	}
 }
 

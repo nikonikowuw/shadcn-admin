@@ -180,14 +180,7 @@ func (s *Service) NotifyRefreshTokenReuse(ctx context.Context, userID uuid.UUID,
 
 // ListNotifications returns paginated personal notifications for userID.
 func (s *Service) ListNotifications(ctx context.Context, userID uuid.UUID, q *ListQuery) (ListResponse, error) {
-	page := q.Page
-	if page <= 0 {
-		page = 1
-	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 20
-	}
+	page, limit := normalizeListPagination(q.Page, q.Limit)
 
 	rows, total, err := s.repo.ListNotifications(ctx, Filter{
 		UserID:   userID,
@@ -288,14 +281,7 @@ func (s *Service) MarkAnnouncementRead(ctx context.Context, userID, announcement
 
 // ListAnnouncements returns paginated announcements for admin management.
 func (s *Service) ListAnnouncements(ctx context.Context, q *AnnouncementListQuery) (AnnouncementListResponse, error) {
-	page := q.Page
-	if page <= 0 {
-		page = 1
-	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 20
-	}
+	page, limit := normalizeListPagination(q.Page, q.Limit)
 
 	rows, total, err := s.repo.ListAnnouncements(ctx, AnnouncementFilter{
 		Status:   q.Status,

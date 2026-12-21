@@ -173,7 +173,6 @@ type DictLookupItemDTO struct {
 	Value     string `json:"value"`
 	Color     string `json:"color"`
 	SortOrder int32  `json:"sort_order"`
-	Remark    string `json:"remark"`
 }
 
 // CreateDictItemRequest creates a dictionary item under a type.

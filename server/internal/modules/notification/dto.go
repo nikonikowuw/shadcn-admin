@@ -31,7 +31,25 @@ const (
 	PermAnnouncementDelete = "announcement:delete"
 
 	DefaultRetentionDays = 90
+
+	defaultListPageSize = 20
+	maxListPage         = 10000
+	maxListPageSize     = 100
 )
+
+func normalizeListPagination(page, pageSize int) (normalizedPage, normalizedLimit int) {
+	if page < 1 {
+		page = 1
+	} else if page > maxListPage {
+		page = maxListPage
+	}
+	if pageSize < 1 {
+		pageSize = defaultListPageSize
+	} else if pageSize > maxListPageSize {
+		pageSize = maxListPageSize
+	}
+	return page, pageSize
+}
 
 // CreateNotificationParams defines inputs for creating a point-to-point user notification.
 type CreateNotificationParams struct {
@@ -59,7 +77,7 @@ type DTO struct {
 
 // ListQuery filters GET /api/v1/notifications.
 type ListQuery struct {
-	Page     int    `form:"page" validate:"omitempty,min=1"`
+	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	Limit    int    `form:"limit" validate:"omitempty,min=1,max=100"`
 	Category string `form:"category" validate:"omitempty,oneof=task security system"`
 	Read     string `form:"read" validate:"omitempty,oneof=all read unread"`
@@ -123,7 +141,7 @@ type AnnouncementDTO struct {
 
 // AnnouncementListQuery filters admin GET /api/v1/announcements.
 type AnnouncementListQuery struct {
-	Page     int    `form:"page" validate:"omitempty,min=1"`
+	Page     int    `form:"page" validate:"omitempty,min=1,max=10000"`
 	Limit    int    `form:"limit" validate:"omitempty,min=1,max=100"`
 	Status   string `form:"status" validate:"omitempty,oneof=draft published archived"`
 	Severity string `form:"severity" validate:"omitempty,oneof=info warning critical"`

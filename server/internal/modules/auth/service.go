@@ -558,7 +558,7 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, er
 	if err != nil {
 		return UserResponse{}, err
 	}
-	if user.Status == "disabled" {
+	if user.Status != "active" {
 		return UserResponse{}, errTokenInvalid()
 	}
 	return s.buildUserResponse(ctx, &user)
@@ -747,11 +747,25 @@ func derivePrimaryRole(roles []string) string {
 	return sorted[0]
 }
 
+func (s *Service) requireActiveUser(ctx context.Context, userID uuid.UUID) error {
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.Status != "active" {
+		return errTokenInvalid()
+	}
+	return nil
+}
+
 // UpdateMe updates the authenticated user's display name.
 func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRequest) (UserResponse, error) {
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
 		return UserResponse{}, errDisplayNameRequired()
+	}
+	if err := s.requireActiveUser(ctx, userID); err != nil {
+		return UserResponse{}, err
 	}
 
 	user, err := s.repo.UpdateUserDisplayName(ctx, userID, displayName)
@@ -764,12 +778,11 @@ func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, req UpdateMeRe
 // UpdateAvatar uploads a validated avatar image, atomically replaces the user's
 // avatar_file_id, and soft-deletes the genuinely superseded avatar file.
 func (s *Service) UpdateAvatar(ctx context.Context, userID uuid.UUID, filename string, r io.Reader) (UserResponse, error) {
+	if err := s.requireActiveUser(ctx, userID); err != nil {
+		return UserResponse{}, err
+	}
 	if s.avatar == nil {
 		return UserResponse{}, apperr.New(503, apperr.CodeServiceUnavailable, "avatar storage is not configured")
-	}
-
-	if _, err := s.repo.GetUserByID(ctx, userID); err != nil {
-		return UserResponse{}, err
 	}
 
 	fileID, err := s.avatar.UploadAvatar(ctx, userID, filename, r)
@@ -790,6 +803,9 @@ func (s *Service) UpdateAvatar(ctx context.Context, userID uuid.UUID, filename s
 
 // DeleteAvatar atomically clears the authenticated user's avatar and soft-deletes the old file.
 func (s *Service) DeleteAvatar(ctx context.Context, userID uuid.UUID) (UserResponse, error) {
+	if err := s.requireActiveUser(ctx, userID); err != nil {
+		return UserResponse{}, err
+	}
 	updated, prevAvatarID, err := s.repo.UpdateUserAvatar(ctx, userID, nil)
 	if err != nil {
 		return UserResponse{}, err

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -19,7 +20,10 @@ import (
 	"tianshu/server/internal/platform/security"
 )
 
-const multipartOverheadBytes = 1 << 20
+const (
+	multipartOverheadBytes = 1 << 20
+	uploadRequestTimeout   = 5 * time.Minute
+)
 
 // Handler exposes HTTP endpoints for file uploads, listing, authenticated downloads, and deletion.
 type Handler struct {
@@ -49,6 +53,18 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Unauthorized(apperr.CodeUnauthorized, "unauthorized")
 	}
 
+	deadline := time.Now().Add(uploadRequestTimeout)
+	controller := http.NewResponseController(w)
+	if err := controller.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		h.log.WarnContext(r.Context(), "set upload read deadline failed", slog.Any("error", err))
+	}
+	if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		h.log.WarnContext(r.Context(), "set upload write deadline failed", slog.Any("error", err))
+	}
+	uploadCtx, cancel := context.WithTimeout(r.Context(), uploadRequestTimeout)
+	defer cancel()
+	r = r.WithContext(uploadCtx)
+
 	category := normalizeCategory(r.URL.Query().Get("category"))
 	if category != "" && category != CategoryAttachment {
 		return errFileInvalidCategory()
@@ -60,10 +76,10 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 	bizID := strings.TrimSpace(r.URL.Query().Get("biz_id"))
 
 	var maxBody int64
-	if pol, exists := h.svc.PolicyForContext(r.Context(), CategoryAttachment); exists {
+	if pol, exists := h.svc.PolicyForContext(uploadCtx, CategoryAttachment); exists {
 		maxBody = pol.MaxBytes + multipartOverheadBytes
 	} else {
-		maxBody = h.svc.MaxUploadBytesContext(r.Context()) + multipartOverheadBytes
+		maxBody = h.svc.MaxUploadBytesContext(uploadCtx) + multipartOverheadBytes
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 
@@ -82,7 +98,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 		if uploaded != nil && !accepted {
 			h.svc.SoftDeleteByIDBestEffort(context.WithoutCancel(ctx), uploaded.ID)
 		}
-	}(r.Context())
+	}(uploadCtx)
 	for {
 		part, nextErr := mr.NextPart()
 		if errors.Is(nextErr, io.EOF) {
@@ -101,7 +117,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 			switch field {
 			case "file", "category", "visibility", "biz_type", "biz_id":
 				if closeErr := part.Close(); closeErr != nil {
-					h.log.DebugContext(r.Context(), "close trailing multipart field failed", slog.Any("error", closeErr))
+					h.log.DebugContext(uploadCtx, "close trailing multipart field failed", slog.Any("error", closeErr))
 				}
 				return errFileInvalidMultipart(errors.New("metadata form fields must precede file field or use query parameters"))
 			default:
@@ -114,7 +130,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) error {
 
 		if field == "file" {
 			ownerID := principal.UserID
-			dto, uploadErr := h.svc.Upload(r.Context(), &UploadParams{
+			dto, uploadErr := h.svc.Upload(uploadCtx, &UploadParams{
 				Category:     category,
 				OriginalName: part.FileName(),
 				BizType:      bizType,

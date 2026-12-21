@@ -524,7 +524,7 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateDictType: %v", err)
 	}
-	if _, itemErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Paid", Value: "paid", Color: "emerald", Status: StatusActive}); itemErr != nil {
+	if _, itemErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Paid", Value: "paid", Color: "emerald", Status: StatusActive, Remark: "admin-only"}); itemErr != nil {
 		t.Fatalf("CreateDictItem active: %v", itemErr)
 	}
 	if _, itemErr := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{Label: "Legacy", Value: "legacy", Status: StatusDisabled}); itemErr != nil {
@@ -534,6 +534,13 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	active, err := svc.LookupActiveDictItems(ctx, "ORDER_STATUS")
 	if err != nil || len(active) != 1 || active[0].Value != "paid" {
 		t.Fatalf("expected only active item 'paid', got %+v err=%v", active, err)
+	}
+	lookupJSON, err := json.Marshal(active)
+	if err != nil {
+		t.Fatalf("marshal lookup items: %v", err)
+	}
+	if strings.Contains(string(lookupJSON), "admin-only") || strings.Contains(string(lookupJSON), `"remark"`) {
+		t.Fatalf("dictionary lookup must omit admin remark, got %s", lookupJSON)
 	}
 
 	// Disabling dict type hides it from lookup.

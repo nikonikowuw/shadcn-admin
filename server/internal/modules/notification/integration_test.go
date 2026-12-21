@@ -138,6 +138,28 @@ func TestNotificationIsolationAndAnnouncementWindow(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM announcements WHERE id = $1`, draftAnn.ID)
 	})
 
+	extraAnnouncementIDs := make([]uuid.UUID, 0, 100)
+	extraAnnouncementTitles := make([]string, 0, 100)
+	for range 100 {
+		id, idErr := uuid.NewV7()
+		if idErr != nil {
+			t.Fatalf("uuid v7 for active announcement cap: %v", idErr)
+		}
+		extraAnnouncementIDs = append(extraAnnouncementIDs, id)
+		extraAnnouncementTitles = append(extraAnnouncementTitles, "Bulk announcement "+id.String())
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM announcements WHERE id = ANY($1::uuid[])`, extraAnnouncementIDs)
+	})
+	_, err = pool.Exec(ctx, `
+		INSERT INTO announcements (id, title, content, severity, status, created_by)
+		SELECT id, title, 'Bulk announcement content', 'info', 'published', $3
+		FROM unnest($1::uuid[], $2::text[]) AS bulk(id, title)
+	`, extraAnnouncementIDs, extraAnnouncementTitles, userA)
+	if err != nil {
+		t.Fatalf("insert active announcements for cap test: %v", err)
+	}
+
 	countsA, err := svc.UnreadCount(ctx, userA)
 	if err != nil {
 		t.Fatalf("unread count A: %v", err)
@@ -149,6 +171,9 @@ func TestNotificationIsolationAndAnnouncementWindow(t *testing.T) {
 	activeListA, err := svc.ListActiveAnnouncements(ctx, userA)
 	if err != nil {
 		t.Fatalf("list active announcements: %v", err)
+	}
+	if len(activeListA) != 100 {
+		t.Fatalf("expected active announcement list capped at 100 items, got %d", len(activeListA))
 	}
 	foundActive := false
 	for _, item := range activeListA {

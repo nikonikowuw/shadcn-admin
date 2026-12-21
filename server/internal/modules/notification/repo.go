@@ -62,6 +62,7 @@ func (r *Repo) InsertNotification(ctx context.Context, arg *notificationdb.Inser
 
 // ListNotifications returns paginated personal notifications strictly scoped to f.UserID.
 func (r *Repo) ListNotifications(ctx context.Context, f Filter) ([]notificationdb.Notification, int64, error) {
+	f.Page, f.Limit = normalizeListPagination(f.Page, f.Limit)
 	wb := database.NewWhereBuilder()
 	wb.And("user_id = @user_id", "user_id", f.UserID)
 	if f.Category != "" {
@@ -292,6 +293,7 @@ func (r *Repo) MarkAnnouncementRead(ctx context.Context, announcementID, userID 
 
 // ListAnnouncements returns paginated announcements for admin management.
 func (r *Repo) ListAnnouncements(ctx context.Context, f AnnouncementFilter) ([]notificationdb.Announcement, int64, error) {
+	f.Page, f.Limit = normalizeListPagination(f.Page, f.Limit)
 	wb := database.NewWhereBuilder()
 	if f.Status != "" {
 		wb.And("status = @status", "status", f.Status)

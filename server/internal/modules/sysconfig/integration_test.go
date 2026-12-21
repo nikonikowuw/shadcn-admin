@@ -154,7 +154,7 @@ func TestIntegrationSysconfigAndDictCRUD(t *testing.T) {
 	}
 
 	active, err := svc.LookupActiveDictItems(ctx, dictCode)
-	if err != nil || len(active) != 1 || active[0].Value != itemA.Value || active[0].Remark != itemA.Remark {
+	if err != nil || len(active) != 1 || active[0].Value != itemA.Value {
 		t.Fatalf("expected only active itemA lookup DTO, got %+v err=%v", active, err)
 	}
 

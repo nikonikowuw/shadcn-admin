@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,6 +17,22 @@ import (
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
 )
+
+type uploadDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	readDeadline  time.Time
+	writeDeadline time.Time
+}
+
+func (w *uploadDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	w.readDeadline = deadline
+	return nil
+}
+
+func (w *uploadDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.writeDeadline = deadline
+	return nil
+}
 
 func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	userID := uuid.New()
@@ -53,11 +70,14 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/files", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	rec := httptest.NewRecorder()
+	rec := &uploadDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	router.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /files status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.readDeadline.IsZero() || rec.writeDeadline.IsZero() {
+		t.Fatalf("expected upload read and write deadlines, got read=%v write=%v", rec.readDeadline, rec.writeDeadline)
 	}
 	var created FileDTO
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {

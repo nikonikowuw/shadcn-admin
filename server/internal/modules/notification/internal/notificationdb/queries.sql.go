@@ -316,6 +316,7 @@ WHERE a.status = 'published'
   AND (a.starts_at IS NULL OR a.starts_at <= NOW())
   AND (a.expires_at IS NULL OR a.expires_at > NOW())
 ORDER BY a.pinned DESC, a.created_at DESC
+LIMIT 100
 `
 
 type ListActiveAnnouncementsForUserRow struct {

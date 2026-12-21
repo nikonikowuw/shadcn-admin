@@ -104,7 +104,8 @@ LEFT JOIN announcement_reads ar
 WHERE a.status = 'published'
   AND (a.starts_at IS NULL OR a.starts_at <= NOW())
   AND (a.expires_at IS NULL OR a.expires_at > NOW())
-ORDER BY a.pinned DESC, a.created_at DESC;
+ORDER BY a.pinned DESC, a.created_at DESC
+LIMIT 100;
 
 -- name: CountUnreadActiveAnnouncementsForUser :one
 SELECT COUNT(*)

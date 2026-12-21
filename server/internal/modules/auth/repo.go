@@ -162,12 +162,21 @@ func (r *Repo) UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayN
 		DisplayName: displayName,
 	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			current, currentErr := r.queries.GetUserByID(ctx, id)
+			if currentErr == nil && current.Status != "active" {
+				return authdb.User{}, errTokenInvalid()
+			}
+			if currentErr != nil && !errors.Is(currentErr, pgx.ErrNoRows) {
+				return authdb.User{}, database.MapError(currentErr)
+			}
+		}
 		return authdb.User{}, database.MapError(err)
 	}
 	return u, nil
 }
 
-// UpdateUserAvatar atomically locks the user row, reads the previous avatar_file_id,
+// UpdateUserAvatar atomically locks the active user row, reads the previous avatar_file_id,
 // and updates it to avatarFileID so concurrent uploads never orphan a newer avatar.
 func (r *Repo) UpdateUserAvatar(ctx context.Context, id uuid.UUID, avatarFileID *uuid.UUID) (authdb.User, *uuid.UUID, error) {
 	var updated authdb.User
@@ -176,6 +185,9 @@ func (r *Repo) UpdateUserAvatar(ctx context.Context, id uuid.UUID, avatarFileID 
 		q := r.queries.WithTx(tx)
 		prev, txErr := q.GetUserAvatarForUpdate(ctx, id)
 		if txErr != nil {
+			if errors.Is(txErr, pgx.ErrNoRows) {
+				return errTokenInvalid()
+			}
 			return database.MapError(txErr)
 		}
 		prevAvatarID = prev

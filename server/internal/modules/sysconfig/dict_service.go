@@ -165,7 +165,6 @@ func (s *Service) LookupActiveDictItems(ctx context.Context, code string) ([]Dic
 			Value:     items[i].Value,
 			Color:     items[i].Color,
 			SortOrder: items[i].SortOrder,
-			Remark:    items[i].Remark,
 		})
 	}
 	return out, nil
