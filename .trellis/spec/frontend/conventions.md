@@ -1,6 +1,6 @@
 # 前端架构与工程规范
 
-> 状态：已落地（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 并发刷新锁 + Vitest 浏览器模式单测 + `-tags embed_web` 单二进制嵌入）。
+> 状态：已落地（React 19 + Vite + TS + Tailwind CSS v4 + `shadcn/ui` 组件 + TanStack Query + Single-Flight 401 刷新锁 + BroadcastChannel 跨标签会话同步 + Vitest 浏览器模式单测 + `-tags embed_web` 单二进制嵌入）。
 
 ## 1. 核心技术栈与目录组织
 
@@ -15,14 +15,16 @@
 - **Access Token 内存管理**：Access Token 仅保存在内存模块中，绝不写入 `localStorage`。
 - **Single-Flight 401 刷新锁**：
   - 当并发请求同时收到 `401` 时，仅触发 **1 次** `/api/v1/auth/refresh` 请求，其余并发请求共享同一个刷新 `Promise` 并在获取新 Token 后自动重放一次。
-  - 登录与刷新端点本身返回 `401` 时**禁止**触发递归刷新；刷新失败后须立即清空内存 Token 并切回未登录态。
-  - 该刷新锁必须配有独立的 `Vitest` 并发竞态单元测试。
+  - 仅明确公开的 `/auth/login`、`/auth/register`、`/auth/refresh`、`/auth/logout`、`/auth/setup-status`、`/auth/setup`、`/auth/oauth/providers` 与 `/auth/oauth/{provider}/start|callback` 端点豁免自动刷新；受保护的 `/auth/me` 与 `/auth/sessions` 必须允许刷新。
+  - 登录、登出及账户切换通过 `BroadcastChannel` 同步各标签页内存会话；远程登出清理 Query 缓存，账户身份改变时先清理旧账户缓存。无 Web Locks 或遇到 stale refresh 时，旧请求结果不得覆盖或清除更新会话。
+  - 刷新失败后须立即清空内存 Token 并切回未登录态；该刷新锁必须配有独立的 `Vitest` 并发竞态单元测试。
 
 ## 3. 服务端状态与错误提示
 
 - 服务端数据统一使用 TanStack Query 管理，不在全局 Store 中手工复制服务端列表状态。
 - 全局 `QueryCache` / `MutationCache` `onError` 默认触发统一 Toast 提示（附 `request_id`）；具体表单若显式拦截 `VALIDATION_FAILED` 做字段级回显，应避免重复弹出全局 Toast。
   相同状态、错误码与展示文案的并发失败复用 Sonner Toast ID，在同一提示仍可见时合并为一条；请求 ID 保留在提示描述中。
+- SSE 流遇到终态 `401` 时复用统一且去重的 session-expired 处理；`403` 只终止该流，不清除登录会话。
 
 ## 4. Toast、弹窗与列表设计规范
 

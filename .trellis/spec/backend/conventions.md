@@ -17,6 +17,7 @@
 - 路由框架使用 **`chi` v5**，保持 100% 标准 `net/http` `http.Handler` 与单一 `r.Context()` 透传。
 - 业务 Handler 统一采用 `func(w http.ResponseWriter, r *http.Request) error` 经 `httpx.Wrap` 挂载，禁止在业务 Handler 内散落裸 `w.Write` / `json.NewEncoder`。
 - 参数绑定统一走 `httpx.BindJSON[T](r)`（含请求体大小限制防 OOM）与 `httpx.BindQuery[T](r)`，底层复用 `validator/v10`。`BindQuery` 底层使用 `go-playground/form/v4`（`SetTagName("form")`），查询结构体必须使用 `form:"..."` tag，禁止使用 `query:"..."`。
+- 通知和公告分页将 `page` 限制在 `1..10000`、`limit` 限制在 `1..100`；Service/Repo 也要归一化直接调用参数，保证 SQL offset 计算有界。公开 active-announcement 列表最多返回 100 条。
 
 ## 3. 配置管理（`koanf/v2` 与 `sysconfig` 双轨边界）
 
@@ -37,11 +38,12 @@
 - **Prometheus 可观测性**：`platform/metrics` 拥有进程私有 registry（每个 `App` 独立实例，避免测试全局冲突），默认暴露 `GET /metrics`（文本格式，`server.metrics_enabled` 控制开关、`server.metrics_token` 非空时要求 `Authorization: Bearer <token>`）。内置指标：`tianshu_http_requests_total{method,status,route}`、`tianshu_http_request_duration_seconds`、`tianshu_http_inflight_requests`、`tianshu_rate_limited_total`、`tianshu_audit_log_sync_fallbacks_total`、`tianshu_audit_log_write_failures_total`；抓取时动态采集 `tianshu_sse_subscribers{component}` 与 `tianshu_river_jobs{queue,state}`（2s 超时，查询失败仅记录日志不阻塞抓取）。`middleware.Metrics` 必须包裹 `Recover` 以记录真实 5xx 状态，且 `/metrics` 自身不计入请求指标。
 - **限流后端**：`server.rate_limit_backend=memory`（默认，进程内 token bucket，单节点）或 `postgres`（`rate_limit_buckets` 表原子 UPSERT 共享桶，多副本一致；数据库异常时 fail-open 放行并记录日志）。多副本部署必须设为 `postgres`。
 - **权限缓存**：`auth.Service` 的进程内权限快照缓存、共享版本号失效及变更 hook 接入契约见 [auth-security.md](./auth-security.md)。
-- **审计落库保障**：`auditlog.Recorder` 的异步队列饱和时不丢弃事件，改为在调用方 goroutine 内做有界同步写入（`defaultFallbackTimeout=2s`，`context.WithoutCancel`），仅当同步兜底也失败才计入 `Dropped()` 并记 Error 日志；两种失败路径分别计入 `AuditSyncFallbacks` / `AuditWriteFailures` 指标。
+- **审计落库保障**：队列饱和时调用方在 `context.WithoutCancel(ctx)` 上做最多 2s 的同步回退；后台与回退写入均有界重试（最多 3 次，按 25ms 递增退避）。`Dropped()` 统计所有最终未持久化事件，包括 UUIDv7 生成失败、异步写入重试耗尽和同步回退失败；`AuditSyncFallbacks` 统计进入回退路径的事件，`AuditWriteFailures` 统计最终无法持久化的事件。后台停止时最多 drain 5s，仍未写入的排队事件也计入 `Dropped()`。
 - 后台定期任务（如清理过期 Refresh Token）在 `server/internal/app` 统一注册并监听根 `context.Context` 取消信号，保证优雅退出。
 
 ## 5. 文件存储边界
 
-- **驱动选择**：`storage.driver=local`（默认，`local_dir`）或 `s3`（S3 兼容对象存储，`storage.s3.*`：`endpoint`/`region`/`bucket`/`access_key_id`/`secret_access_key`/`path_style`/`prefix`，由 `platform/storage.S3Store` 以手写 AWS SigV4 实现，无 SDK 依赖）。`storage.driver=s3` 时任务产物复用同一后端（`asynctask.NewArtifactStore` 适配任意 `platform/storage.Store`），多副本必须改用 `s3`。配置校验对缺失的 driver 专属必需字段在启动期 fail-fast。
+- **驱动选择**：`storage.driver=local`（默认，`local_dir`）或 `s3`（S3 兼容对象存储，`storage.s3.*`：`endpoint`/`region`/`bucket`/`access_key_id`/`secret_access_key`/`path_style`/`prefix`，由 `platform/storage.S3Store` 以手写 AWS SigV4 实现，无 SDK 依赖）。`storage.driver=s3` 时任务产物复用同一后端（`asynctask.NewArtifactStore` 适配任意 `platform/storage.Store`），多副本必须改用 `s3`。配置校验对缺失的 driver 专属必需字段在启动期 fail-fast。审计 CSV 导出最多 256 MiB；S3 兼容驱动会把每个上传 spool 到临时文件，因此导出 spool 磁盘预算随 `export_concurrency` 线性增长，默认并发 2 时最多约 512 MiB。
 - 文件元数据由 `storage` 模块管理，二进制对象通过 `platform/storage.Store` 保存；普通 `POST /api/v1/files` 上传仅允许 `attachment` 分类（留空默认 `attachment`），拒绝 `avatar`、`branding`、`import` 与 `export`（头像与站点 Logo 须分别走个人头像与站点 Logo 专用接口）。上传可见性由分类策略决定，`avatar` 与 `branding` 默认为 `authenticated`，`import`、`export` 和 `attachment` 默认为 `private`，普通上传请求不得覆盖。`DefaultExportTTL` 只作用于导出文件。
+- **异步任务产物生命周期**：对象写入前先在 `async_tasks` 登记 `artifact_key`，同一任务重试复用该 key；只有成功任务且产物元数据完整时才能下载。成功产物按 `artifact_expires_at` 清理；失败/取消任务遗留的未完成 intent 在 24h 后持锁删除并条件清空。数据库成功状态提交结果不确定时保留对象，交由后续重试或清理收敛。
 - 对 OOXML 文件，ZIP 签名与扩展名只用于初步识别；写入元数据前还须验证包目录、主内容类型、关系和主 XML 根节点。

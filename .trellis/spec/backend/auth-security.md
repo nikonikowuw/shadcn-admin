@@ -22,6 +22,7 @@
 - 底座采用纯数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），已移除遗留 `users.role` 列与 `RequireRole` 守卫；接口鉴权统一通过 `auth.RequirePermission` / `auth.RequireAnyPermission` 执行，JWT 与审计日志中的 `role` 标签由 `user_roles` 动态推导（`super_admin` > `admin` > 字典序首个启用角色，无角色时回退 `'user'`）。
 - 初始系统设置由 `system_setup_state.completed` 持久化；创建首个 `super_admin` 时在同一事务内锁定状态行并置为完成，管理员删除后也不会重新开放公开初始化接口。
 - **权限缓存与撤销生效**：`auth.Service` 对 `HasPermission` / `ListUserPermissionCodes` 使用进程内权限快照缓存（最多 10,000 条、30s TTL 兜底），每次鉴权读取 PostgreSQL `authz_cache_state.version` 并在未命中时校验用户仍为 active；任一副本的角色、权限或用户状态变更递增共享版本号后，所有副本本地缓存立即失效。角色/权限目录变更 hook 须调用 `authSvc.InvalidateAllPermissions`，用户禁用/状态变更/重置密码/角色变更/删除 hook 须调用 `authSvc.InvalidateUserPermissions`；新增会改变有效权限的写路径必须接入对应 hook。
+- **禁用用户写保护**：`/auth/me` 与头像更新/删除在服务层检查用户为 active；对应 SQL 写入也必须包含 `status = 'active'` 条件，头像上传后若条件更新失败须清理新文件。这样禁用与写操作并发时，已禁用用户的旧 Access JWT 不能继续修改资料或头像。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
 - **动态安全策略契约**（`server/internal/platform/security/policy.go` + `app/adapters.go`）：
   - **密码策略**：`security.password_min_length`（`[8, 72]`）与 4 个复杂度开关（大写/小写/数字/特殊符号，`is_public=true`）统一经 `security.ValidatePasswordPolicy` 在 `auth.Register`、`auth.ChangePassword`、`user.Create`、`user.ResetPassword` 执行强校验；密码长度上限统一为 `72`（与 `SetupRequest`/`user/dto.go` 一致），长度按 Unicode 码点计算，前端使用 `Array.from(value).length` 与 Go 的 rune count 对齐。读取策略失败必须 fail-closed 拒绝操作。
