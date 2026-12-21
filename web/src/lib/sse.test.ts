@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api-client'
 import { parseSSEBlock, streamSSE } from './sse'
 
-const { apiFetchResponseMock } = vi.hoisted(() => ({
+const { apiFetchResponseMock, handleClientErrorMock } = vi.hoisted(() => ({
   apiFetchResponseMock: vi.fn(),
+  handleClientErrorMock: vi.fn(),
 }))
 
 vi.mock('@/lib/api-client', async (importOriginal) => {
@@ -13,6 +14,10 @@ vi.mock('@/lib/api-client', async (importOriginal) => {
     apiFetchResponse: (...args: unknown[]) => apiFetchResponseMock(...args),
   }
 })
+
+vi.mock('@/lib/query-client', () => ({
+  handleClientError: (...args: unknown[]) => handleClientErrorMock(...args),
+}))
 
 function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -29,6 +34,7 @@ function streamFromChunks(chunks: string[]): ReadableStream<Uint8Array> {
 afterEach(() => {
   vi.useRealTimers()
   apiFetchResponseMock.mockReset()
+  handleClientErrorMock.mockReset()
 })
 
 describe('parseSSEBlock', () => {
@@ -140,19 +146,53 @@ describe('streamSSE', () => {
     await done
   })
 
-  it('stops reconnecting on 401 or 403 responses', async () => {
+  it.each([401, 403])(
+    'stops reconnecting on %s responses and expires only 401 sessions',
+    async (status) => {
+      const controller = new AbortController()
+      const error = new ApiError(status, {
+        code: 'UNAUTHORIZED',
+        message: 'Unauthorized',
+      })
+      apiFetchResponseMock.mockRejectedValueOnce(error)
+
+      await streamSSE({
+        path: '/tasks/events',
+        events: ['task'],
+        signal: controller.signal,
+        onEvent: vi.fn(),
+      })
+
+      expect(apiFetchResponseMock).toHaveBeenCalledTimes(1)
+      expect(handleClientErrorMock).toHaveBeenCalledTimes(
+        status === 401 ? 1 : 0
+      )
+      if (status === 401)
+        expect(handleClientErrorMock).toHaveBeenCalledWith(error)
+    }
+  )
+
+  it('removes reconnect abort listeners after their delay completes', async () => {
+    vi.useFakeTimers()
     const controller = new AbortController()
-    apiFetchResponseMock.mockRejectedValueOnce(
-      new ApiError(401, { code: 'UNAUTHORIZED', message: 'Unauthorized' })
+    const removeListener = vi.spyOn(controller.signal, 'removeEventListener')
+    apiFetchResponseMock.mockResolvedValue(
+      new Response(streamFromChunks([]), { status: 200 })
     )
 
-    await streamSSE({
+    const done = streamSSE({
       path: '/tasks/events',
       events: ['task'],
       signal: controller.signal,
       onEvent: vi.fn(),
+      baseDelayMs: 500,
     })
 
-    expect(apiFetchResponseMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function))
+
+    controller.abort()
+    await done
   })
 })

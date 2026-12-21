@@ -70,7 +70,6 @@ export interface DictLookupItem {
   value: string
   color: DictColor
   sort_order: number
-  remark: string
 }
 
 export const STRICT_NUMBER_PATTERN =

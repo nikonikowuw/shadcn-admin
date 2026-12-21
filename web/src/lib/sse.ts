@@ -1,4 +1,5 @@
 import { apiFetchResponse, isApiError } from '@/lib/api-client'
+import { handleClientError } from '@/lib/query-client'
 
 export interface ParsedSSEFrame {
   event: string
@@ -107,6 +108,7 @@ export async function streamSSE<TEvent>({
     } catch (err) {
       if (signal.aborted) return
       if (isApiError(err) && (err.status === 401 || err.status === 403)) {
+        if (err.status === 401) handleClientError(err)
         return
       }
     } finally {
@@ -119,15 +121,13 @@ export async function streamSSE<TEvent>({
     const delayMs = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt)
     attempt += 1
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, delayMs)
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer)
-          resolve()
-        },
-        { once: true }
-      )
+      const finish = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        resolve()
+      }
+      const timer = setTimeout(finish, delayMs)
+      signal.addEventListener('abort', finish, { once: true })
     })
   }
 }

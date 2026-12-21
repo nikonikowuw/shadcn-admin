@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import {
   apiRequest,
+  clearAuthSession,
   refreshSession,
   setAccessToken as setClientAccessToken,
+  setAuthSession,
   type ApiUser,
 } from '@/lib/api-client'
 import { queryClient, resetSessionExpiredGuard } from '@/lib/query-client'
@@ -37,7 +39,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
     setUser: (user) =>
       set((state) => ({ ...state, auth: { ...state.auth, user } })),
     reset: () => {
-      setClientAccessToken(null)
+      clearAuthSession()
       queryClient.clear()
       set((state) => ({
         ...state,
@@ -50,7 +52,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
         body: JSON.stringify(input),
         skipAuthRefresh: true,
       })
-      setClientAccessToken(data.access_token)
+      setAuthSession({ accessToken: data.access_token, user: data.user })
       // Drop any cached server state from the previous account before switching users.
       queryClient.clear()
       resetSessionExpiredGuard()
@@ -66,7 +68,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
         body: JSON.stringify(input),
         skipAuthRefresh: true,
       })
-      setClientAccessToken(data.access_token)
+      setAuthSession({ accessToken: data.access_token, user: data.user })
       queryClient.clear()
       resetSessionExpiredGuard()
       set((state) => ({
@@ -84,7 +86,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
       } catch {
         // Ignore backend logout errors and always clear local session
       } finally {
-        setClientAccessToken(null)
+        clearAuthSession()
         queryClient.clear()
         set((state) => ({
           ...state,

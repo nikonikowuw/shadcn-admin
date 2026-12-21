@@ -83,17 +83,32 @@ const REFRESH_LOCK_NAME = 'tianshu-auth-refresh'
 const AUTH_CHANNEL_NAME = 'tianshu-auth'
 const REFRESH_STALE_CODE = 'AUTH_REFRESH_STALE'
 const STALE_RETRY_DELAYS_MS = [150, 300, 500] as const
+const AUTH_REFRESH_EXEMPT_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/setup-status',
+  '/auth/setup',
+  '/auth/oauth/providers',
+])
+
+type AuthSessionMessageHandler = (session: RefreshSessionResult | null) => void
+
+type AuthChannelMessage =
+  | {
+      type: 'session'
+      accessToken: string
+      user: ApiUser | null
+    }
+  | { type: 'logout' }
 
 let accessToken: string | null = null
 let refreshPromise: Promise<RefreshSessionResult | null> | null = null
 let lastSession: RefreshSessionResult | null = null
+let authStateVersion = 0
 let authChannel: BroadcastChannel | null = null
-
-type AuthChannelMessage = {
-  type: 'session'
-  accessToken: string
-  user: ApiUser | null
-}
+let authSessionMessageHandler: AuthSessionMessageHandler | null = null
 
 function isApiUser(value: unknown): value is ApiUser {
   if (!value || typeof value !== 'object') return false
@@ -113,20 +128,29 @@ function ensureAuthChannel(): BroadcastChannel | null {
     const channel = new BroadcastChannel(AUTH_CHANNEL_NAME)
     channel.onmessage = (event: MessageEvent<AuthChannelMessage>) => {
       const data = event.data
+      if (!data || typeof data !== 'object') return
+      if (data.type === 'logout') {
+        accessToken = null
+        lastSession = null
+        authStateVersion += 1
+        authSessionMessageHandler?.(null)
+        return
+      }
       if (
-        !data ||
         data.type !== 'session' ||
         typeof data.accessToken !== 'string' ||
         data.accessToken.length === 0
       ) {
         return
       }
-      // Another tab just refreshed: adopt its token so this tab replays instead of refreshing again.
+      // Another tab just refreshed or changed accounts; adopt its token for replay.
       accessToken = data.accessToken
       lastSession = {
         accessToken: data.accessToken,
         user: isApiUser(data.user) ? data.user : null,
       }
+      authStateVersion += 1
+      authSessionMessageHandler?.(lastSession)
     }
     authChannel = channel
     return channel
@@ -149,6 +173,22 @@ function broadcastSession(session: RefreshSessionResult) {
   }
 }
 
+function broadcastLogout() {
+  const channel = ensureAuthChannel()
+  if (!channel) return
+  try {
+    channel.postMessage({ type: 'logout' } satisfies AuthChannelMessage)
+  } catch {
+    // Ignore broadcast failures (e.g. channel closed by the browser).
+  }
+}
+
+export function setAuthSessionMessageHandler(
+  handler: AuthSessionMessageHandler | null
+) {
+  authSessionMessageHandler = handler
+}
+
 function sessionForToken(token: string): RefreshSessionResult {
   if (lastSession && lastSession.accessToken === token) {
     return lastSession
@@ -159,17 +199,29 @@ function sessionForToken(token: string): RefreshSessionResult {
 function applySession(session: RefreshSessionResult) {
   accessToken = session.accessToken
   lastSession = session
+  authStateVersion += 1
   broadcastSession(session)
 }
 
-function clearSession() {
+function clearSession(broadcast = true) {
   accessToken = null
   lastSession = null
+  authStateVersion += 1
+  if (broadcast) broadcastLogout()
+}
+
+export function setAuthSession(session: RefreshSessionResult) {
+  applySession(session)
+}
+
+export function clearAuthSession() {
+  clearSession()
 }
 
 export function setAccessToken(token: string | null) {
   accessToken = token
   lastSession = null
+  authStateVersion += 1
 }
 
 export function getAccessToken(): string | null {
@@ -260,12 +312,20 @@ async function requestRefreshOnce(): Promise<RefreshAttemptOutcome> {
 
 /**
  * Refresh the session with the HttpOnly cookie. A concurrent rotation in another
- * tab can surface as AUTH_REFRESH_STALE; retry a few times with the latest cookie
- * before giving up and clearing the in-memory token.
+ * tab can surface as AUTH_REFRESH_STALE; retry a few times with the latest cookie.
  */
-async function runRefreshWithRetry(): Promise<RefreshSessionResult | null> {
+async function runRefreshWithRetry(
+  versionBeforeRefresh: number
+): Promise<RefreshSessionResult | null> {
   for (let attempt = 0; attempt <= STALE_RETRY_DELAYS_MS.length; attempt++) {
+    if (authStateVersion !== versionBeforeRefresh) {
+      return accessToken ? sessionForToken(accessToken) : null
+    }
+
     const outcome = await requestRefreshOnce()
+    if (authStateVersion !== versionBeforeRefresh) {
+      return accessToken ? sessionForToken(accessToken) : null
+    }
     if (outcome.kind === 'ok') {
       applySession(outcome.session)
       return outcome.session
@@ -276,7 +336,11 @@ async function runRefreshWithRetry(): Promise<RefreshSessionResult | null> {
     }
     break
   }
-  clearSession()
+
+  if (authStateVersion !== versionBeforeRefresh) {
+    return accessToken ? sessionForToken(accessToken) : null
+  }
+  clearSession(accessToken !== null)
   return null
 }
 
@@ -291,16 +355,16 @@ export async function refreshSession(): Promise<RefreshSessionResult | null> {
   // Subscribe before taking the lock so a refresh broadcast from another tab can
   // be observed while this one is queued.
   ensureAuthChannel()
-  const tokenBeforeRefresh = accessToken
+  const versionBeforeRefresh = authStateVersion
 
   if (!hasWebLocks()) {
     if (refreshPromise) return refreshPromise
     refreshPromise = (async () => {
-      // Another caller in this tab may have refreshed while we waited.
-      if (accessToken && accessToken !== tokenBeforeRefresh) {
-        return sessionForToken(accessToken)
+      // Another local or remote auth change may have completed while we waited.
+      if (authStateVersion !== versionBeforeRefresh) {
+        return accessToken ? sessionForToken(accessToken) : null
       }
-      return runRefreshWithRetry()
+      return runRefreshWithRetry(versionBeforeRefresh)
     })().finally(() => {
       refreshPromise = null
     })
@@ -308,17 +372,25 @@ export async function refreshSession(): Promise<RefreshSessionResult | null> {
   }
 
   return navigator.locks.request(REFRESH_LOCK_NAME, async () => {
-    // Another tab may have completed its refresh while we waited for the lock.
-    if (accessToken && accessToken !== tokenBeforeRefresh) {
-      return sessionForToken(accessToken)
+    // Another tab may have changed the session while we waited for the lock.
+    if (authStateVersion !== versionBeforeRefresh) {
+      return accessToken ? sessionForToken(accessToken) : null
     }
-    return runRefreshWithRetry()
+    return runRefreshWithRetry(versionBeforeRefresh)
   })
 }
 
 export async function refreshAccessToken(): Promise<string | null> {
   const session = await refreshSession()
   return session?.accessToken ?? null
+}
+
+function isAuthRefreshExemptPath(path: string): boolean {
+  const requestPath = path.split('?', 1)[0].replace(/\/+$/, '')
+  return (
+    AUTH_REFRESH_EXEMPT_PATHS.has(requestPath) ||
+    /^\/auth\/oauth\/[^/]+\/(?:start|callback)$/.test(requestPath)
+  )
 }
 
 export async function apiFetchResponse(
@@ -345,23 +417,37 @@ export async function apiFetchResponse(
     return h
   }
 
-  // Snapshot the token used for this request so a late 401 can detect that a
-  // refresh (local or from another tab) already rotated it.
+  // Snapshot the token and user used for this request so a late 401 can adopt a
+  // refreshed token from the same account without replaying under another user.
   const tokenUsed = accessToken
+  const userIdUsed = lastSession?.user?.id ?? null
+  const canAdoptToken = () => {
+    const currentUserId = lastSession?.user?.id ?? null
+    return userIdUsed === null || currentUserId === userIdUsed
+  }
   let res = await fetch(`${BASE_URL}${path}`, {
     ...rest,
     credentials: 'include',
     headers: buildHeaders(tokenUsed),
   })
 
-  if (res.status === 401 && !skipAuthRefresh && !path.startsWith('/auth/')) {
-    let newToken: string | null
+  if (
+    res.status === 401 &&
+    !skipAuthRefresh &&
+    !isAuthRefreshExemptPath(path)
+  ) {
+    let newToken: string | null = null
     if (accessToken !== tokenUsed) {
-      newToken = accessToken
+      if (canAdoptToken()) {
+        newToken = accessToken
+      }
     } else {
       const session = await refreshSession()
-      newToken =
-        session?.accessToken ?? (accessToken !== tokenUsed ? accessToken : null)
+      if (canAdoptToken()) {
+        newToken =
+          session?.accessToken ??
+          (accessToken !== tokenUsed ? accessToken : null)
+      }
     }
 
     if (newToken) {
