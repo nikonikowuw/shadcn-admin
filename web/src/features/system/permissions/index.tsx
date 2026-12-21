@@ -23,7 +23,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { Search } from '@/components/search'
 import { usePermission } from '@/components/use-permission'
 import { systemApi, type PermissionNode } from '../api'
-import { PermissionFormDialog } from './components/permission-dialog'
+import { PermissionFormSheet } from './components/permission-sheet'
 import { PermissionTreeRows } from './components/permission-tree-table'
 
 type FormDialogState =
@@ -454,7 +454,7 @@ export function SystemPermissionsPage() {
           </Table>
         </div>
 
-        <PermissionFormDialog
+        <PermissionFormSheet
           key={`${editing?.id ?? 'new'}-${parentId ?? 'root'}`}
           open={!!formDialog}
           onOpenChange={(open) => {
