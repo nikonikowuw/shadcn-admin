@@ -416,7 +416,7 @@ describe('SystemPermissionsPage', () => {
       .toBeInTheDocument()
 
     // Filter by type=button keeps ancestor Reports + leaf Export Reports only
-    await userEvent.click(screen.getByLabelText('Type', { exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: 'Type' }))
     await userEvent.click(screen.getByRole('option', { name: 'Button' }))
     await expect
       .element(screen.getByText('Export Reports', { exact: true }))
@@ -424,6 +424,16 @@ describe('SystemPermissionsPage', () => {
     await expect
       .element(screen.getByText('System Management', { exact: true }))
       .not.toBeInTheDocument()
+
+    // Multi-select type=menu brings System Management back
+    await userEvent.click(screen.getByRole('option', { name: 'Menu' }))
+    await expect
+      .element(screen.getByText('System Management', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
   })
 
   it('supports expand/collapse, protects system/parent nodes, creates child, edits to root, and deletes leaf nodes', async () => {

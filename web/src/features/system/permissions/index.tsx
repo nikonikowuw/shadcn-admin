@@ -1,23 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Plus,
-  Search as SearchIcon,
-  X,
-} from 'lucide-react'
+import { ChevronsDownUp, ChevronsUpDown, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -28,6 +15,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataTableFacetedFilter } from '@/components/data-table'
 import { Header } from '@/components/layout/header'
 import { HeaderActions } from '@/components/layout/header-actions'
 import { Main } from '@/components/layout/main'
@@ -38,8 +26,6 @@ import { systemApi, type PermissionNode } from '../api'
 import { PermissionFormDialog } from './components/permission-dialog'
 import { PermissionTreeRows } from './components/permission-tree-table'
 
-type TypeFilter = 'all' | 'menu' | 'button' | 'api'
-type StatusFilter = 'all' | 'active' | 'disabled'
 type FormDialogState =
   | { mode: 'create'; parentId: string | null }
   | { mode: 'edit'; node: PermissionNode }
@@ -63,11 +49,11 @@ function collectExpandableIds(nodes: PermissionNode[]): string[] {
 
 function filterPermissionTree(
   nodes: PermissionNode[],
-  criteria: { query: string; type: TypeFilter; status: StatusFilter }
+  criteria: { query: string; types: string[]; statuses: string[] }
 ): PermissionNode[] {
   const normalizedQuery = criteria.query.trim().toLocaleLowerCase()
-  const { type, status } = criteria
-  if (!normalizedQuery && type === 'all' && status === 'all') {
+  const { types, statuses } = criteria
+  if (!normalizedQuery && types.length === 0 && statuses.length === 0) {
     return nodes
   }
 
@@ -77,12 +63,13 @@ function filterPermissionTree(
       `${node.name} ${node.code} ${node.path}`
         .toLocaleLowerCase()
         .includes(normalizedQuery)
-    const matchesType = type === 'all' || node.type === type
-    const matchesStatus = status === 'all' || node.status === status
+    const matchesType = types.length === 0 || types.includes(node.type)
+    const matchesStatus =
+      statuses.length === 0 || statuses.includes(node.status)
     const selfMatches = matchesQuery && matchesType && matchesStatus
 
     const children =
-      selfMatches && type === 'all' && status === 'all'
+      selfMatches && types.length === 0 && statuses.length === 0
         ? node.children
         : filterPermissionTree(node.children, criteria)
 
@@ -98,8 +85,8 @@ export function SystemPermissionsPage() {
     {}
   )
   const [searchQuery, setSearchQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [typeFilter, setTypeFilter] = useState<string[]>([])
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
   const [formDialog, setFormDialog] = useState<FormDialogState>(null)
   const [deleting, setDeleting] = useState<PermissionNode | null>(null)
 
@@ -120,15 +107,15 @@ export function SystemPermissionsPage() {
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
-    typeFilter !== 'all' ||
-    statusFilter !== 'all'
+    typeFilter.length > 0 ||
+    statusFilter.length > 0
 
   const visibleTree = useMemo(
     () =>
       filterPermissionTree(tree, {
         query: searchQuery,
-        type: typeFilter,
-        status: statusFilter,
+        types: typeFilter,
+        statuses: statusFilter,
       }),
     [tree, searchQuery, typeFilter, statusFilter]
   )
@@ -228,8 +215,8 @@ export function SystemPermissionsPage() {
 
   const resetFilters = () => {
     setSearchQuery('')
-    setTypeFilter('all')
-    setStatusFilter('all')
+    setTypeFilter([])
+    setStatusFilter([])
     setFilterExpanded({})
   }
 
@@ -266,89 +253,71 @@ export function SystemPermissionsPage() {
         </div>
 
         <div className='flex flex-wrap items-center justify-between gap-2'>
-          <div className='flex flex-1 flex-wrap items-center gap-2'>
-            <div className='relative w-full sm:max-w-xs'>
-              <SearchIcon
-                aria-hidden='true'
-                className='pointer-events-none absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground'
-              />
-              <Input
-                aria-label={t('system.permissions.searchPlaceholder')}
-                placeholder={t('system.permissions.searchPlaceholder')}
-                value={searchQuery}
-                onChange={(event) => {
-                  setSearchQuery(event.target.value)
+          <div className='flex flex-1 flex-col-reverse items-start gap-y-2 sm:flex-row sm:items-center sm:space-x-2'>
+            <Input
+              aria-label={t('system.permissions.searchPlaceholder')}
+              placeholder={t('system.permissions.searchPlaceholder')}
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value)
+                setFilterExpanded({})
+              }}
+              className='h-8 w-37.5 lg:w-62.5'
+            />
+
+            <div className='flex flex-wrap gap-2'>
+              <DataTableFacetedFilter
+                title={t('system.permissions.type')}
+                value={typeFilter}
+                onChange={(values) => {
+                  setTypeFilter(values ?? [])
                   setFilterExpanded({})
                 }}
-                className='h-8 ps-9'
+                options={[
+                  {
+                    label: t('system.permissions.types.menu'),
+                    value: 'menu',
+                  },
+                  {
+                    label: t('system.permissions.types.button'),
+                    value: 'button',
+                  },
+                  {
+                    label: t('system.permissions.types.api'),
+                    value: 'api',
+                  },
+                ]}
+              />
+
+              <DataTableFacetedFilter
+                title={t('system.common.status')}
+                value={statusFilter}
+                onChange={(values) => {
+                  setStatusFilter(values ?? [])
+                  setFilterExpanded({})
+                }}
+                options={[
+                  {
+                    label: t('system.common.active'),
+                    value: 'active',
+                  },
+                  {
+                    label: t('system.common.disabled'),
+                    value: 'disabled',
+                  },
+                ]}
               />
             </div>
-
-            <Select
-              value={typeFilter}
-              onValueChange={(value) => {
-                setTypeFilter(value as TypeFilter)
-                setFilterExpanded({})
-              }}
-            >
-              <SelectTrigger
-                aria-label={t('system.permissions.type')}
-                className='h-8 w-[140px]'
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='all'>
-                  {t('system.permissions.allTypes')}
-                </SelectItem>
-                <SelectItem value='menu'>
-                  {t('system.permissions.types.menu')}
-                </SelectItem>
-                <SelectItem value='button'>
-                  {t('system.permissions.types.button')}
-                </SelectItem>
-                <SelectItem value='api'>
-                  {t('system.permissions.types.api')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => {
-                setStatusFilter(value as StatusFilter)
-                setFilterExpanded({})
-              }}
-            >
-              <SelectTrigger
-                aria-label={t('system.common.status')}
-                className='h-8 w-[140px]'
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='all'>
-                  {t('system.permissions.allStatuses')}
-                </SelectItem>
-                <SelectItem value='active'>
-                  {t('system.common.active')}
-                </SelectItem>
-                <SelectItem value='disabled'>
-                  {t('system.common.disabled')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
 
             {hasActiveFilters && (
               <Button
                 type='button'
                 variant='ghost'
-                size='sm'
-                className='h-8 px-2.5'
                 onClick={resetFilters}
+                className='h-8 px-2 lg:px-3'
               >
-                {t('system.permissions.resetFilters')}
-                <X aria-hidden='true' className='h-4 w-4' />
+                {t('table.reset')}
+                <X aria-hidden='true' className='ms-2 h-4 w-4' />
               </Button>
             )}
           </div>
