@@ -380,11 +380,6 @@ export async function refreshSession(): Promise<RefreshSessionResult | null> {
   })
 }
 
-export async function refreshAccessToken(): Promise<string | null> {
-  const session = await refreshSession()
-  return session?.accessToken ?? null
-}
-
 function isAuthRefreshExemptPath(path: string): boolean {
   const requestPath = path.split('?', 1)[0].replace(/\/+$/, '')
   return (

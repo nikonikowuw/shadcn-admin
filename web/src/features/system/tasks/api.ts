@@ -98,10 +98,6 @@ export function listTasks(
   return apiRequest<AsyncTaskListResponse>(`/tasks${qs ? `?${qs}` : ''}`)
 }
 
-export function getTask(id: string): Promise<AsyncTaskDTO> {
-  return apiRequest<AsyncTaskDTO>(`/tasks/${encodeURIComponent(id)}`)
-}
-
 export function cancelTask(id: string): Promise<AsyncTaskDTO> {
   return apiRequest<AsyncTaskDTO>(`/tasks/${encodeURIComponent(id)}/cancel`, {
     method: 'POST',

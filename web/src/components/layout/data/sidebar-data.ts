@@ -6,22 +6,14 @@ import {
   Settings,
   UserCog,
 } from 'lucide-react'
-import { Logo } from '@/assets/logo'
 import { type SidebarData } from '../types'
 
 export const sidebarData: SidebarData = {
   user: {
     name: 'Tianshu User',
     email: 'user@tianshu.local',
-    avatar: '/avatars/shadcn.jpg',
+    avatar: '',
   },
-  teams: [
-    {
-      name: 'Tianshu',
-      logo: Logo,
-      plan: 'Workspace',
-    },
-  ],
   navGroups: [
     {
       title: 'nav.general',

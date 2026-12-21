@@ -15,7 +15,6 @@ import {
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
-import { SidebarSponsors } from './sidebar-sponsors'
 import { TeamSwitcher } from './team-switcher'
 import type { NavItem } from './types'
 
@@ -60,14 +59,10 @@ export function AppSidebar() {
     avatar: user?.avatar_url || '',
   }
 
-  const localizedTeams = sidebarData.teams.map((team, idx) =>
-    idx === 0 ? { ...team, name: siteName, plan: t('app.workspace') } : team
-  )
-
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
       <SidebarHeader>
-        <TeamSwitcher teams={localizedTeams} />
+        <TeamSwitcher name={siteName} />
       </SidebarHeader>
       <SidebarContent>
         {sidebarData.navGroups.map((props) => (
@@ -81,7 +76,6 @@ export function AppSidebar() {
         )}
       </SidebarContent>
       <SidebarFooter>
-        <SidebarSponsors />
         <NavUser user={currentUser} />
       </SidebarFooter>
       <SidebarRail />

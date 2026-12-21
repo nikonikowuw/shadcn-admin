@@ -29,10 +29,7 @@ export function resetSessionExpiredGuard() {
  * Retry only network errors and 5xx API errors, at most twice (3 attempts total).
  * 4xx responses (including 401 and 429) are never retried.
  */
-export function shouldRetryQuery(
-  failureCount: number,
-  error: unknown
-): boolean {
+function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (failureCount >= 2) return false
   if (isApiError(error)) {
     return error.status >= 500

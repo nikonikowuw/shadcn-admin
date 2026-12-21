@@ -122,9 +122,9 @@ function parseBool(raw: string | undefined, fallback: boolean): boolean {
   return fallback
 }
 
-export type PasswordPolicyRule = 'uppercase' | 'lowercase' | 'digit' | 'symbol'
+type PasswordPolicyRule = 'uppercase' | 'lowercase' | 'digit' | 'symbol'
 
-export const PASSWORD_POLICY_ERROR_KEYS: Record<PasswordPolicyRule, string> = {
+const PASSWORD_POLICY_ERROR_KEYS: Record<PasswordPolicyRule, string> = {
   uppercase: 'auth.validation.passwordUppercase',
   lowercase: 'auth.validation.passwordLowercase',
   digit: 'auth.validation.passwordDigit',
