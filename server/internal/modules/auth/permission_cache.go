@@ -164,37 +164,29 @@ func (c *permissionCache) clear() {
 // from the repository on a cache miss. The returned set is immutable.
 func (s *Service) permissionSet(ctx context.Context, userID uuid.UUID) (cachedPermissionSet, error) {
 	var version int64
-	if versionStore, ok := s.repo.(interface {
-		GetAuthzCacheVersion(context.Context) (int64, error)
-	}); ok {
-		if cachedVer, fresh := s.permCache.cachedVersion(); fresh {
-			version = cachedVer
-		} else {
-			current, err := versionStore.GetAuthzCacheVersion(ctx)
-			if err != nil {
-				return cachedPermissionSet{}, err
-			}
-			version = current
-			s.permCache.setVersion(version)
+	if cachedVer, fresh := s.permCache.cachedVersion(); fresh {
+		version = cachedVer
+	} else {
+		current, err := s.repo.GetAuthzCacheVersion(ctx)
+		if err != nil {
+			return cachedPermissionSet{}, err
 		}
+		version = current
+		s.permCache.setVersion(version)
 	}
 	if entry, ok := s.permCache.get(userID, version); ok {
 		return entry, nil
 	}
 
 	entry := cachedPermissionSet{active: true}
-	if statusStore, ok := s.repo.(interface {
-		IsUserActive(context.Context, uuid.UUID) (bool, error)
-	}); ok {
-		active, err := statusStore.IsUserActive(ctx, userID)
-		if err != nil {
-			return cachedPermissionSet{}, err
-		}
-		if !active {
-			entry.active = false
-			s.permCache.set(userID, version, entry)
-			return entry, nil
-		}
+	active, err := s.repo.IsUserActive(ctx, userID)
+	if err != nil {
+		return cachedPermissionSet{}, err
+	}
+	if !active {
+		entry.active = false
+		s.permCache.set(userID, version, entry)
+		return entry, nil
 	}
 	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
 	if err != nil {
@@ -221,15 +213,9 @@ func (s *Service) permissionSet(ctx context.Context, userID uuid.UUID) (cachedPe
 }
 
 func (s *Service) bumpAuthzVersion(ctx context.Context) error {
-	versionStore, ok := s.repo.(interface {
-		BumpAuthzCacheVersion(context.Context) error
-	})
-	if !ok {
-		return nil
-	}
 	bumpCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	return versionStore.BumpAuthzCacheVersion(bumpCtx)
+	return s.repo.BumpAuthzCacheVersion(bumpCtx)
 }
 
 // InvalidateUserPermissions drops the cached permission set for userID and

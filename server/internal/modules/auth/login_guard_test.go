@@ -1,86 +1,90 @@
 package auth
 
 import (
-	"fmt"
+	"context"
 	"testing"
 	"time"
 )
 
-func TestLoginGuardBackoffAndCrossIPIsolation(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	g := newLoginGuard()
-	g.nowFn = func() time.Time { return now }
-
-	// First 4 failures stay unlocked.
-	for range 4 {
-		if !g.Allow("Alice@Example.com", "10.0.0.1:12345") {
-			t.Fatal("expected login to stay allowed before threshold")
-		}
-		g.RecordFailure("alice@example.com", "10.0.0.1")
-	}
-	if !g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected login allowed on 5th attempt before recording 5th failure")
-	}
-
-	// 5th failure locks for 30s (base delay).
-	g.RecordFailure("ALICE@example.com", "10.0.0.1:54321")
-	if g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected (email, ip) locked after 5th failure")
-	}
-	// A different IP for the same account must remain unaffected.
-	if !g.Allow("alice@example.com", "10.0.0.2") {
-		t.Fatal("expected different IP to remain unaffected")
-	}
-
-	// Unlocks after 30s.
-	now = now.Add(30 * time.Second)
-	if !g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected unlock after 30s backoff")
-	}
-
-	// 6th failure doubles delay to 60s.
-	g.RecordFailure("alice@example.com", "10.0.0.1")
-	now = now.Add(59 * time.Second)
-	if g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected still locked at 59s on 6th failure")
-	}
-	now = now.Add(1 * time.Second)
-	if !g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected unlock at 60s on 6th failure")
-	}
-
-	// Cap at maxDelay (15m).
-	for range 20 {
-		g.RecordFailure("alice@example.com", "10.0.0.1")
-	}
-	now = now.Add(15*time.Minute - time.Second)
-	if g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected still locked just before 15m cap")
-	}
-	now = now.Add(time.Second)
-	if !g.Allow("alice@example.com", "10.0.0.1") {
-		t.Fatal("expected unlock at 15m cap")
-	}
-
-	// Reset clears failures immediately.
-	g.RecordFailure("alice@example.com", "10.0.0.1")
-	g.Reset("alice@example.com", "10.0.0.1")
-	if _, exists := g.entries[loginGuardKey("alice@example.com", "10.0.0.1")]; exists {
-		t.Fatal("expected entry deleted on Reset")
-	}
+type spyLoginGuardStore struct {
+	*stubAuthStore
+	locked         bool
+	lastKeyHash    string
+	lastPolicy     LoginGuardPolicy
+	lastStaleTTL   time.Duration
+	recordCalls    int
+	resetCalls     int
+	cleanupCalls   int
+	cleanupDeleted int64
 }
 
-func TestLoginGuardEvictsWhenSaturated(t *testing.T) {
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	g := newLoginGuard()
-	g.maxEntries = 3
-	g.nowFn = func() time.Time { return now }
+func (s *spyLoginGuardStore) IsLoginGuardLocked(_ context.Context, keyHash string) (bool, error) {
+	s.lastKeyHash = keyHash
+	return s.locked, nil
+}
 
-	for i := range 5 {
-		g.RecordFailure(fmt.Sprintf("u%d@example.com", i), "10.0.0.1")
-		now = now.Add(time.Second)
+func (s *spyLoginGuardStore) RecordLoginGuardFailure(_ context.Context, keyHash string, policy LoginGuardPolicy, staleTTL time.Duration) error {
+	s.recordCalls++
+	s.lastKeyHash = keyHash
+	s.lastPolicy = policy
+	s.lastStaleTTL = staleTTL
+	return nil
+}
+
+func (s *spyLoginGuardStore) ResetLoginGuardFailures(_ context.Context, keyHash string) error {
+	s.resetCalls++
+	s.lastKeyHash = keyHash
+	return nil
+}
+
+func (s *spyLoginGuardStore) DeleteStaleLoginGuardFailures(_ context.Context, _ time.Time) (int64, error) {
+	s.cleanupCalls++
+	return s.cleanupDeleted, nil
+}
+
+func TestLoginGuardDelegatesToStoreAndNormalizesKeys(t *testing.T) {
+	ctx := context.Background()
+	store := &spyLoginGuardStore{stubAuthStore: &stubAuthStore{}, cleanupDeleted: 3}
+	g := newLoginGuard(store)
+
+	g.ApplyPolicy(LoginGuardPolicy{
+		MaxAttempts: 7,
+		BaseDelay:   45 * time.Second,
+		MaxDelay:    10 * time.Minute,
+	})
+
+	if allowed, err := g.AllowContext(ctx, "Alice@Example.com", "10.0.0.1:12345"); err != nil || !allowed {
+		t.Fatalf("expected allowed=true, got %v err=%v", allowed, err)
 	}
-	if len(g.entries) > 3 {
-		t.Fatalf("expected entries bounded at 3, got %d", len(g.entries))
+	firstHash := store.lastKeyHash
+
+	store.locked = true
+	if allowed, err := g.AllowContext(ctx, "alice@example.com", "10.0.0.1:54321"); err != nil || allowed {
+		t.Fatalf("expected locked=true, got allowed=%v err=%v", allowed, err)
+	}
+	if store.lastKeyHash != firstHash {
+		t.Fatal("expected email case and client port to normalize to the same hash")
+	}
+
+	if err := g.RecordFailureContext(ctx, "alice@example.com", "10.0.0.2"); err != nil {
+		t.Fatalf("RecordFailureContext: %v", err)
+	}
+	if store.recordCalls != 1 || store.lastPolicy.MaxAttempts != 7 || store.lastPolicy.BaseDelay != 45*time.Second || store.lastPolicy.MaxDelay != 10*time.Minute {
+		t.Fatalf("unexpected policy forwarded to store: calls=%d policy=%+v", store.recordCalls, store.lastPolicy)
+	}
+	if store.lastKeyHash == firstHash {
+		t.Fatal("expected different client IP to hash differently")
+	}
+
+	if err := g.ResetContext(ctx, "alice@example.com", "10.0.0.1"); err != nil {
+		t.Fatalf("ResetContext: %v", err)
+	}
+	if store.resetCalls != 1 || store.lastKeyHash != firstHash {
+		t.Fatalf("unexpected reset call: calls=%d hash=%s", store.resetCalls, store.lastKeyHash)
+	}
+
+	deleted, err := g.CleanupContext(ctx)
+	if err != nil || deleted != 3 || store.cleanupCalls != 1 {
+		t.Fatalf("unexpected cleanup result: deleted=%d calls=%d err=%v", deleted, store.cleanupCalls, err)
 	}
 }

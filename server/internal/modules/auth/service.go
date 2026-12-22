@@ -15,6 +15,7 @@ import (
 	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
+	"tianshu/server/internal/platform/periodic"
 	"tianshu/server/internal/platform/security"
 )
 
@@ -40,7 +41,6 @@ type Store interface {
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
 	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
-	CountSuperAdminUsers(ctx context.Context) (int64, error)
 	CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUserParams) (authdb.User, error)
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
 	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
@@ -59,6 +59,14 @@ type Store interface {
 		now time.Time,
 	) (RotateOutcome, error)
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
+	IsSystemSetupComplete(ctx context.Context) (bool, error)
+	GetAuthzCacheVersion(ctx context.Context) (int64, error)
+	IsUserActive(ctx context.Context, userID uuid.UUID) (bool, error)
+	BumpAuthzCacheVersion(ctx context.Context) error
+	IsLoginGuardLocked(ctx context.Context, keyHash string) (bool, error)
+	RecordLoginGuardFailure(ctx context.Context, keyHash string, policy LoginGuardPolicy, staleTTL time.Duration) error
+	ResetLoginGuardFailures(ctx context.Context, keyHash string) error
+	DeleteStaleLoginGuardFailures(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
 // PolicyReader supplies dynamic runtime security and feature settings to auth.
@@ -122,28 +130,14 @@ func NewService(repo Store, jwtMgr *security.JWTManager, cfg config.AuthConfig, 
 	if log == nil {
 		log = slog.Default()
 	}
-	loginGuard := newLoginGuard()
-	if guardStore, ok := repo.(loginGuardStore); ok {
-		loginGuard.store = guardStore
-	}
 	return &Service{
 		repo:       repo,
 		jwt:        jwtMgr,
 		cfg:        cfg,
 		log:        log,
 		permCache:  newPermissionCache(),
-		loginGuard: loginGuard,
+		loginGuard: newLoginGuard(repo),
 	}
-}
-
-func (s *Service) systemSetupComplete(ctx context.Context) (bool, error) {
-	if store, ok := s.repo.(interface {
-		IsSystemSetupComplete(context.Context) (bool, error)
-	}); ok {
-		return store.IsSystemSetupComplete(ctx)
-	}
-	count, err := s.repo.CountSuperAdminUsers(ctx)
-	return count > 0, err
 }
 
 // WithPolicyReader attaches a runtime policy source backed by sysconfig.
@@ -717,7 +711,7 @@ func (s *Service) ListUserPermissionCodes(ctx context.Context, userID uuid.UUID)
 
 // GetSetupStatus reports whether the initial super_admin setup has completed.
 func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatusResponse, error) {
-	completed, err := s.systemSetupComplete(ctx)
+	completed, err := s.repo.IsSystemSetupComplete(ctx)
 	if err != nil {
 		return SetupStatusResponse{}, err
 	}
@@ -726,7 +720,7 @@ func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatusResponse, erro
 
 // Setup creates the initial super_admin account once per database lifetime.
 func (s *Service) Setup(ctx context.Context, req SetupRequest) (UserResponse, error) {
-	completed, err := s.systemSetupComplete(ctx)
+	completed, err := s.repo.IsSystemSetupComplete(ctx)
 	if err != nil {
 		return UserResponse{}, err
 	}
@@ -915,7 +909,7 @@ func (s *Service) CompleteOAuthLogin(ctx context.Context, identity oauthp.Identi
 	}
 
 	// Reject first-time OAuth account creation before initial super_admin setup completes.
-	completed, err := s.systemSetupComplete(ctx)
+	completed, err := s.repo.IsSystemSetupComplete(ctx)
 	if err != nil {
 		return SessionResult{}, err
 	}
@@ -1063,29 +1057,21 @@ func (s *Service) buildSessionResult(ctx context.Context, user *authdb.User, raw
 // CleanupWorker returns a background worker that prunes expired refresh tokens and stale login failures.
 func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context) {
 	return func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				deleted, refreshErr := s.repo.DeleteExpiredRefreshTokens(cleanupCtx)
-				guardDeleted, guardErr := s.loginGuard.CleanupContext(cleanupCtx)
-				cancel()
-				if refreshErr != nil {
-					s.log.WarnContext(ctx, "refresh token cleanup failed", slog.Any("error", refreshErr))
-				} else if deleted > 0 {
-					s.log.InfoContext(ctx, "pruned expired refresh tokens", slog.Int64("count", deleted))
-				}
-				if guardErr != nil {
-					s.log.WarnContext(ctx, "login failure guard cleanup failed", slog.Any("error", guardErr))
-				} else if guardDeleted > 0 {
-					s.log.InfoContext(ctx, "pruned stale login failure entries", slog.Int64("count", guardDeleted))
-				}
+		periodic.RunEvery(ctx, interval, func(ctx context.Context) {
+			cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			deleted, refreshErr := s.repo.DeleteExpiredRefreshTokens(cleanupCtx)
+			guardDeleted, guardErr := s.loginGuard.CleanupContext(cleanupCtx)
+			cancel()
+			if refreshErr != nil {
+				s.log.WarnContext(ctx, "refresh token cleanup failed", slog.Any("error", refreshErr))
+			} else if deleted > 0 {
+				s.log.InfoContext(ctx, "pruned expired refresh tokens", slog.Int64("count", deleted))
 			}
-		}
+			if guardErr != nil {
+				s.log.WarnContext(ctx, "login failure guard cleanup failed", slog.Any("error", guardErr))
+			} else if guardDeleted > 0 {
+				s.log.InfoContext(ctx, "pruned stale login failure entries", slog.Int64("count", guardDeleted))
+			}
+		})
 	}
 }

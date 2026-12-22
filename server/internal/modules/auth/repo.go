@@ -439,15 +439,6 @@ func (r *Repo) ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllAc
 	return rows, nil
 }
 
-// CountSuperAdminUsers returns the number of users assigned to the super_admin role.
-func (r *Repo) CountSuperAdminUsers(ctx context.Context) (int64, error) {
-	n, err := r.queries.CountSuperAdminUsers(ctx)
-	if err != nil {
-		return 0, database.MapError(err)
-	}
-	return n, nil
-}
-
 // IsSystemSetupComplete reports whether the one-time super_admin setup flag is set.
 func (r *Repo) IsSystemSetupComplete(ctx context.Context) (bool, error) {
 	completed, err := r.queries.GetSystemSetupComplete(ctx)

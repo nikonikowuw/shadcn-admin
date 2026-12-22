@@ -43,6 +43,8 @@ type stubAuthStore struct {
 	updatedPass     string
 	prevAvatarID    *uuid.UUID
 	updateAvatarErr error
+	loginFailures   map[string]int
+	loginLocked     map[string]bool
 }
 
 func (s *stubAuthStore) CreateUserWithIdentityAndRefreshToken(
@@ -179,6 +181,48 @@ func (s *stubAuthStore) DeleteExpiredRefreshTokens(_ context.Context) (int64, er
 	return 0, nil
 }
 
+func (s *stubAuthStore) IsSystemSetupComplete(_ context.Context) (bool, error) {
+	return s.superAdminCount > 0, nil
+}
+
+func (s *stubAuthStore) GetAuthzCacheVersion(_ context.Context) (int64, error) {
+	return 0, nil
+}
+
+func (s *stubAuthStore) IsUserActive(_ context.Context, _ uuid.UUID) (bool, error) {
+	return true, nil
+}
+
+func (s *stubAuthStore) BumpAuthzCacheVersion(_ context.Context) error {
+	return nil
+}
+
+func (s *stubAuthStore) IsLoginGuardLocked(_ context.Context, keyHash string) (bool, error) {
+	return s.loginLocked[keyHash], nil
+}
+
+func (s *stubAuthStore) RecordLoginGuardFailure(_ context.Context, keyHash string, policy LoginGuardPolicy, _ time.Duration) error {
+	if s.loginFailures == nil {
+		s.loginFailures = make(map[string]int)
+		s.loginLocked = make(map[string]bool)
+	}
+	s.loginFailures[keyHash]++
+	if s.loginFailures[keyHash] >= policy.MaxAttempts {
+		s.loginLocked[keyHash] = true
+	}
+	return nil
+}
+
+func (s *stubAuthStore) ResetLoginGuardFailures(_ context.Context, keyHash string) error {
+	delete(s.loginFailures, keyHash)
+	delete(s.loginLocked, keyHash)
+	return nil
+}
+
+func (s *stubAuthStore) DeleteStaleLoginGuardFailures(_ context.Context, _ time.Time) (int64, error) {
+	return 0, nil
+}
+
 func (s *stubAuthStore) ListUserRoleCodes(_ context.Context, _ uuid.UUID) ([]string, error) {
 	return []string{}, nil
 }
@@ -189,10 +233,6 @@ func (s *stubAuthStore) ListUserPermissions(_ context.Context, _ uuid.UUID) ([]a
 
 func (s *stubAuthStore) ListAllActivePermissions(_ context.Context) ([]authdb.ListAllActivePermissionsRow, error) {
 	return []authdb.ListAllActivePermissionsRow{}, nil
-}
-
-func (s *stubAuthStore) CountSuperAdminUsers(_ context.Context) (int64, error) {
-	return s.superAdminCount, nil
 }
 
 func (s *stubAuthStore) CreateSuperAdmin(_ context.Context, _ *authdb.CreateUserParams) (authdb.User, error) {

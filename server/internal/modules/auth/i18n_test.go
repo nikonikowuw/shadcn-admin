@@ -5,12 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/i18n"
 )
 
 func TestLocaleBundlesCoverAuthErrorCodes(t *testing.T) {
-	bundles, err := auth.LocaleBundles()
+	bundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestModuleCatalogTranslatesAuthCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := auth.LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

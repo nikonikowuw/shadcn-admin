@@ -13,7 +13,6 @@ import (
 	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog"
 	"tianshu/server/internal/modules/auth"
-	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/modules/dashboard"
 	"tianshu/server/internal/modules/mcp"
 	"tianshu/server/internal/modules/notification"
@@ -120,7 +119,7 @@ func wire(
 	storageSvc.WithDynamicLimits(policyAdapter.StorageLimits)
 	taskSvc.WithArtifactTTLReader(policyAdapter.TaskArtifactTTL)
 
-	oauthMgr, oauthErr := auth.NewOAuthManager(ctx, cfg.Auth.OAuth, oauthp.DefaultRegistry(), nil)
+	oauthMgr, oauthErr := auth.NewOAuthManager(ctx, cfg.Auth.OAuth, nil, nil)
 	if oauthErr != nil {
 		return nil, fmt.Errorf("init oauth manager: %w", oauthErr)
 	}

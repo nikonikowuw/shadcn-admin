@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
@@ -29,7 +30,7 @@ func newRefreshTestHandler(t *testing.T, store *stubAuthStore) http.HandlerFunc 
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -168,7 +169,7 @@ func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -208,7 +209,7 @@ func newSessionTestHandler(t *testing.T, store *stubAuthStore) (*Handler, *httpx
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -363,7 +364,7 @@ func TestHandlerAvatarUploadAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

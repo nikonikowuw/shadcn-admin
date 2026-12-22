@@ -39,20 +39,6 @@ func (q *Queries) BumpAuthzCacheVersion(ctx context.Context) error {
 	return err
 }
 
-const countSuperAdminUsers = `-- name: CountSuperAdminUsers :one
-SELECT COUNT(*) AS count
-FROM user_roles ur
-INNER JOIN roles r ON r.id = ur.role_id
-WHERE lower(r.code) = 'super_admin'
-`
-
-func (q *Queries) CountSuperAdminUsers(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countSuperAdminUsers)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createRefreshToken = `-- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, user_agent, ip_address)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
