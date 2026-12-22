@@ -11,6 +11,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: &pg_overrides
           - db_type: "uuid"
             go_type:
@@ -44,6 +45,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -57,6 +59,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -70,6 +73,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -83,6 +87,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -96,6 +101,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -109,6 +115,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -122,6 +129,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -135,6 +143,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -148,6 +157,7 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides
 
   - engine: "postgresql"
@@ -161,4 +171,5 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        omit_unused_structs: true
         overrides: *pg_overrides

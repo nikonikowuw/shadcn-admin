@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/apikey"
 	"tianshu/server/internal/modules/auth"
@@ -32,11 +31,6 @@ func scopesFromContext(ctx context.Context) ([]string, bool) {
 // APIKeyValidator validates raw personal API keys.
 type APIKeyValidator interface {
 	ValidateRawKey(ctx context.Context, rawKey string) (apikey.ValidatedKey, error)
-}
-
-// PermissionChecker verifies whether a user holds a given permission code.
-type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
 }
 
 // AuthenticateMCP accepts either a personal API key (sk_...) or a Bearer JWT.
@@ -101,7 +95,7 @@ func AuthenticateMCP(jwtMgr *security.JWTManager, keyValidator APIKeyValidator, 
 	}
 }
 
-func checkToolPermission(ctx context.Context, checker PermissionChecker, code string) error {
+func checkToolPermission(ctx context.Context, checker security.PermissionChecker, code string) error {
 	principal, ok := security.PrincipalFromContext(ctx)
 	if !ok {
 		return apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required")

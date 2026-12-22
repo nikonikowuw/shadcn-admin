@@ -1,25 +1,17 @@
 package dashboard
 
 import (
-	"context"
 	"net/http"
-
-	"github.com/google/uuid"
 
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/security"
 )
 
-// PermissionChecker verifies whether the authenticated user holds a permission code.
-type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
-}
-
 // Handler serves system overview aggregation HTTP endpoints.
 type Handler struct {
 	svc       *Service
-	perms     PermissionChecker
+	perms     security.PermissionChecker
 	res       *httpx.Responder
 	authMW    func(http.Handler) http.Handler
 	permAnyMW func(...string) func(http.Handler) http.Handler
@@ -28,7 +20,7 @@ type Handler struct {
 // NewHandler constructs a dashboard HTTP handler.
 func NewHandler(
 	svc *Service,
-	perms PermissionChecker,
+	perms security.PermissionChecker,
 	res *httpx.Responder,
 	authMW func(http.Handler) http.Handler,
 	permAnyMW func(...string) func(http.Handler) http.Handler,

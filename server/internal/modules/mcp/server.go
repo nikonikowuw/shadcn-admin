@@ -15,6 +15,7 @@ import (
 	"tianshu/server/internal/modules/role"
 	"tianshu/server/internal/modules/user"
 	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/security"
 )
 
 const (
@@ -44,7 +45,7 @@ type Deps struct {
 	Users     UserLister
 	Roles     RoleLister
 	AuditLogs AuditLogLister
-	Perms     PermissionChecker
+	Perms     security.PermissionChecker
 	Log       *slog.Logger
 }
 

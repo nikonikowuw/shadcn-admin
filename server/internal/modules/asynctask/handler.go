@@ -23,7 +23,7 @@ import (
 type Handler struct {
 	svc       *Service
 	broker    *Broker
-	perms     PermissionChecker
+	perms     security.PermissionChecker
 	res       *httpx.Responder
 	authMW    func(http.Handler) http.Handler
 	heartbeat time.Duration
@@ -34,7 +34,7 @@ type Handler struct {
 func NewHandler(
 	svc *Service,
 	broker *Broker,
-	perms PermissionChecker,
+	perms security.PermissionChecker,
 	res *httpx.Responder,
 	authMW func(http.Handler) http.Handler,
 	heartbeat time.Duration,

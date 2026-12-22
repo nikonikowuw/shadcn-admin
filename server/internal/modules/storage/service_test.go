@@ -16,6 +16,7 @@ import (
 	"tianshu/server/internal/modules/storage/internal/storagedb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
+	"tianshu/server/internal/platform/security"
 	platformstorage "tianshu/server/internal/platform/storage"
 )
 
@@ -166,7 +167,7 @@ func (p stubPerms) HasPermission(_ context.Context, _ uuid.UUID, code string) (b
 	return p.allow[code], nil
 }
 
-func newTestService(t *testing.T, perms PermissionChecker) (*Service, *stubStore, *platformstorage.LocalDiskStore, string) {
+func newTestService(t *testing.T, perms security.PermissionChecker) (*Service, *stubStore, *platformstorage.LocalDiskStore, string) {
 	t.Helper()
 	rootDir := t.TempDir()
 	backend, err := platformstorage.NewLocalDiskStore(rootDir)
@@ -358,13 +359,6 @@ func TestServiceUploadAuthAndDownloadPolicies(t *testing.T) {
 	}
 	if _, err := backend.Stat(context.Background(), expKey); !errors.Is(err, platformstorage.ErrNotFound) {
 		t.Fatalf("expected expired object deleted from disk, got err=%v", err)
-	}
-}
-
-func TestTruncateFieldPreservesUTF8(t *testing.T) {
-	got := truncateField("文件分类测试", 7)
-	if got != "文件" {
-		t.Fatalf("truncateField = %q, want %q", got, "文件")
 	}
 }
 

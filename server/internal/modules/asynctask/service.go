@@ -46,11 +46,6 @@ type RetrySpec struct {
 // RetryBuilder reconstructs River job arguments from stored async_tasks.params.
 type RetryBuilder func(ctx context.Context, taskID uuid.UUID, params json.RawMessage) (RetrySpec, error)
 
-// PermissionChecker checks RBAC permissions for the acting user.
-type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
-}
-
 // TerminalNotifier receives best-effort callbacks when a task reaches a terminal state.
 type TerminalNotifier interface {
 	NotifyTaskTerminal(ctx context.Context, userID, taskID uuid.UUID, taskType, title, status string, hasArtifact bool, errorCode string)

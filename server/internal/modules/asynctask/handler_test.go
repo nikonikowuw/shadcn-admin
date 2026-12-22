@@ -50,7 +50,7 @@ func (errNotExistArtifactStore) Stat(_ context.Context, _ string) (platformstora
 	return platformstorage.ObjectInfo{}, platformstorage.ErrNotFound
 }
 
-func newTestRouter(userID uuid.UUID, svc *Service, broker *Broker, perms PermissionChecker) *chi.Mux {
+func newTestRouter(userID uuid.UUID, svc *Service, broker *Broker, perms security.PermissionChecker) *chi.Mux {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	res := httpx.NewResponder(log, nil)
 	authMW := func(next http.Handler) http.Handler {
