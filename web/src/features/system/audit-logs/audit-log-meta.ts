@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import type { ColumnFiltersState } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
-import type { DateRange } from 'react-day-picker'
 
 export type AuditTab = 'operations' | 'logins'
 
@@ -56,7 +55,7 @@ export interface AuditLogsSearchParams {
  * half-open bounds [start_at, end_at).
  */
 export function toUtcHalfOpenRange(
-  range: AuditLogTimeRange | DateRange | undefined
+  range: AuditLogTimeRange | undefined
 ): AuditLogTimeRangeParams {
   if (!range?.from) {
     return {}

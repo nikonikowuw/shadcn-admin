@@ -224,9 +224,10 @@
       "presetToday": "Today",
       "presetLast7Days": "Last 7 days",
       "presetLast30Days": "Last 30 days",
+      "startDate": "Start date",
+      "endDate": "End date",
       "startTime": "Start time",
       "endTime": "End time",
-      "invalidTimeFormat": "Enter time in HH:mm or HH:mm:ss format (00:00:00–23:59:59).",
       "invalidTimeRange": "Start time must be earlier than or equal to end time.",
       "selectDateFirst": "Select a date before applying a custom time window.",
       "clearTimeRange": "Clear"

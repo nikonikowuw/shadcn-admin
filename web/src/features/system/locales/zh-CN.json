@@ -224,9 +224,10 @@
       "presetToday": "今天",
       "presetLast7Days": "近 7 天",
       "presetLast30Days": "近 30 天",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
       "startTime": "开始时间",
       "endTime": "结束时间",
-      "invalidTimeFormat": "请输入 HH:mm 或 HH:mm:ss 格式的时间（00:00:00–23:59:59）。",
       "invalidTimeRange": "开始时间不能晚于结束时间。",
       "selectDateFirst": "请先选择日期，再应用自定义时间段。",
       "clearTimeRange": "清空"
