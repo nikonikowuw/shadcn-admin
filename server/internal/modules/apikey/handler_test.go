@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
@@ -40,7 +41,7 @@ func TestHandlerRoutesAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	modBundles, err := LocaleBundles()
+	modBundles, err := modules.LocaleBundles("apikey")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

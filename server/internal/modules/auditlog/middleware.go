@@ -9,11 +9,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
+	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/logger"
 	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
@@ -126,7 +126,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				clientIP = ipResolver.ClientIP(r)
 			}
 			reqID := logger.RequestIDFromContext(ctx)
-			userAgent := truncateUTF8(r.UserAgent(), 512)
+			userAgent := httpx.TruncateUTF8(r.UserAgent(), 512)
 
 			var userID *uuid.UUID
 			var userRole string
@@ -154,12 +154,12 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				recorder.RecordLogin(ctx, &auditlogdb.InsertLoginLogParams{
 					RequestID:  reqID,
 					UserID:     userID,
-					Email:      truncateUTF8(email, 254),
+					Email:      httpx.TruncateUTF8(email, 254),
 					Event:      authEvent,
 					Status:     status,
 					ClientIp:   clientIP,
 					UserAgent:  userAgent,
-					FailReason: truncateUTF8(failReason, 512),
+					FailReason: httpx.TruncateUTF8(failReason, 512),
 					CreatedAt:  time.Now().UTC(),
 				})
 				return
@@ -184,7 +184,7 @@ func Middleware(recorder *Recorder, ipResolver *middleware.IPResolver, opts ...M
 				ClientIp:     clientIP,
 				UserAgent:    userAgent,
 				RequestBody:  sanitizeRequestBody(rawBody, bodyTruncated, forceRedactConfigValue),
-				ErrorMessage: truncateUTF8(errMsg, 512),
+				ErrorMessage: httpx.TruncateUTF8(errMsg, 512),
 				CreatedAt:    time.Now().UTC(),
 			})
 		})
@@ -400,7 +400,7 @@ func sanitizeRawQuery(rawQuery string, maxBytes int) string {
 			parsed[k] = []string{"[REDACTED]"}
 		}
 	}
-	return truncateUTF8(parsed.Encode(), maxBytes)
+	return httpx.TruncateUTF8(parsed.Encode(), maxBytes)
 }
 
 func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
@@ -418,7 +418,7 @@ func sanitizeRequestBody(raw []byte, truncated, redactConfigValue bool) string {
 			scrubConfigValues(payload)
 		}
 		if encoded, err := json.Marshal(payload); err == nil {
-			return truncateUTF8(string(encoded), maxStoredRequestBytes)
+			return httpx.TruncateUTF8(string(encoded), maxStoredRequestBytes)
 		}
 	}
 	// Never persist raw unparsable payloads (e.g. form-urlencoded or malformed JSON)
@@ -506,23 +506,6 @@ func extractUserIDFromResponse(raw []byte) *uuid.UUID {
 		return nil
 	}
 	return &id
-}
-
-func truncateUTF8(s string, maxBytes int) string {
-	if maxBytes <= 0 {
-		return ""
-	}
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "\ufffd")
-	}
-	if len(s) <= maxBytes {
-		return s
-	}
-	i := maxBytes
-	for i > 0 && !utf8.RuneStart(s[i]) {
-		i--
-	}
-	return s[:i]
 }
 
 func safeStatusCode(code int) int32 {

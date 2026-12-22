@@ -15,6 +15,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
+	"tianshu/server/internal/platform/periodic"
 	"tianshu/server/internal/platform/security"
 	platformstorage "tianshu/server/internal/platform/storage"
 )
@@ -454,17 +455,7 @@ func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context
 		interval = time.Hour
 	}
 	return func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.runGC(ctx)
-			}
-		}
+		periodic.RunEvery(ctx, interval, s.runGC)
 	}
 }
 

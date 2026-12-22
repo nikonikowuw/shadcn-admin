@@ -45,6 +45,10 @@ func (m *memoryStore) ListConfigs(_ context.Context, _, _ string) ([]ConfigDTO, 
 	return out, nil
 }
 
+func (m *memoryStore) WithConfigLock(_ context.Context, fn func(s Store) error) error {
+	return fn(m)
+}
+
 func (m *memoryStore) ListPublicConfigs(_ context.Context) ([]PublicConfigDTO, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1008,6 +1012,10 @@ func (f *failingUpdateStore) CreateConfig(ctx context.Context, arg *sysconfigdb.
 		return ConfigDTO{}, errors.New("simulated db failure")
 	}
 	return f.memoryStore.CreateConfig(ctx, arg)
+}
+
+func (f *failingUpdateStore) WithConfigLock(_ context.Context, fn func(s Store) error) error {
+	return fn(f)
 }
 
 func TestSiteLogoLifecycleDerivedPublicConfigAndGuards(t *testing.T) {

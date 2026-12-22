@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/i18n"
@@ -144,7 +145,7 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 	pool, dsn, userA, userB := testPoolAndUser(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	bundles, err := LocaleBundles()
+	bundles, err := modules.LocaleBundles("asynctask")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

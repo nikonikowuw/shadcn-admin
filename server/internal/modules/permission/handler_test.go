@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/permission/internal/permissiondb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
@@ -24,7 +25,7 @@ func newTestPermissionCatalog(t *testing.T) *i18n.Catalog {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("permission")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

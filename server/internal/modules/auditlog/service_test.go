@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
@@ -83,7 +84,7 @@ func newTestCatalog(t *testing.T) *i18n.Catalog {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	mod, err := LocaleBundles()
+	mod, err := modules.LocaleBundles("auditlog")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

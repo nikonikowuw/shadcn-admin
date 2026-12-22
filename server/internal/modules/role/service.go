@@ -20,6 +20,7 @@ type Store interface {
 	Delete(ctx context.Context, id uuid.UUID) (int64, error)
 	ListPermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
 	ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error)
+	ListPermissionCodesByIDs(ctx context.Context, ids []uuid.UUID) ([]string, error)
 	SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error
 }
 
@@ -202,22 +203,17 @@ func (s *Service) SetPermissionsForActor(ctx context.Context, actorID, id uuid.U
 			return err
 		}
 		if !slices.Contains(callerCodes, "*") {
-			lookup, ok := s.repo.(interface {
-				ListPermissionCodesByIDs(context.Context, []uuid.UUID) ([]string, error)
-			})
-			if ok {
-				targetCodes, lookupErr := lookup.ListPermissionCodesByIDs(ctx, permissionIDs)
-				if lookupErr != nil {
-					return lookupErr
-				}
-				allowed := make(map[string]struct{}, len(callerCodes))
-				for _, code := range callerCodes {
-					allowed[code] = struct{}{}
-				}
-				for _, code := range targetCodes {
-					if _, exists := allowed[code]; !exists {
-						return errPrivilegeEscalation()
-					}
+			targetCodes, lookupErr := s.repo.ListPermissionCodesByIDs(ctx, permissionIDs)
+			if lookupErr != nil {
+				return lookupErr
+			}
+			allowed := make(map[string]struct{}, len(callerCodes))
+			for _, code := range callerCodes {
+				allowed[code] = struct{}{}
+			}
+			for _, code := range targetCodes {
+				if _, exists := allowed[code]; !exists {
+					return errPrivilegeEscalation()
 				}
 			}
 		}

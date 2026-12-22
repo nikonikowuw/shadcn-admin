@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/apikey/internal/apikeydb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/i18n"
@@ -120,7 +121,7 @@ func TestServiceCreateValidationConflictAndI18n(t *testing.T) {
 	}
 
 	// Verify i18n bundles translate API_KEY_NAME_EXISTS in both locales.
-	bundles, err := LocaleBundles()
+	bundles, err := modules.LocaleBundles("apikey")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

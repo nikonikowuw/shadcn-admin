@@ -25,7 +25,7 @@ func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filenam
 	}
 
 	var prevFileID uuid.UUID
-	txErr := s.withConfigLock(ctx, func(store Store) error {
+	txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
 		switch {
 		case getErr == nil:
@@ -76,7 +76,7 @@ func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filenam
 // soft-deletes the previously active logo file, and invalidates the public config cache.
 func (s *Service) DeleteSiteLogo(ctx context.Context) (SiteLogoResponse, error) {
 	var prevFileID uuid.UUID
-	txErr := s.withConfigLock(ctx, func(store Store) error {
+	txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
 		if getErr != nil {
 			if apperr.HasCode(getErr, apperr.CodeNotFound) {

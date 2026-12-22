@@ -21,6 +21,7 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/periodic"
 	platformstorage "tianshu/server/internal/platform/storage"
 )
 
@@ -527,16 +528,7 @@ func (s *Service) authorizeTask(ctx context.Context, taskID, userID uuid.UUID, c
 // CleanupArtifactsWorker periodically removes expired artifact files from storage.
 func (s *Service) CleanupArtifactsWorker(interval time.Duration) func(ctx context.Context) {
 	return func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.cleanupExpiredArtifacts(ctx)
-			}
-		}
+		periodic.RunEvery(ctx, interval, s.cleanupExpiredArtifacts)
 	}
 }
 

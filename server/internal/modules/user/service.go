@@ -49,6 +49,7 @@ type Store interface {
 	DeleteReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, bool, error)
 	ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error
+	ContainsSuperAdminRole(ctx context.Context, roleIDs []uuid.UUID) (bool, error)
 }
 
 // Service implements user management business logic.
@@ -104,13 +105,7 @@ func (s *Service) ensureCanAssignRoles(ctx context.Context, actorID uuid.UUID, r
 	if s.isSuperAdminFn == nil || actorID == uuid.Nil || len(roleIDs) == 0 {
 		return nil
 	}
-	checker, ok := s.repo.(interface {
-		ContainsSuperAdminRole(context.Context, []uuid.UUID) (bool, error)
-	})
-	if !ok {
-		return nil
-	}
-	includesSuperAdmin, err := checker.ContainsSuperAdminRole(ctx, roleIDs)
+	includesSuperAdmin, err := s.repo.ContainsSuperAdminRole(ctx, roleIDs)
 	if err != nil {
 		return err
 	}

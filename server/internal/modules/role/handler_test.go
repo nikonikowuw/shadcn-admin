@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/internal/platform/i18n"
@@ -24,7 +25,7 @@ func newTestRoleCatalog(t *testing.T) *i18n.Catalog {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("role")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

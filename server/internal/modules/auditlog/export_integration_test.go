@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/config"
@@ -62,7 +63,7 @@ func TestIntegrationAuditLogCSVExport(t *testing.T) {
 		}
 	}
 
-	bundles, err := asynctask.LocaleBundles()
+	bundles, err := modules.LocaleBundles("asynctask")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

@@ -66,6 +66,10 @@ func (s *stubUserStore) SetRoles(_ context.Context, _ uuid.UUID, _ []uuid.UUID) 
 	return nil
 }
 
+func (s *stubUserStore) ContainsSuperAdminRole(_ context.Context, _ []uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func TestServiceResetPassword(t *testing.T) {
 	uid := uuid.New()
 

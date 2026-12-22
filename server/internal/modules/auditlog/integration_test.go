@@ -14,6 +14,7 @@ import (
 
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/database"
+	"tianshu/server/internal/platform/httpx"
 	"tianshu/server/migrations"
 )
 
@@ -56,7 +57,7 @@ func TestIntegrationRepoSearchEscapeUTF8AndPurge(t *testing.T) {
 	})
 
 	marker := "int-" + uuid.NewString()[:8]
-	utf8Msg := truncateUTF8(strings.Repeat("错", 300), 512)
+	utf8Msg := httpx.TruncateUTF8(strings.Repeat("错", 300), 512)
 
 	if err := repo.InsertOperationLog(ctx, &auditlogdb.InsertOperationLogParams{
 		ID:           percentOpID,

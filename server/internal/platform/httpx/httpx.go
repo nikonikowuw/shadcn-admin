@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/validator/v10"
@@ -237,4 +238,21 @@ func validateStruct(v any) error {
 		})
 	}
 	return apperr.ValidationFailed(details)
+}
+
+// TruncateUTF8 replaces invalid UTF-8 sequences and trims s to at most maxBytes
+// without splitting a multi-byte rune, preventing PostgreSQL encoding errors (22021).
+func TruncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	s = strings.ToValidUTF8(s, "\ufffd")
+	if len(s) <= maxBytes {
+		return s
+	}
+	i := maxBytes
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i]
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tianshu/server/internal/platform/database"
+	"tianshu/server/internal/platform/periodic"
 )
 
 const (
@@ -90,26 +91,18 @@ func (b *pgTokenBucketBackend) deleteStaleBuckets(ctx context.Context, batchSize
 // cleanupLoop deletes buckets untouched for longer than the refill horizon so
 // the shared table stays bounded by active client IPs.
 func (b *pgTokenBucketBackend) cleanupLoop(ctx context.Context) {
-	ticker := time.NewTicker(pgBucketCleanupInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
+	periodic.RunEvery(ctx, pgBucketCleanupInterval, func(ctx context.Context) {
+		cleanupCtx, cancel := context.WithTimeout(ctx, pgBucketCleanupTimeout)
+		deleted, err := database.DeleteInBatches(cleanupCtx, database.DefaultDeleteBatchSize, b.deleteStaleBuckets)
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil {
+				b.log.WarnContext(ctx, "prune stale rate limit buckets failed", slog.Any("error", err))
+			}
 			return
-		case <-ticker.C:
-			cleanupCtx, cancel := context.WithTimeout(ctx, pgBucketCleanupTimeout)
-			deleted, err := database.DeleteInBatches(cleanupCtx, database.DefaultDeleteBatchSize, b.deleteStaleBuckets)
-			cancel()
-			if err != nil {
-				if ctx.Err() == nil {
-					b.log.WarnContext(ctx, "prune stale rate limit buckets failed", slog.Any("error", err))
-				}
-				continue
-			}
-			if deleted > 0 {
-				b.log.DebugContext(ctx, "pruned stale rate limit buckets", slog.Int64("count", deleted))
-			}
 		}
-	}
+		if deleted > 0 {
+			b.log.DebugContext(ctx, "pruned stale rate limit buckets", slog.Int64("count", deleted))
+		}
+	})
 }

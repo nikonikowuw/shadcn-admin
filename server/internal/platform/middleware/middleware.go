@@ -21,6 +21,7 @@ import (
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/logger"
 	"tianshu/server/internal/platform/metrics"
+	"tianshu/server/internal/platform/periodic"
 )
 
 // HeaderRequestID is the standard HTTP header used to propagate request IDs.
@@ -362,20 +363,12 @@ func (b *memoryBackend) evictStaleLocked(cutoff time.Time) int {
 }
 
 func (b *memoryBackend) cleanupLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			cutoff := time.Now().Add(-memoryVisitorIdleTTL)
-			b.mu.Lock()
-			b.evictStaleLocked(cutoff)
-			b.mu.Unlock()
-		}
-	}
+	periodic.RunEvery(ctx, time.Minute, func(context.Context) {
+		cutoff := time.Now().Add(-memoryVisitorIdleTTL)
+		b.mu.Lock()
+		b.evictStaleLocked(cutoff)
+		b.mu.Unlock()
+	})
 }
 
 // RateLimiter enforces per-IP token bucket limits with the configured backend.

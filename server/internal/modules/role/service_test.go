@@ -126,6 +126,10 @@ func (s *stubRoleStore) ListActivePermissionIDs(_ context.Context) ([]uuid.UUID,
 	return s.activePermIDs, nil
 }
 
+func (s *stubRoleStore) ListPermissionCodesByIDs(_ context.Context, _ []uuid.UUID) ([]string, error) {
+	return nil, nil
+}
+
 func (s *stubRoleStore) SetPermissions(_ context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error {
 	if s.setPermsErr != nil {
 		return s.setPermsErr

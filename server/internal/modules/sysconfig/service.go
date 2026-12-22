@@ -33,6 +33,7 @@ type Store interface {
 	CreateDictItem(ctx context.Context, arg *sysconfigdb.CreateDictItemParams) (DictItemDTO, error)
 	UpdateDictItem(ctx context.Context, arg *sysconfigdb.UpdateDictItemParams) (DictItemDTO, error)
 	DeleteDictItem(ctx context.Context, id uuid.UUID) (int64, error)
+	WithConfigLock(ctx context.Context, fn func(s Store) error) error
 }
 
 // SiteLogoMeta holds safe metadata for the active custom site logo without opening its byte stream.
@@ -119,15 +120,4 @@ func (s *Service) GetConfigByKey(ctx context.Context, key string) (ConfigDTO, er
 		return ConfigDTO{}, err
 	}
 	return item, nil
-}
-
-type configLocker interface {
-	WithConfigLock(ctx context.Context, fn func(s Store) error) error
-}
-
-func (s *Service) withConfigLock(ctx context.Context, fn func(store Store) error) error {
-	if locker, ok := s.repo.(configLocker); ok {
-		return locker.WithConfigLock(ctx, fn)
-	}
-	return fn(s.repo)
 }
