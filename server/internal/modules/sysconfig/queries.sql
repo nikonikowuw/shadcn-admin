@@ -19,11 +19,6 @@ WHERE (sqlc.arg('group_name')::text = '' OR group_name = sqlc.arg('group_name'):
   )
 ORDER BY group_name ASC, config_key ASC;
 
--- name: ListConfigGroups :many
-SELECT DISTINCT group_name
-FROM sys_configs
-ORDER BY group_name ASC;
-
 -- name: ListPublicConfigs :many
 SELECT
   config_key,
@@ -110,11 +105,6 @@ RETURNING
   is_system,
   created_at,
   updated_at;
-
--- name: DeleteConfig :execrows
-DELETE FROM sys_configs
-WHERE id = $1
-  AND is_system = FALSE;
 
 -- name: ListDictTypes :many
 SELECT

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -43,19 +42,6 @@ func (m *memoryStore) ListConfigs(_ context.Context, _, _ string) ([]ConfigDTO, 
 	for _, c := range m.configs {
 		out = append(out, c)
 	}
-	return out, nil
-}
-
-func (m *memoryStore) ListConfigGroups(_ context.Context) ([]string, error) {
-	seen := make(map[string]struct{})
-	for _, c := range m.configs {
-		seen[c.GroupName] = struct{}{}
-	}
-	out := make([]string, 0, len(seen))
-	for g := range seen {
-		out = append(out, g)
-	}
-	sort.Strings(out)
 	return out, nil
 }
 
@@ -130,16 +116,6 @@ func (m *memoryStore) UpdateConfig(_ context.Context, arg *sysconfigdb.UpdateCon
 	c.IsPublic = arg.IsPublic
 	m.configs[arg.ID] = c
 	return c, nil
-}
-
-func (m *memoryStore) DeleteConfig(_ context.Context, id uuid.UUID) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.configs[id]; !ok {
-		return 0, nil
-	}
-	delete(m.configs, id)
-	return 1, nil
 }
 
 func (m *memoryStore) ListDictTypes(_ context.Context, _, _ string) ([]DictTypeDTO, error) {
@@ -324,14 +300,11 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	boolFalse := false
 	strPtr := func(s string) *string { return &s }
 
-	// System config allows value updates, blocks type change and deletion.
+	// System config allows value updates, blocks type change.
 	sysID := uuid.Must(uuid.NewV7())
 	store.configs[sysID] = ConfigDTO{ID: sysID, Key: "site.name", Value: "Tianshu", ValueType: ValueTypeString, GroupName: "general", Description: "Workspace name", IsPublic: true, IsSystem: true}
 	if _, immErr := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "123", ValueType: ValueTypeNumber}); !apperr.HasCode(immErr, CodeConfigSystemImmutable) {
 		t.Fatalf("expected system immutable on type change, got %v", immErr)
-	}
-	if delErr := svc.DeleteConfig(ctx, sysID); !apperr.HasCode(delErr, CodeConfigSystemImmutable) {
-		t.Fatalf("expected system immutable on delete, got %v", delErr)
 	}
 	// Partial PATCH omitting Description and IsPublic must preserve existing values.
 	partial, err := svc.UpdateConfig(ctx, sysID, &UpdateConfigRequest{Value: "Acme Console", ValueType: ValueTypeString})
@@ -456,15 +429,6 @@ func TestConfigValidationAndSystemGuards(t *testing.T) {
 	_, etagAfter, err := svc.ListPublicConfigsCached(ctx)
 	if err != nil || etagAfter == etagBefore || store.pubQueries != queriesAfterFirst+1 {
 		t.Fatalf("expected cache invalidation and new ETag after update: queries=%d->%d etagBefore=%q etagAfter=%q err=%v", queriesAfterFirst, store.pubQueries, etagBefore, etagAfter, err)
-	}
-
-	// DeleteConfig detects concurrent is_system flip on atomic SQL guard rejection.
-	cfgFlipStore := &configSystemFlipRaceStore{memoryStore: newMemoryStore()}
-	cfgFlipID := uuid.Must(uuid.NewV7())
-	cfgFlipStore.configs[cfgFlipID] = ConfigDTO{ID: cfgFlipID, Key: "custom.flip", Value: "v", ValueType: ValueTypeString, GroupName: "general"}
-	cfgFlipSvc := NewService(cfgFlipStore)
-	if flipErr := cfgFlipSvc.DeleteConfig(ctx, cfgFlipID); !apperr.HasCode(flipErr, CodeConfigSystemImmutable) {
-		t.Fatalf("expected concurrent is_system reject on DeleteConfig, got %v", flipErr)
 	}
 
 	// Weak ETag comparison per RFC 9110.
@@ -629,17 +593,6 @@ func TestDictGuardsAndActiveLookup(t *testing.T) {
 	if flipErr := flipSvc.DeleteDictItem(ctx, flipItemID); !apperr.HasCode(flipErr, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected concurrent is_system reject on DeleteDictItem, got %v", flipErr)
 	}
-}
-
-type configSystemFlipRaceStore struct {
-	*memoryStore
-}
-
-func (s *configSystemFlipRaceStore) DeleteConfig(_ context.Context, id uuid.UUID) (int64, error) {
-	c := s.configs[id]
-	c.IsSystem = true
-	s.configs[id] = c
-	return 0, nil
 }
 
 type dictParentDeleteRaceStore struct {

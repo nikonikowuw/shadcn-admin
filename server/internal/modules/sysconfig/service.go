@@ -15,13 +15,11 @@ import (
 // Store defines the persistence contract required by Service.
 type Store interface {
 	ListConfigs(ctx context.Context, group, search string) ([]ConfigDTO, error)
-	ListConfigGroups(ctx context.Context) ([]string, error)
 	ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error)
 	GetConfigByID(ctx context.Context, id uuid.UUID) (ConfigDTO, error)
 	GetConfigByKey(ctx context.Context, key string) (ConfigDTO, error)
 	CreateConfig(ctx context.Context, arg *sysconfigdb.CreateConfigParams) (ConfigDTO, error)
 	UpdateConfig(ctx context.Context, arg *sysconfigdb.UpdateConfigParams) (ConfigDTO, error)
-	DeleteConfig(ctx context.Context, id uuid.UUID) (int64, error)
 
 	ListDictTypes(ctx context.Context, search, status string) ([]DictTypeDTO, error)
 	GetDictTypeByID(ctx context.Context, id uuid.UUID) (DictTypeDTO, error)

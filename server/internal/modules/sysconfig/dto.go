@@ -56,11 +56,6 @@ type PublicConfigListResponse struct {
 	Items []PublicConfigDTO `json:"items"`
 }
 
-// ConfigGroupListResponse wraps distinct config group names in a named JSON object.
-type ConfigGroupListResponse struct {
-	Items []string `json:"items"`
-}
-
 // DictTypeListResponse wraps dictionary types in a named JSON object.
 type DictTypeListResponse struct {
 	Items []DictTypeDTO `json:"items"`

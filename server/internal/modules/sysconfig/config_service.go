@@ -64,11 +64,6 @@ func (s *Service) ListConfigs(ctx context.Context, group, search string) ([]Conf
 	return s.repo.ListConfigs(ctx, keyTrimLower(group), strings.TrimSpace(search))
 }
 
-// ListConfigGroups returns all distinct parameter group names.
-func (s *Service) ListConfigGroups(ctx context.Context) ([]string, error) {
-	return s.repo.ListConfigGroups(ctx)
-}
-
 // CreateConfig validates and creates a new dynamic parameter.
 func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (ConfigDTO, error) {
 	key := strings.TrimSpace(req.Key)
@@ -348,33 +343,6 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 
 	s.invalidateCache()
 	return results, nil
-}
-
-// DeleteConfig deletes a non-system parameter.
-func (s *Service) DeleteConfig(ctx context.Context, id uuid.UUID) error {
-	existing, err := s.repo.GetConfigByID(ctx, id)
-	if err != nil {
-		if apperr.HasCode(err, apperr.CodeNotFound) {
-			return errConfigNotFound()
-		}
-		return err
-	}
-	if existing.IsSystem {
-		return errConfigSystemImmutable()
-	}
-	n, err := s.repo.DeleteConfig(ctx, id)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		// Distinguish concurrent deletion from a concurrent is_system flip.
-		if current, getErr := s.repo.GetConfigByID(ctx, id); getErr == nil && current.IsSystem {
-			return errConfigSystemImmutable()
-		}
-		return errConfigNotFound()
-	}
-	s.invalidateCache()
-	return nil
 }
 
 func validateKnownConfigValue(key, valueType, normalizedValue string) (string, error) {

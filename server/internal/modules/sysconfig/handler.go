@@ -183,19 +183,6 @@ func (h *Handler) DeleteSiteLogo(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// ListConfigGroups handles GET /api/v1/configs/groups.
-func (h *Handler) ListConfigGroups(w http.ResponseWriter, r *http.Request) error {
-	groups, err := h.svc.ListConfigGroups(r.Context())
-	if err != nil {
-		return err
-	}
-	if groups == nil {
-		groups = []string{}
-	}
-	httpx.OK(w, ConfigGroupListResponse{Items: groups})
-	return nil
-}
-
 func etagMatches(ifNoneMatch, etag string) bool {
 	if ifNoneMatch == "" || etag == "" {
 		return false
@@ -270,19 +257,6 @@ func (h *Handler) BatchUpsertConfigs(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	httpx.OK(w, ConfigListResponse{Items: items})
-	return nil
-}
-
-// DeleteConfig handles DELETE /api/v1/configs/{id}.
-func (h *Handler) DeleteConfig(w http.ResponseWriter, r *http.Request) error {
-	id, err := parseUUIDParam(r, "id")
-	if err != nil {
-		return err
-	}
-	if err := h.svc.DeleteConfig(r.Context(), id); err != nil {
-		return err
-	}
-	httpx.NoContent(w)
 	return nil
 }
 

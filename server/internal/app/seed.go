@@ -137,7 +137,6 @@ func ensureBasePermissions(ctx context.Context, tx pgx.Tx) error {
 		{code: "config:read", parent: "system:configs", name: "View Parameters", permType: "button", sortOrder: 1},
 		{code: "config:create", parent: "system:configs", name: "Create Parameter", permType: "button", sortOrder: 2},
 		{code: "config:update", parent: "system:configs", name: "Update Parameter", permType: "button", sortOrder: 3},
-		{code: "config:delete", parent: "system:configs", name: "Delete Parameter", permType: "button", sortOrder: 4},
 		{code: "system:dicts", parent: "config", name: "Data Dictionaries", permType: "menu", path: "/system/dicts", icon: "BookText", sortOrder: 20},
 		{code: "dict:read", parent: "system:dicts", name: "View Dictionaries", permType: "button", sortOrder: 1},
 		{code: "dict:create", parent: "system:dicts", name: "Create Dictionary", permType: "button", sortOrder: 2},

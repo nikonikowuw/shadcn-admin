@@ -11,13 +11,11 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(h.authMW)
 			r.With(h.permMW("config:read")).Get("/", h.res.Wrap(h.ListConfigs))
-			r.With(h.permMW("config:read")).Get("/groups", h.res.Wrap(h.ListConfigGroups))
 			r.With(h.permMW("config:create")).Post("/", h.res.Wrap(h.CreateConfig))
 			r.With(h.permMW("config:update")).Put("/batch", h.res.Wrap(h.BatchUpsertConfigs))
 			r.With(h.permMW("config:update")).Post("/site-logo", h.res.Wrap(h.UploadSiteLogo))
 			r.With(h.permMW("config:update")).Delete("/site-logo", h.res.Wrap(h.DeleteSiteLogo))
 			r.With(h.permMW("config:update")).Patch("/{id}", h.res.Wrap(h.UpdateConfig))
-			r.With(h.permMW("config:delete")).Delete("/{id}", h.res.Wrap(h.DeleteConfig))
 		})
 	})
 
