@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { useSyncExternalStore } from 'react'
 import {
   apiRequest,
   clearAuthSession,
@@ -33,84 +33,111 @@ interface AuthState {
   }
 }
 
-export const useAuthStore = create<AuthState>()((set) => ({
+const listeners = new Set<() => void>()
+
+function setUser(user: AuthUser | null) {
+  state = { auth: { ...state.auth, user } }
+  for (const listener of listeners) {
+    listener()
+  }
+}
+
+function applySession(data: AuthResponse): AuthUser {
+  setAuthSession({ accessToken: data.access_token, user: data.user })
+  // Drop any cached server state from the previous account before switching users.
+  queryClient.clear()
+  resetSessionExpiredGuard()
+  setUser(data.user)
+  return data.user
+}
+
+function reset() {
+  clearAuthSession()
+  queryClient.clear()
+  setUser(null)
+}
+
+async function login(input: { email: string; password: string }) {
+  const data = await apiRequest<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRefresh: true,
+  })
+  return applySession(data)
+}
+
+async function register(input: {
+  email: string
+  password: string
+  display_name: string
+}) {
+  const data = await apiRequest<AuthResponse>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    skipAuthRefresh: true,
+  })
+  return applySession(data)
+}
+
+async function logout() {
+  try {
+    await apiRequest<void>('/auth/logout', {
+      method: 'POST',
+      skipAuthRefresh: true,
+    })
+  } catch {
+    // Ignore backend logout errors and always clear local session
+  } finally {
+    reset()
+  }
+}
+
+async function fetchMe() {
+  // /auth/refresh already returns the authenticated user, avoiding an extra /auth/me round-trip.
+  const session = await refreshSession()
+  if (!session || !session.user) {
+    setClientAccessToken(null)
+    setUser(null)
+    return null
+  }
+  resetSessionExpiredGuard()
+  setUser(session.user)
+  return session.user
+}
+
+let state: AuthState = {
   auth: {
     user: null,
-    setUser: (user) =>
-      set((state) => ({ ...state, auth: { ...state.auth, user } })),
-    reset: () => {
-      clearAuthSession()
-      queryClient.clear()
-      set((state) => ({
-        ...state,
-        auth: { ...state.auth, user: null },
-      }))
-    },
-    login: async (input) => {
-      const data = await apiRequest<AuthResponse>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify(input),
-        skipAuthRefresh: true,
-      })
-      setAuthSession({ accessToken: data.access_token, user: data.user })
-      // Drop any cached server state from the previous account before switching users.
-      queryClient.clear()
-      resetSessionExpiredGuard()
-      set((state) => ({
-        ...state,
-        auth: { ...state.auth, user: data.user },
-      }))
-      return data.user
-    },
-    register: async (input) => {
-      const data = await apiRequest<AuthResponse>('/auth/register', {
-        method: 'POST',
-        body: JSON.stringify(input),
-        skipAuthRefresh: true,
-      })
-      setAuthSession({ accessToken: data.access_token, user: data.user })
-      queryClient.clear()
-      resetSessionExpiredGuard()
-      set((state) => ({
-        ...state,
-        auth: { ...state.auth, user: data.user },
-      }))
-      return data.user
-    },
-    logout: async () => {
-      try {
-        await apiRequest<void>('/auth/logout', {
-          method: 'POST',
-          skipAuthRefresh: true,
-        })
-      } catch {
-        // Ignore backend logout errors and always clear local session
-      } finally {
-        clearAuthSession()
-        queryClient.clear()
-        set((state) => ({
-          ...state,
-          auth: { ...state.auth, user: null },
-        }))
-      }
-    },
-    fetchMe: async () => {
-      // /auth/refresh already returns the authenticated user, avoiding an extra /auth/me round-trip.
-      const session = await refreshSession()
-      if (!session || !session.user) {
-        setClientAccessToken(null)
-        set((state) => ({
-          ...state,
-          auth: { ...state.auth, user: null },
-        }))
-        return null
-      }
-      resetSessionExpiredGuard()
-      set((state) => ({
-        ...state,
-        auth: { ...state.auth, user: session.user },
-      }))
-      return session.user
-    },
+    setUser,
+    reset,
+    login,
+    register,
+    logout,
+    fetchMe,
   },
-}))
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function getState(): AuthState {
+  return state
+}
+
+function useAuthStoreImpl(): AuthState
+function useAuthStoreImpl<T>(selector: (state: AuthState) => T): T
+function useAuthStoreImpl<T>(
+  selector?: (state: AuthState) => T
+): AuthState | T {
+  return useSyncExternalStore(
+    subscribe,
+    () => (selector ? selector(state) : state),
+    () => (selector ? selector(state) : state)
+  )
+}
+
+export const useAuthStore = Object.assign(useAuthStoreImpl, { getState })
