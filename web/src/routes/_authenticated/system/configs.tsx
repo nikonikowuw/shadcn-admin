@@ -20,7 +20,7 @@ function SystemConfigsRoute() {
     (nextTab: ConfigsTab) => {
       if (tab === nextTab) return
       void navigate({
-        search: nextTab === 'parameters' ? {} : { tab: nextTab },
+        search: nextTab === 'branding' ? {} : { tab: nextTab },
         replace: true,
       })
     },

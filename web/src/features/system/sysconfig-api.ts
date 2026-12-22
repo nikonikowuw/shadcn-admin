@@ -34,11 +34,6 @@ interface SiteLogoResponse {
   logo_url: string
 }
 
-export const MANAGED_SITE_LOGO_KEYS = new Set([
-  'site.logo_file_id',
-  'site.logo_url',
-])
-
 export interface DictTypeItem {
   id: string
   code: string
@@ -72,128 +67,6 @@ interface DictLookupItem {
   sort_order: number
 }
 
-export const STRICT_NUMBER_PATTERN =
-  /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
-
-const SENSITIVE_SINGLE_SEGMENTS = new Set([
-  'secret',
-  'secrets',
-  'token',
-  'tokens',
-  'apikey',
-  'apikeys',
-  'secretkey',
-  'secretkeys',
-  'accesskey',
-  'accesskeys',
-  'signingkey',
-  'signingkeys',
-  'masterkey',
-  'masterkeys',
-  'encryptionkey',
-  'encryptionkeys',
-  'authkey',
-  'authkeys',
-  'webhooksecret',
-  'webhooksecrets',
-  'sshkey',
-  'sshkeys',
-  'bearer',
-  'passphrase',
-  'dsn',
-  'connstring',
-  'connectionstring',
-  'databaseurl',
-  'dburl',
-  'redisurl',
-  'credential',
-  'credentials',
-  'jwt',
-  'privatekey',
-  'privatekeys',
-  'clientsecret',
-  'clientsecrets',
-])
-
-const SENSITIVE_PAIR_SEGMENTS = new Set([
-  'api:key',
-  'api:keys',
-  'private:key',
-  'private:keys',
-  'access:key',
-  'access:keys',
-  'secret:key',
-  'secret:keys',
-  'client:secret',
-  'client:secrets',
-  'signing:key',
-  'signing:keys',
-  'master:key',
-  'master:keys',
-  'encryption:key',
-  'encryption:keys',
-  'auth:key',
-  'auth:keys',
-  'webhook:secret',
-  'webhook:secrets',
-  'ssh:key',
-  'ssh:keys',
-  'conn:string',
-  'connection:string',
-  'database:url',
-  'db:url',
-  'redis:url',
-])
-
-const PASSWORD_SEGMENTS = new Set(['password', 'passwords', 'passwd', 'pwd'])
-const PASSWORD_POLICY_QUALIFIERS = new Set([
-  'min',
-  'max',
-  'length',
-  'policy',
-  'ttl',
-  'expire',
-  'expiry',
-  'age',
-  'history',
-  'complexity',
-  'rules',
-])
-const PASSWORD_VALUE_QUALIFIERS = new Set([
-  'default',
-  'value',
-  'raw',
-  'hash',
-  'plain',
-])
-
-// Mirrors server/internal/modules/sysconfig.IsSensitiveKey so UI warnings match backend enforcement.
-export function isSensitiveConfigKey(key: string): boolean {
-  const trimmed = key.trim()
-  if (!trimmed) return false
-  const parts = trimmed
-    .replace(/([a-z0-9])([A-Z])/g, '$1.$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1.$2')
-    .toLowerCase()
-    .split(/[._\-:]+/)
-    .filter(Boolean)
-  if (parts.length === 0) return false
-  let hasPassword = false
-  let hasPolicyQualifier = false
-  let hasValueQualifier = false
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    if (SENSITIVE_SINGLE_SEGMENTS.has(part)) return true
-    if (i + 1 < parts.length) {
-      if (SENSITIVE_PAIR_SEGMENTS.has(`${part}:${parts[i + 1]}`)) return true
-    }
-    if (PASSWORD_SEGMENTS.has(part)) hasPassword = true
-    if (PASSWORD_POLICY_QUALIFIERS.has(part)) hasPolicyQualifier = true
-    if (PASSWORD_VALUE_QUALIFIERS.has(part)) hasValueQualifier = true
-  }
-  return hasPassword && (!hasPolicyQualifier || hasValueQualifier)
-}
-
 export const sysconfigApi = {
   // System Parameters
   listConfigs: (params?: { group?: string; search?: string }) => {
@@ -205,8 +78,6 @@ export const sysconfigApi = {
       `/configs${qs ? `?${qs}` : ''}`
     ).then((res) => res.items)
   },
-  listConfigGroups: () =>
-    apiRequest<{ items: string[] }>('/configs/groups').then((res) => res.items),
   listPublicConfigs: () =>
     apiRequest<{ items: PublicSysConfigItem[] }>('/configs/public', {
       skipAuthRefresh: true,
@@ -251,8 +122,6 @@ export const sysconfigApi = {
       method: 'PUT',
       body: JSON.stringify({ items }),
     }).then((res) => res.items),
-  deleteConfig: (id: string) =>
-    apiRequest<void>(`/configs/${id}`, { method: 'DELETE' }),
   uploadSiteLogo: (file: File) => {
     const form = new FormData()
     form.append('file', file)

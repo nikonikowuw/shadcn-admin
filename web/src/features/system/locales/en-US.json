@@ -303,53 +303,15 @@
   },
   "configs": {
     "title": "System Parameters",
-    "description": "Manage dynamic key-value runtime parameters, feature flags, and public site settings.",
+    "description": "Configure site branding, security and operational policies, and sign-in providers with live updates.",
     "tabs": {
-      "parameters": "Parameters",
       "branding": "Site Branding",
       "policies": "Policies",
       "auth": "Auth & OAuth"
     },
-    "newConfig": "New Parameter",
-    "searchPlaceholder": "Search by key or description...",
-    "empty": "No system parameters found.",
     "loadError": "Failed to load system parameters.",
     "retry": "Retry",
-    "sensitiveValueMasked": "Sensitive value hidden",
-    "showValue": "Show value",
-    "hideValue": "Hide value",
-    "key": "Key",
-    "value": "Value",
-    "type": "Type",
-    "group": "Group",
-    "configDescription": "Description",
-    "visibility": "Visibility",
-    "public": "Public",
-    "internal": "Internal",
-    "systemBadge": "System",
-    "createTitle": "Create Parameter",
-    "createDescription": "Define a dynamic runtime key using lowercase dot notation (e.g. group.name).",
-    "editTitle": "Edit Parameter",
-    "editDescription": "Update parameter value, group, or visibility. Changes take effect immediately.",
-    "keyPlaceholder": "e.g. feature.export_enabled",
-    "descriptionPlaceholder": "Briefly explain what this parameter controls...",
-    "groupPlaceholder": "general",
-    "isPublicLabel": "Expose via public endpoint (/configs/public)",
-    "sensitivePublicBlocked": "Sensitive keys cannot be exposed publicly and their values are redacted in audit logs.",
-    "systemTypeLocked": "System parameters cannot be deleted or change type.",
-    "boolTrue": "Enabled (true)",
-    "boolFalse": "Disabled (false)",
-    "jsonHint": "Enter valid JSON text.",
-    "confirmDelete": "Delete parameter {{key}}?",
-    "created": "Parameter created",
     "updated": "Parameter updated",
-    "deleted": "Parameter deleted",
-    "types": {
-      "string": "String",
-      "number": "Number",
-      "boolean": "Boolean",
-      "json": "JSON"
-    },
     "branding": {
       "logoTitle": "Site Logo",
       "logoDescription": "Customize the brand icon shown on the sign-in screen, sidebar, and browser favicon without rebuilding.",
@@ -375,11 +337,7 @@
       "nameSaved": "Site name updated"
     },
     "validation": {
-      "keyRequired": "Please enter a parameter key.",
-      "keyInvalid": "Use letters, numbers, '.', '_', or '-' only (2-100 chars).",
-      "numberInvalid": "Please enter a valid finite decimal number.",
-      "passwordMinLengthRange": "Password minimum length must be an integer between 8 and 72.",
-      "jsonInvalid": "Please enter valid JSON."
+      "passwordMinLengthRange": "Password minimum length must be an integer between 8 and 72."
     }
   },
   "policies": {
@@ -388,14 +346,26 @@
     "noChanges": "No changes to save",
     "loadingNotice": "Loading current policy values...",
     "loadError": "Failed to load policy values. Please retry before saving.",
+    "units": {
+      "chars": "chars",
+      "times": "attempts",
+      "hours": "hrs",
+      "seconds": "sec",
+      "days": "days"
+    },
     "security": {
       "title": "Security Policy",
       "description": "Configure password strength rules, login failure lockout thresholds, email domain allowlist, and session lifetime.",
       "passwordMinLength": "Password Min Length (8-72)",
+      "passwordMinLengthDesc": "Minimum number of characters required for registration, password changes, and resets.",
       "loginMaxAttempts": "Max Failed Logins (3-20)",
+      "loginMaxAttemptsDesc": "Consecutive failed sign-in attempts before temporary account lockout is triggered.",
       "refreshTTLHours": "Refresh Session TTL (hours)",
+      "refreshTTLHoursDesc": "Maximum lifetime of a signed-in session before the user must re-authenticate.",
       "loginLockBaseSeconds": "Initial Lockout (seconds)",
+      "loginLockBaseSecondsDesc": "Initial lockout duration after hitting the threshold; subsequent failures back off exponentially.",
       "loginLockMaxSeconds": "Max Lockout (seconds)",
+      "loginLockMaxSecondsDesc": "Upper cap for a single exponential backoff lockout window.",
       "complexityTitle": "Password Complexity Requirements",
       "requireUppercase": "Uppercase letter",
       "requireLowercase": "Lowercase letter",
@@ -414,15 +384,21 @@
       "title": "Storage & Async Task Policy",
       "description": "Adjust upload size limits and expiration windows for exported files and task artifacts without restarting.",
       "maxUploadMiB": "Max Upload Size (MiB)",
+      "maxUploadMiBDesc": "Maximum file size allowed for general uploads.",
       "maxAvatarMiB": "Max Avatar Size (MiB)",
+      "maxAvatarMiBDesc": "Size limit for user avatars and the site logo. Cannot exceed max upload size.",
       "exportTTLHours": "Export File TTL (hours)",
-      "artifactTTLHours": "Task Artifact TTL (hours)"
+      "exportTTLHoursDesc": "How long generated export files remain downloadable before automatic cleanup.",
+      "artifactTTLHours": "Task Artifact TTL (hours)",
+      "artifactTTLHoursDesc": "Default retention duration for background async task artifacts."
     },
     "retention": {
       "title": "Data Retention Policy",
       "description": "Control how long append-only audit logs and personal notifications are kept by background cleanup workers.",
       "auditLogDays": "Audit Log Retention (days, min 30)",
-      "notificationDays": "Notification Retention (days, min 7)"
+      "auditLogDaysDesc": "Login and operation audit records older than this window are purged by scheduled cleanup.",
+      "notificationDays": "Notification Retention (days, min 7)",
+      "notificationDaysDesc": "Personal in-app notifications older than this window are removed automatically."
     },
     "validation": {
       "domainInvalid": "Enter an explicit valid domain (e.g. example.com), no wildcards.",

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { usePermission } from '@/components/use-permission'
 import {
@@ -247,9 +248,17 @@ export function PolicySettings({
           )}
         </div>
       ) : configsLoading ? (
-        <p className='rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground'>
-          {t('system.policies.loadingNotice')}
-        </p>
+        <div
+          aria-busy='true'
+          aria-label={t('system.policies.loadingNotice')}
+          className='flex items-center justify-between gap-4 rounded-md border bg-muted/30 px-4 py-3'
+        >
+          <div className='space-y-2'>
+            <Skeleton className='h-4 w-48' />
+            <Skeleton className='h-3 w-72 max-w-full' />
+          </div>
+          <Skeleton className='h-9 w-28 shrink-0' />
+        </div>
       ) : null}
 
       <SecurityPolicyCard
@@ -269,6 +278,46 @@ export function PolicySettings({
         canUpdate={canUpdate && !configsBlocked}
         onSaved={invalidate}
       />
+    </div>
+  )
+}
+
+function SettingRow({
+  htmlFor,
+  label,
+  description,
+  unit,
+  error,
+  children,
+}: {
+  htmlFor: string
+  label: string
+  description: string
+  unit?: string
+  error?: { id: string; message?: string }
+  children: React.ReactNode
+}) {
+  return (
+    <div className='flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6'>
+      <div className='min-w-0 flex-1 space-y-1'>
+        <Label htmlFor={htmlFor} className='text-sm font-medium'>
+          {label}
+        </Label>
+        <p className='text-sm leading-relaxed text-muted-foreground'>
+          {description}
+        </p>
+      </div>
+      <div className='flex shrink-0 flex-col gap-1.5 sm:w-52'>
+        <div className='flex items-center gap-2'>
+          {children}
+          {unit ? (
+            <span className='shrink-0 text-sm text-muted-foreground'>
+              {unit}
+            </span>
+          ) : null}
+        </div>
+        {error ? <FieldError id={error.id} message={error.message} /> : null}
+      </div>
     </div>
   )
 }
@@ -579,11 +628,14 @@ function SecurityPolicyCard({
           )}
         </CardHeader>
         <CardContent className='space-y-6'>
-          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-pw-min'>
-                {t('system.policies.security.passwordMinLength')}
-              </Label>
+          <div className='divide-y'>
+            <SettingRow
+              htmlFor='policy-pw-min'
+              label={t('system.policies.security.passwordMinLength')}
+              description={t('system.policies.security.passwordMinLengthDesc')}
+              unit={t('system.policies.units.chars')}
+              error={{ id: 'policy-pw-min-error', message: errors.minLen }}
+            >
               <Input
                 id='policy-pw-min'
                 type='number'
@@ -597,13 +649,19 @@ function SecurityPolicyCard({
                 }
                 onChange={(e) => updateField('minLen', e.target.value)}
                 onBlur={() => handleBlur('minLen')}
+                className='tabular-nums'
               />
-              <FieldError id='policy-pw-min-error' message={errors.minLen} />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-login-attempts'>
-                {t('system.policies.security.loginMaxAttempts')}
-              </Label>
+            </SettingRow>
+            <SettingRow
+              htmlFor='policy-login-attempts'
+              label={t('system.policies.security.loginMaxAttempts')}
+              description={t('system.policies.security.loginMaxAttemptsDesc')}
+              unit={t('system.policies.units.times')}
+              error={{
+                id: 'policy-login-attempts-error',
+                message: errors.maxAttempts,
+              }}
+            >
               <Input
                 id='policy-login-attempts'
                 type='number'
@@ -617,16 +675,19 @@ function SecurityPolicyCard({
                 }
                 onChange={(e) => updateField('maxAttempts', e.target.value)}
                 onBlur={() => handleBlur('maxAttempts')}
+                className='tabular-nums'
               />
-              <FieldError
-                id='policy-login-attempts-error'
-                message={errors.maxAttempts}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-refresh-ttl'>
-                {t('system.policies.security.refreshTTLHours')}
-              </Label>
+            </SettingRow>
+            <SettingRow
+              htmlFor='policy-refresh-ttl'
+              label={t('system.policies.security.refreshTTLHours')}
+              description={t('system.policies.security.refreshTTLHoursDesc')}
+              unit={t('system.policies.units.hours')}
+              error={{
+                id: 'policy-refresh-ttl-error',
+                message: errors.refreshHours,
+              }}
+            >
               <Input
                 id='policy-refresh-ttl'
                 type='number'
@@ -640,16 +701,18 @@ function SecurityPolicyCard({
                 }
                 onChange={(e) => updateField('refreshHours', e.target.value)}
                 onBlur={() => handleBlur('refreshHours')}
+                className='tabular-nums'
               />
-              <FieldError
-                id='policy-refresh-ttl-error'
-                message={errors.refreshHours}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-lock-base'>
-                {t('system.policies.security.loginLockBaseSeconds')}
-              </Label>
+            </SettingRow>
+            <SettingRow
+              htmlFor='policy-lock-base'
+              label={t('system.policies.security.loginLockBaseSeconds')}
+              description={t(
+                'system.policies.security.loginLockBaseSecondsDesc'
+              )}
+              unit={t('system.policies.units.seconds')}
+              error={{ id: 'policy-lock-base-error', message: errors.lockBase }}
+            >
               <Input
                 id='policy-lock-base'
                 type='number'
@@ -663,16 +726,18 @@ function SecurityPolicyCard({
                 }
                 onChange={(e) => updateField('lockBase', e.target.value)}
                 onBlur={() => handleBlur('lockBase')}
+                className='tabular-nums'
               />
-              <FieldError
-                id='policy-lock-base-error'
-                message={errors.lockBase}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-lock-max'>
-                {t('system.policies.security.loginLockMaxSeconds')}
-              </Label>
+            </SettingRow>
+            <SettingRow
+              htmlFor='policy-lock-max'
+              label={t('system.policies.security.loginLockMaxSeconds')}
+              description={t(
+                'system.policies.security.loginLockMaxSecondsDesc'
+              )}
+              unit={t('system.policies.units.seconds')}
+              error={{ id: 'policy-lock-max-error', message: errors.lockMax }}
+            >
               <Input
                 id='policy-lock-max'
                 type='number'
@@ -686,13 +751,15 @@ function SecurityPolicyCard({
                 }
                 onChange={(e) => updateField('lockMax', e.target.value)}
                 onBlur={() => handleBlur('lockMax')}
+                className='tabular-nums'
               />
-              <FieldError id='policy-lock-max-error' message={errors.lockMax} />
-            </div>
+            </SettingRow>
           </div>
 
-          <div className='space-y-3'>
-            <Label>{t('system.policies.security.complexityTitle')}</Label>
+          <div className='space-y-3 border-t pt-6'>
+            <Label className='text-sm font-medium'>
+              {t('system.policies.security.complexityTitle')}
+            </Label>
             <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
               {[
                 {
@@ -723,7 +790,7 @@ function SecurityPolicyCard({
               ].map((item) => (
                 <div
                   key={item.id}
-                  className='flex items-center justify-between gap-2 rounded-md border px-3 py-2.5'
+                  className='flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3.5 py-2.5 transition-colors hover:bg-muted/40'
                 >
                   <Label
                     htmlFor={item.id}
@@ -742,7 +809,7 @@ function SecurityPolicyCard({
             </div>
           </div>
 
-          <div className='space-y-2.5'>
+          <div className='space-y-2.5 border-t pt-6'>
             <div>
               <Label htmlFor='policy-domain-input'>
                 {t('system.policies.security.allowedEmailDomains')}
@@ -1059,11 +1126,17 @@ function StorageTaskPolicyCard({
             </CardAction>
           )}
         </CardHeader>
-        <CardContent className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-max-upload'>
-              {t('system.policies.storage.maxUploadMiB')}
-            </Label>
+        <CardContent className='divide-y'>
+          <SettingRow
+            htmlFor='policy-max-upload'
+            label={t('system.policies.storage.maxUploadMiB')}
+            description={t('system.policies.storage.maxUploadMiBDesc')}
+            unit='MiB'
+            error={{
+              id: 'policy-max-upload-error',
+              message: errors.maxUploadMiB,
+            }}
+          >
             <Input
               id='policy-max-upload'
               type='number'
@@ -1078,16 +1151,19 @@ function StorageTaskPolicyCard({
               }
               onChange={(e) => updateField('maxUploadMiB', e.target.value)}
               onBlur={() => handleBlur('maxUploadMiB')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-max-upload-error'
-              message={errors.maxUploadMiB}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-max-avatar'>
-              {t('system.policies.storage.maxAvatarMiB')}
-            </Label>
+          </SettingRow>
+          <SettingRow
+            htmlFor='policy-max-avatar'
+            label={t('system.policies.storage.maxAvatarMiB')}
+            description={t('system.policies.storage.maxAvatarMiBDesc')}
+            unit='MiB'
+            error={{
+              id: 'policy-max-avatar-error',
+              message: errors.maxAvatarMiB,
+            }}
+          >
             <Input
               id='policy-max-avatar'
               type='number'
@@ -1102,16 +1178,19 @@ function StorageTaskPolicyCard({
               }
               onChange={(e) => updateField('maxAvatarMiB', e.target.value)}
               onBlur={() => handleBlur('maxAvatarMiB')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-max-avatar-error'
-              message={errors.maxAvatarMiB}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-export-ttl'>
-              {t('system.policies.storage.exportTTLHours')}
-            </Label>
+          </SettingRow>
+          <SettingRow
+            htmlFor='policy-export-ttl'
+            label={t('system.policies.storage.exportTTLHours')}
+            description={t('system.policies.storage.exportTTLHoursDesc')}
+            unit={t('system.policies.units.hours')}
+            error={{
+              id: 'policy-export-ttl-error',
+              message: errors.exportTTLHours,
+            }}
+          >
             <Input
               id='policy-export-ttl'
               type='number'
@@ -1125,16 +1204,19 @@ function StorageTaskPolicyCard({
               }
               onChange={(e) => updateField('exportTTLHours', e.target.value)}
               onBlur={() => handleBlur('exportTTLHours')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-export-ttl-error'
-              message={errors.exportTTLHours}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-artifact-ttl'>
-              {t('system.policies.storage.artifactTTLHours')}
-            </Label>
+          </SettingRow>
+          <SettingRow
+            htmlFor='policy-artifact-ttl'
+            label={t('system.policies.storage.artifactTTLHours')}
+            description={t('system.policies.storage.artifactTTLHoursDesc')}
+            unit={t('system.policies.units.hours')}
+            error={{
+              id: 'policy-artifact-ttl-error',
+              message: errors.artifactTTLHours,
+            }}
+          >
             <Input
               id='policy-artifact-ttl'
               type='number'
@@ -1150,12 +1232,9 @@ function StorageTaskPolicyCard({
               }
               onChange={(e) => updateField('artifactTTLHours', e.target.value)}
               onBlur={() => handleBlur('artifactTTLHours')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-artifact-ttl-error'
-              message={errors.artifactTTLHours}
-            />
-          </div>
+          </SettingRow>
         </CardContent>
       </form>
     </Card>
@@ -1287,11 +1366,17 @@ function RetentionPolicyCard({
             </CardAction>
           )}
         </CardHeader>
-        <CardContent className='grid gap-4 sm:grid-cols-2'>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-audit-days'>
-              {t('system.policies.retention.auditLogDays')}
-            </Label>
+        <CardContent className='divide-y'>
+          <SettingRow
+            htmlFor='policy-audit-days'
+            label={t('system.policies.retention.auditLogDays')}
+            description={t('system.policies.retention.auditLogDaysDesc')}
+            unit={t('system.policies.units.days')}
+            error={{
+              id: 'policy-audit-days-error',
+              message: errors.auditDays,
+            }}
+          >
             <Input
               id='policy-audit-days'
               type='number'
@@ -1305,16 +1390,19 @@ function RetentionPolicyCard({
               }
               onChange={(e) => updateField('auditDays', e.target.value)}
               onBlur={() => handleBlur('auditDays')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-audit-days-error'
-              message={errors.auditDays}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-notif-days'>
-              {t('system.policies.retention.notificationDays')}
-            </Label>
+          </SettingRow>
+          <SettingRow
+            htmlFor='policy-notif-days'
+            label={t('system.policies.retention.notificationDays')}
+            description={t('system.policies.retention.notificationDaysDesc')}
+            unit={t('system.policies.units.days')}
+            error={{
+              id: 'policy-notif-days-error',
+              message: errors.notifDays,
+            }}
+          >
             <Input
               id='policy-notif-days'
               type='number'
@@ -1328,12 +1416,9 @@ function RetentionPolicyCard({
               }
               onChange={(e) => updateField('notifDays', e.target.value)}
               onBlur={() => handleBlur('notifDays')}
+              className='tabular-nums'
             />
-            <FieldError
-              id='policy-notif-days-error'
-              message={errors.notifDays}
-            />
-          </div>
+          </SettingRow>
         </CardContent>
       </form>
     </Card>
