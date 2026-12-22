@@ -25,12 +25,6 @@ export function formatDateTime(value: string | Date): string {
   }).format(date)
 }
 
-export function formatShortMonth(date: Date): string {
-  return new Intl.DateTimeFormat(getActiveLocale(), { month: 'short' }).format(
-    date
-  )
-}
-
 export function formatShortDate(date: Date): string {
   return new Intl.DateTimeFormat(getActiveLocale(), {
     month: '2-digit',
