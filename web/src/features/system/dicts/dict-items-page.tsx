@@ -34,6 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -58,8 +59,11 @@ import { ForbiddenError } from '@/features/errors/forbidden'
 import { sysconfigApi, type DictItem } from '../sysconfig-api'
 import { DictItemDialog } from './components/dict-dialogs'
 import {
+  DICT_COLOR_BADGE_CLASSES,
   DICT_COLOR_DOT_CLASSES,
   STATUS_FILTER_VALUES,
+  dictStatusBadgeClass,
+  dictStatusDotClass,
   matchesDictStatusFilter,
 } from './table-utils'
 
@@ -110,20 +114,28 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
           : ''
         return (
           <div className='flex items-center gap-2'>
-            {row.original.color && (
-              <>
+            {row.original.color ? (
+              <Badge
+                variant='outline'
+                title={colorLabel}
+                className={cn(
+                  'gap-1.5 whitespace-nowrap',
+                  DICT_COLOR_BADGE_CLASSES[row.original.color]
+                )}
+              >
                 <span
                   aria-hidden='true'
-                  title={colorLabel}
                   className={cn(
-                    'h-2.5 w-2.5 shrink-0 rounded-full',
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
                     DICT_COLOR_DOT_CLASSES[row.original.color]
                   )}
                 />
+                <span>{row.original.label}</span>
                 <span className='sr-only'>{colorLabel}</span>
-              </>
+              </Badge>
+            ) : (
+              <span className='font-medium'>{row.original.label}</span>
             )}
-            <span className='font-medium'>{row.original.label}</span>
             {row.original.is_system && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.dicts.systemBadge')}
@@ -144,7 +156,9 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
         />
       ),
       cell: ({ row }) => (
-        <code className='font-mono text-xs'>{row.original.value}</code>
+        <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs'>
+          {row.original.value}
+        </code>
       ),
     },
     {
@@ -173,8 +187,19 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
       filterFn: matchesDictStatusFilter,
       cell: ({ row }) => (
         <Badge
-          variant={row.original.status === 'active' ? 'default' : 'secondary'}
+          variant='outline'
+          className={cn(
+            'gap-1.5 whitespace-nowrap',
+            dictStatusBadgeClass(row.original.status)
+          )}
         >
+          <span
+            aria-hidden='true'
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
+              dictStatusDotClass(row.original.status)
+            )}
+          />
           {t(`system.common.${row.original.status}`)}
         </Badge>
       ),
@@ -210,7 +235,10 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <Button variant='ghost' className='h-8 w-8 p-0'>
-                        <MoreHorizontal className='h-4 w-4' />
+                        <MoreHorizontal
+                          aria-hidden='true'
+                          className='h-4 w-4'
+                        />
                         <span className='sr-only'>
                           {t('system.common.actions')}
                         </span>
@@ -219,7 +247,7 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                     <DropdownMenuContent align='end' className='w-[160px]'>
                       {canUpdate ? (
                         <DropdownMenuItem onClick={() => setEditItem(item)}>
-                          <Pencil className='mr-2 h-4 w-4' />
+                          <Pencil aria-hidden='true' className='me-2 h-4 w-4' />
                           {t('system.common.edit')}
                         </DropdownMenuItem>
                       ) : null}
@@ -230,7 +258,10 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                             className='text-destructive focus:text-destructive'
                             onClick={() => setDeleteItem(item)}
                           >
-                            <Trash2 className='mr-2 h-4 w-4' />
+                            <Trash2
+                              aria-hidden='true'
+                              className='me-2 h-4 w-4'
+                            />
                             {t('system.common.delete')}
                           </DropdownMenuItem>
                         </>
@@ -360,8 +391,19 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
         </nav>
 
         {typesQuery.isLoading ? (
-          <div className='flex h-24 items-center justify-center text-sm text-muted-foreground'>
-            {t('system.common.loading')}
+          <div
+            aria-busy='true'
+            aria-label={t('system.common.loading')}
+            className='space-y-4'
+          >
+            <div className='flex items-end justify-between gap-2'>
+              <div className='space-y-2'>
+                <Skeleton className='h-7 w-40' />
+                <Skeleton className='h-4 w-64 max-w-full' />
+              </div>
+              <Skeleton className='h-9 w-28 shrink-0' />
+            </div>
+            <Skeleton className='h-48 w-full rounded-md' />
           </div>
         ) : typesQuery.isError ? (
           <div className='flex h-24 flex-col items-center justify-center gap-2'>
@@ -401,18 +443,22 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                     </Badge>
                   )}
                 </div>
-                <p className='mt-1 text-sm text-muted-foreground'>
-                  <code className='font-mono'>{dictType.code}</code>
-                  {dictType.description ? ` · ${dictType.description}` : ''}
+                <p className='mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground'>
+                  <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground'>
+                    {dictType.code}
+                  </code>
+                  {dictType.description ? (
+                    <>
+                      <span aria-hidden='true'>·</span>
+                      <span>{dictType.description}</span>
+                    </>
+                  ) : null}
                 </p>
               </div>
               <PermissionGuard code='dict:create'>
-                <Button
-                  onClick={() => setCreateOpen(true)}
-                  className='space-x-1'
-                >
+                <Button onClick={() => setCreateOpen(true)} className='gap-1'>
                   <span>{t('system.dicts.newItem')}</span>
-                  <Plus size={18} />
+                  <Plus size={18} aria-hidden='true' />
                 </Button>
               </PermissionGuard>
             </div>
@@ -453,14 +499,30 @@ export function SystemDictItemsPage({ typeId }: { typeId: string }) {
                 </TableHeader>
                 <TableBody>
                   {itemsQuery.isLoading ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={itemColumns.length}
-                        className='h-24 text-center'
-                      >
-                        {t('system.common.loading')}
-                      </TableCell>
-                    </TableRow>
+                    Array.from({ length: 4 }).map((_, i) => (
+                      <TableRow key={i} aria-busy='true'>
+                        <TableCell className='ps-2.5'>
+                          <Skeleton className='h-5 w-20 rounded-md' />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className='h-5 w-24 rounded' />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className='h-4 w-8' />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className='h-5 w-14 rounded-md' />
+                        </TableCell>
+                        <TableCell>
+                          <Skeleton className='h-4 w-32' />
+                        </TableCell>
+                        {hasItemActions && (
+                          <TableCell>
+                            <Skeleton className='ms-auto h-8 w-8 rounded-md' />
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    ))
                   ) : itemsQuery.isError ? (
                     <TableRow>
                       <TableCell
