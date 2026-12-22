@@ -33,12 +33,22 @@ function detectInitialLocale(): AppLocale {
   return 'zh-CN'
 }
 
+const initialLocale = detectInitialLocale()
+
+function syncDocumentLang(locale: AppLocale) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale
+  }
+}
+
+syncDocumentLang(initialLocale)
+
 void i18n.use(initReactI18next).init({
   resources: {
     'en-US': { translation: buildResources(enUS, 'en-US') },
     'zh-CN': { translation: buildResources(zhCN, 'zh-CN') },
   },
-  lng: detectInitialLocale(),
+  lng: initialLocale,
   fallbackLng: 'en-US',
   interpolation: {
     escapeValue: false,
@@ -53,6 +63,7 @@ export async function setAppLocale(locale: AppLocale): Promise<void> {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, locale)
   }
+  syncDocumentLang(locale)
   await i18n.changeLanguage(locale)
 }
 

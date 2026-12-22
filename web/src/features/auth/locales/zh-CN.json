@@ -3,6 +3,7 @@
   "signInDesc": "输入您的邮箱和密码以登录您的账号。",
   "noAccount": "还没有账号？",
   "signUpLink": "立即注册",
+  "forgotPasswordHint": "忘记密码？请联系系统管理员重置。",
   "signUpTitle": "创建账号",
   "signUpDesc": "输入以下信息以创建新账号。",
   "registrationDisabledTitle": "暂未开放注册",

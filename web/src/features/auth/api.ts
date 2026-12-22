@@ -89,12 +89,13 @@ export function sanitizeRedirectPath(redirectTo?: string): string {
 /**
  * Map backend VALIDATION_FAILED field details onto react-hook-form fields without
  * firing a duplicate global toast; fall back to handleServerError otherwise.
+ * Returns the localized form-level error message when delegated to handleServerError.
  */
 export function handleAuthFormError<T extends FieldValues>(
   err: unknown,
   setError: UseFormSetError<T>,
   fieldMap: Record<string, Path<T>>
-) {
+): string | null {
   if (isApiError(err) && err.code === 'VALIDATION_FAILED') {
     const fieldErrors = err.getFieldErrors()
     let applied = false
@@ -108,9 +109,9 @@ export function handleAuthFormError<T extends FieldValues>(
       applied = true
     }
     if (applied) {
-      return
+      return null
     }
   }
 
-  handleServerError(err)
+  return handleServerError(err)
 }

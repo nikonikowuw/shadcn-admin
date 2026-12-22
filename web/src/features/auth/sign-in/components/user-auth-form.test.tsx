@@ -70,7 +70,11 @@ describe('UserAuthForm', () => {
 
     it('renders fields and submit button without dead OAuth buttons', async () => {
       await expect.element(emailInput).toBeInTheDocument()
+      await expect.element(emailInput).not.toHaveAttribute('aria-describedby')
       await expect.element(passwordInput).toBeInTheDocument()
+      await expect
+        .element(passwordInput)
+        .not.toHaveAttribute('aria-describedby')
       await expect.element(signInButton).toBeInTheDocument()
       await expect
         .element(screen.getByRole('button', { name: /GitHub/i }))
@@ -149,6 +153,9 @@ describe('UserAuthForm', () => {
           }
         )
       )
+      await expect
+        .element(screen.getByRole('alert'))
+        .toHaveTextContent('Invalid email or password')
     })
   })
 

@@ -2,7 +2,7 @@ import i18n from '@/i18n'
 import { toast } from 'sonner'
 import { isApiError } from '@/lib/api-client'
 
-export function handleServerError(error: unknown) {
+export function handleServerError(error: unknown): string {
   if (import.meta.env.DEV) {
     // eslint-disable-next-line no-console
     console.log(error)
@@ -49,8 +49,9 @@ export function handleServerError(error: unknown) {
         defaultValue: `Request ID: ${requestId}`,
       }),
     })
-    return
+    return errMsg
   }
 
   toast.error(errMsg, { id: toastId })
+  return errMsg
 }

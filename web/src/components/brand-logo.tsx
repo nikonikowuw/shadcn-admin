@@ -33,7 +33,7 @@ export function BrandLogo({
         'flex shrink-0 items-center justify-center overflow-hidden rounded-lg',
         showCustomImage
           ? 'bg-background/90 p-1 ring-1 ring-border/70'
-          : 'bg-slate-900 text-amber-300',
+          : 'bg-slate-900 text-amber-300 dark:bg-slate-800',
         className
       )}
     >

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import { AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
 import {
   Card,
@@ -25,23 +25,22 @@ export function SignIn() {
   })
   const safeRedirect = sanitizeRedirectPath(redirect)
   const shownOAuthErrorRef = useRef<string | null>(null)
+  const [persistedOAuthError, setPersistedOAuthError] = useState<string | null>(
+    null
+  )
 
   useEffect(() => {
     if (!oauthError || shownOAuthErrorRef.current === oauthError) {
       return
     }
     shownOAuthErrorRef.current = oauthError
-    toast.error(
-      t(`auth.oauth.errors.${oauthError}`, {
-        defaultValue: t('auth.oauth.errors.AUTH_OAUTH_FAILED'),
-      })
-    )
+    setPersistedOAuthError(oauthError)
     void navigate({
       to: '/sign-in',
       search: redirect ? { redirect } : {},
       replace: true,
     })
-  }, [navigate, oauthError, redirect, t])
+  }, [navigate, oauthError, redirect])
 
   useAuthPageGuard({
     redirectWhenInitialized: false,
@@ -64,12 +63,28 @@ export function SignIn() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {persistedOAuthError && (
+            <div
+              role='alert'
+              className='mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive'
+            >
+              <AlertCircle
+                aria-hidden='true'
+                className='mt-0.5 size-4 shrink-0'
+              />
+              <span>
+                {t(`auth.oauth.errors.${persistedOAuthError}`, {
+                  defaultValue: t('auth.oauth.errors.AUTH_OAUTH_FAILED'),
+                })}
+              </span>
+            </div>
+          )}
           <UserAuthForm redirectTo={redirect} />
           <OAuthButtons redirectTo={redirect} />
         </CardContent>
-        {registrationEnabled && (
-          <CardFooter className='justify-center border-t border-border/60 pt-5 text-sm text-muted-foreground'>
-            <p className='text-center'>
+        <CardFooter className='flex-col gap-2 border-t border-border/60 pt-5 text-center text-sm text-muted-foreground'>
+          {registrationEnabled && (
+            <p>
               {t('auth.noAccount')}{' '}
               <Link
                 to='/sign-up'
@@ -78,8 +93,11 @@ export function SignIn() {
                 {t('auth.signUpLink')}
               </Link>
             </p>
-          </CardFooter>
-        )}
+          )}
+          <p className='text-xs text-muted-foreground'>
+            {t('auth.forgotPasswordHint')}
+          </p>
+        </CardFooter>
       </Card>
     </AuthLayout>
   )
