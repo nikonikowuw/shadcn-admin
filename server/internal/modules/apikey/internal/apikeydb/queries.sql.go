@@ -22,21 +22,24 @@ INSERT INTO api_keys (
     key_hash,
     scopes,
     expires_at
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
 )
+SELECT $1, u.id, $2, $3, $4,
+       $5, $6, $7
+FROM users u
+WHERE u.id = $8 AND u.status = 'active'
+FOR NO KEY UPDATE OF u
 RETURNING id, user_id, name, key_prefix, key_suffix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at
 `
 
 type CreateAPIKeyParams struct {
 	ID        uuid.UUID  `json:"id"`
-	UserID    uuid.UUID  `json:"user_id"`
 	Name      string     `json:"name"`
 	KeyPrefix string     `json:"key_prefix"`
 	KeySuffix string     `json:"key_suffix"`
 	KeyHash   string     `json:"key_hash"`
 	Scopes    []string   `json:"scopes"`
 	ExpiresAt *time.Time `json:"expires_at"`
+	UserID    uuid.UUID  `json:"user_id"`
 }
 
 type CreateAPIKeyRow struct {
@@ -56,13 +59,13 @@ type CreateAPIKeyRow struct {
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error) {
 	row := q.db.QueryRow(ctx, createAPIKey,
 		arg.ID,
-		arg.UserID,
 		arg.Name,
 		arg.KeyPrefix,
 		arg.KeySuffix,
 		arg.KeyHash,
 		arg.Scopes,
 		arg.ExpiresAt,
+		arg.UserID,
 	)
 	var i CreateAPIKeyRow
 	err := row.Scan(

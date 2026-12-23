@@ -4,8 +4,10 @@ package apikey
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -126,12 +128,29 @@ func TestIntegrationDisabledUserBlocksAndRevokesAPIKeys(t *testing.T) {
 		t.Fatalf("expected active user's key to validate, got %v", err)
 	}
 
-	// Disabling user blocks key validation immediately at query/service layer.
-	if _, err := pool.Exec(ctx, "UPDATE users SET status = 'disabled' WHERE id = $1", userID); err != nil {
+	// An issuance already in flight must wait for the same user row lock as disable.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin disable: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "UPDATE users SET status = 'disabled' WHERE id = $1", userID); err != nil {
 		t.Fatalf("disable user: %v", err)
+	}
+	request := CreateRequest{Name: "Late MCP key", Scopes: []string{"item:read"}}
+	issuance, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if _, err := svc.Create(issuance, userID, []string{"item:read"}, request); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("concurrent issuance did not wait for disable: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit disable: %v", err)
 	}
 	if _, err := svc.ValidateRawKey(ctx, created.RawKey); err == nil {
 		t.Fatal("expected disabled user's key to fail validation")
+	}
+	if _, err := svc.Create(ctx, userID, []string{"item:read"}, request); !isAppErrCode(err, CodeUnauthorized) {
+		t.Fatalf("key creation must reject a now-disabled owner: %v", err)
 	}
 
 	// Revoking keys on disable ensures key stays permanently revoked even if re-enabled.

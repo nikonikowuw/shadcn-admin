@@ -19,6 +19,7 @@ type countingPermStore struct {
 	mu        sync.Mutex
 	roleCalls int
 	permCalls int
+	version   int64
 	roles     []string
 	perms     []string
 }
@@ -43,16 +44,24 @@ func (s *countingPermStore) ListUserPermissions(_ context.Context, _ uuid.UUID) 
 	return rows, nil
 }
 
+func (s *countingPermStore) GetAuthzCacheVersion(context.Context) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.version, nil
+}
+
 func (s *countingPermStore) setPerms(perms ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.perms = perms
+	s.version++
 }
 
 func (s *countingPermStore) setRoles(roles ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.roles = roles
+	s.version++
 }
 
 func (s *countingPermStore) calls() (roleCalls, permCalls int) {
@@ -91,7 +100,6 @@ func TestPermissionCacheServesAndInvalidates(t *testing.T) {
 
 	// Global invalidation after a role/permission mutation forces a fresh load.
 	store.setPerms("user:read", "user:delete")
-	svc.InvalidateAllPermissions(ctx)
 	if allowed, err := svc.HasPermission(ctx, userID, "user:delete"); err != nil || !allowed {
 		t.Fatalf("expected reloaded permissions to allow user:delete, got %v err=%v", allowed, err)
 	}
@@ -99,21 +107,17 @@ func TestPermissionCacheServesAndInvalidates(t *testing.T) {
 		t.Fatalf("expected reload after global invalidation, got roles=%d perms=%d", roleCalls, permCalls)
 	}
 
-	// Per-user invalidation after role reassignment reloads only for that user.
+	// A shared version change reloads cached permissions even if the previous read was recent.
 	store.setPerms("role:read")
-	if invErr := svc.InvalidateUserPermissions(ctx, userID); invErr != nil {
-		t.Fatalf("InvalidateUserPermissions: %v", invErr)
-	}
 	if allowed, err := svc.HasPermission(ctx, userID, "user:delete"); err != nil || allowed {
 		t.Fatalf("expected assignment change to revoke user:delete, got %v err=%v", allowed, err)
 	}
 	if roleCalls, permCalls := store.calls(); roleCalls != 3 || permCalls != 3 {
-		t.Fatalf("expected single-user reload, got roles=%d perms=%d", roleCalls, permCalls)
+		t.Fatalf("expected reload for another version change, got roles=%d perms=%d", roleCalls, permCalls)
 	}
 
 	// Super admin bypasses permission lookups entirely after reload.
 	store.setRoles("super_admin")
-	svc.InvalidateAllPermissions(ctx)
 	if allowed, err := svc.HasPermission(ctx, userID, "anything:at-all"); err != nil || !allowed {
 		t.Fatalf("expected super_admin bypass, got %v err=%v", allowed, err)
 	}
@@ -147,7 +151,6 @@ func TestPermissionCacheListCodesSorted(t *testing.T) {
 	}
 
 	store.setRoles("super_admin")
-	svc.InvalidateAllPermissions(ctx)
 	codes, err = svc.ListUserPermissionCodes(ctx, userID)
 	if err != nil || len(codes) != 1 || codes[0] != "*" {
 		t.Fatalf("expected super_admin [\"*\"], got %v err=%v", codes, err)

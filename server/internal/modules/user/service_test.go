@@ -69,39 +69,29 @@ func (s *stubUserStore) SetRoles(_ context.Context, _ uuid.UUID, _ []uuid.UUID) 
 func TestServiceResetPassword(t *testing.T) {
 	uid := uuid.New()
 
-	// Missing user maps to 404 USER_NOT_FOUND without hashing or invoking hooks.
+	// Missing user maps to 404 USER_NOT_FOUND without hashing.
 	missingStore := &stubUserStore{getErr: apperr.NotFound(apperr.CodeNotFound, "not found")}
 	svc := NewService(missingStore)
-	var hookCalled bool
-	svc.WithPasswordResetHooks(func(_ context.Context, _ uuid.UUID) error {
-		hookCalled = true
-		return nil
-	})
 	err := svc.ResetPassword(context.Background(), uuid.New(), uid, ResetPasswordRequest{NewPassword: "StrongPass!1"})
 	appErr, ok := apperr.As(err)
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
 	}
-	if missingStore.updatedHash != "" || hookCalled {
-		t.Fatal("missing user must not update password or trigger reset hooks")
+	if missingStore.updatedHash != "" {
+		t.Fatal("missing user must not update password")
 	}
 
-	// Valid user updates argon2id password hash and invokes passwordResetHooks.
+	// Valid user updates argon2id password hash.
 	store := &stubUserStore{
 		userByID:   userdb.GetUserByIDRow{ID: uid, Email: "target@example.com", Status: StatusActive},
 		updateRows: 1,
 	}
 	svc = NewService(store)
-	var hookedUserID uuid.UUID
-	svc.WithPasswordResetHooks(func(_ context.Context, id uuid.UUID) error {
-		hookedUserID = id
-		return nil
-	})
 	if resetErr := svc.ResetPassword(context.Background(), uuid.New(), uid, ResetPasswordRequest{NewPassword: "ResetPass!99"}); resetErr != nil {
 		t.Fatalf("ResetPassword failed: %v", resetErr)
 	}
-	if store.updatedUserID != uid || hookedUserID != uid {
-		t.Fatalf("expected update and hook for %s, got update=%s hook=%s", uid, store.updatedUserID, hookedUserID)
+	if store.updatedUserID != uid {
+		t.Fatalf("expected update for %s, got %s", uid, store.updatedUserID)
 	}
 	valid, err := security.VerifyPassword("ResetPass!99", store.updatedHash)
 	if err != nil || !valid {
@@ -145,17 +135,12 @@ func TestServiceRevokeSessions(t *testing.T) {
 	}
 }
 
-func TestServiceDeleteHooks(t *testing.T) {
+func TestServiceDeleteAvatarCleanup(t *testing.T) {
 	uid := uuid.New()
 	avatarID := uuid.New()
 
 	missingSvc := NewService(&stubUserStore{deleted: false, deleteAvatarID: &avatarID})
-	var called bool
 	var cleanedAvatar uuid.UUID
-	missingSvc.WithDeleteHooks(func(_ context.Context, _ uuid.UUID) error {
-		called = true
-		return nil
-	})
 	missingSvc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
 		cleanedAvatar = id
 	})
@@ -164,24 +149,16 @@ func TestServiceDeleteHooks(t *testing.T) {
 	if !ok || appErr.HTTPStatus != http.StatusNotFound || appErr.Code != CodeNotFound {
 		t.Fatalf("expected 404 %s, got %v", CodeNotFound, err)
 	}
-	if called || cleanedAvatar != uuid.Nil {
-		t.Fatal("missing user must not trigger delete or avatar cleanup hooks")
+	if cleanedAvatar != uuid.Nil {
+		t.Fatal("missing user must not trigger avatar cleanup")
 	}
 
 	svc := NewService(&stubUserStore{deleted: true, deleteAvatarID: &avatarID})
-	var hookedUserID uuid.UUID
-	svc.WithDeleteHooks(func(_ context.Context, id uuid.UUID) error {
-		hookedUserID = id
-		return nil
-	})
 	svc.WithAvatarDeleteHook(func(_ context.Context, id uuid.UUID) {
 		cleanedAvatar = id
 	})
 	if err := svc.Delete(context.Background(), uuid.New(), uid); err != nil {
 		t.Fatalf("Delete failed: %v", err)
-	}
-	if hookedUserID != uid {
-		t.Fatalf("expected delete hook for %s, got %s", uid, hookedUserID)
 	}
 	if cleanedAvatar != avatarID {
 		t.Fatalf("expected avatar cleanup hook for %s, got %s", avatarID, cleanedAvatar)

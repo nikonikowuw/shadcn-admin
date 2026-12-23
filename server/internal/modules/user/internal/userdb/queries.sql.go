@@ -200,6 +200,31 @@ func (q *Queries) ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid
 	return items, nil
 }
 
+const lockUser = `-- name: LockUser :one
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const revokeAccountCredentials = `-- name: RevokeAccountCredentials :exec
+SELECT revoke_account_credentials($1::uuid, $2::boolean)
+`
+
+type RevokeAccountCredentialsParams struct {
+	UserID        uuid.UUID `json:"user_id"`
+	RevokeApiKeys bool      `json:"revoke_api_keys"`
+}
+
+func (q *Queries) RevokeAccountCredentials(ctx context.Context, arg RevokeAccountCredentialsParams) error {
+	_, err := q.db.Exec(ctx, revokeAccountCredentials, arg.UserID, arg.RevokeApiKeys)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :one
 UPDATE users u
 SET display_name = $2,

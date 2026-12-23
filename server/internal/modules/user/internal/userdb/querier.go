@@ -18,6 +18,8 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	HasSuperAdminRoleByIDs(ctx context.Context, roleIds []uuid.UUID) (bool, error)
 	ListUserRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
+	LockUser(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	RevokeAccountCredentials(ctx context.Context, arg RevokeAccountCredentialsParams) error
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (UpdateUserRow, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 }

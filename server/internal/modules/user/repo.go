@@ -152,25 +152,46 @@ func (r *Repo) List(ctx context.Context, search, status, sort, order string, pag
 	return items, total, nil
 }
 
-// Update updates a user's profile and status.
+// Update updates a user's profile and revokes credentials atomically when disabled.
 func (r *Repo) Update(ctx context.Context, arg userdb.UpdateUserParams) (userdb.UpdateUserRow, error) {
-	u, err := r.queries.UpdateUser(ctx, arg)
-	if err != nil {
-		return userdb.UpdateUserRow{}, database.MapError(err)
+	if arg.Status != StatusDisabled {
+		u, err := r.queries.UpdateUser(ctx, arg)
+		return u, database.MapError(err)
 	}
-	return u, nil
-}
 
-// UpdatePassword updates a user's password hash and returns the affected row count.
-func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error) {
-	n, err := r.queries.UpdateUserPassword(ctx, userdb.UpdateUserPasswordParams{
-		ID:           id,
-		PasswordHash: &passwordHash,
+	var updated userdb.UpdateUserRow
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		// Update 锁住用户行，先于刷新令牌和 API 密钥的写入。
+		u, err := q.UpdateUser(ctx, arg)
+		if err != nil {
+			return database.MapError(err)
+		}
+		updated = u
+		return database.MapError(q.RevokeAccountCredentials(ctx, userdb.RevokeAccountCredentialsParams{UserID: arg.ID, RevokeApiKeys: true}))
 	})
 	if err != nil {
-		return 0, database.MapError(err)
+		return userdb.UpdateUserRow{}, err
 	}
-	return n, nil
+	return updated, nil
+}
+
+// UpdatePassword updates a user's password hash and revokes their refresh sessions atomically.
+func (r *Repo) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) (int64, error) {
+	var count int64
+	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		n, err := q.UpdateUserPassword(ctx, userdb.UpdateUserPasswordParams{ID: id, PasswordHash: &passwordHash})
+		if err != nil || n == 0 {
+			return database.MapError(err)
+		}
+		count = n
+		return database.MapError(q.RevokeAccountCredentials(ctx, userdb.RevokeAccountCredentialsParams{UserID: id}))
+	})
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 // DeleteReturningAvatar removes a user by ID and returns their previous avatar_file_id
@@ -209,9 +230,15 @@ func (r *Repo) ContainsSuperAdminRole(ctx context.Context, roleIDs []uuid.UUID) 
 
 // SetRoles atomically replaces all roles assigned to a user.
 func (r *Repo) SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error {
-	// 在同一事务内先清空旧角色再写入新角色，避免并发或部分失败导致用户权限处于中间态。
 	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		q := r.queries.WithTx(tx)
+		// 即使原来没有任何角色，也用用户行将并发替换串行化。
+		if _, err := q.LockUser(ctx, userID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errNotFound()
+			}
+			return database.MapError(err)
+		}
 		if err := q.DeleteUserRoles(ctx, userID); err != nil {
 			return database.MapError(err)
 		}

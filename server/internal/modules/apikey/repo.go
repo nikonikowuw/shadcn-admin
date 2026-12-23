@@ -2,12 +2,15 @@ package apikey
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"tianshu/server/internal/modules/apikey/internal/apikeydb"
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 )
 
@@ -21,9 +24,12 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{q: apikeydb.New(pool)}
 }
 
-// Create persists a new API key record.
+// Create persists a key only while its owner is active; the SQL lock serializes with disable.
 func (r *Repository) Create(ctx context.Context, params *apikeydb.CreateAPIKeyParams) (apikeydb.CreateAPIKeyRow, error) {
 	row, err := r.q.CreateAPIKey(ctx, *params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apikeydb.CreateAPIKeyRow{}, apperr.Unauthorized(CodeUnauthorized, "api key owner is not active")
+	}
 	if err != nil {
 		return apikeydb.CreateAPIKeyRow{}, database.MapError(err)
 	}

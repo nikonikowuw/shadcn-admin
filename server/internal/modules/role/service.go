@@ -26,7 +26,6 @@ type Store interface {
 // Service implements role business logic.
 type Service struct {
 	repo            Store
-	mutationHook    []func(context.Context)
 	listCallerPerms func(ctx context.Context, userID uuid.UUID) ([]string, error)
 }
 
@@ -40,23 +39,6 @@ func NewService(repo Store) *Service {
 func (s *Service) WithPermissionCeiling(fn func(ctx context.Context, userID uuid.UUID) ([]string, error)) *Service {
 	s.listCallerPerms = fn
 	return s
-}
-
-// WithMutationHooks registers callbacks invoked after any role mutation so
-// dependent caches (such as the auth permission cache) can be invalidated.
-func (s *Service) WithMutationHooks(hooks ...func(context.Context)) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.mutationHook = append(s.mutationHook, h)
-		}
-	}
-	return s
-}
-
-func (s *Service) notifyMutation(ctx context.Context) {
-	for _, h := range s.mutationHook {
-		h(ctx)
-	}
 }
 
 // List returns all roles.
@@ -108,7 +90,6 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		}
 		return DTO{}, err
 	}
-	s.notifyMutation(ctx)
 	return toDTO(&row), nil
 }
 
@@ -144,7 +125,6 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 		}
 		return DTO{}, err
 	}
-	s.notifyMutation(ctx)
 	return toDTO(&row), nil
 }
 
@@ -168,7 +148,6 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	if n == 0 {
 		return errNotFound()
 	}
-	s.notifyMutation(ctx)
 	return nil
 }
 
@@ -222,11 +201,7 @@ func (s *Service) SetPermissionsForActor(ctx context.Context, actorID, id uuid.U
 			}
 		}
 	}
-	if err := s.repo.SetPermissions(ctx, id, permissionIDs); err != nil {
-		return err
-	}
-	s.notifyMutation(ctx)
-	return nil
+	return s.repo.SetPermissions(ctx, id, permissionIDs)
 }
 
 func validateRoleCode(code string) error {

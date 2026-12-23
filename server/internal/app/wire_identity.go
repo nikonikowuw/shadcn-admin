@@ -17,7 +17,7 @@ import (
 )
 
 // identity groups the authentication and RBAC slice plus the middlewares other
-// modules reuse (permMW / permAnyMW) and the cross-module hooks between them.
+// modules reuse (permMW / permAnyMW) and the dependencies between them.
 type identity struct {
 	authRepo          *auth.Repo
 	authSvc           *auth.Service
@@ -33,8 +33,7 @@ type identity struct {
 	permAnyMW         func(codes ...string) func(http.Handler) http.Handler
 }
 
-// wireIdentity constructs auth, permission, role, user, and apikey modules and
-// wires invalidation hooks so permission caches drop immediately on mutation.
+// wireIdentity constructs auth, permission, role, user, and apikey modules.
 func wireIdentity(
 	pool *pgxpool.Pool,
 	cfg *config.Config,
@@ -57,12 +56,11 @@ func wireIdentity(
 	}
 
 	permissionRepo := permission.NewRepo(pool)
-	permissionSvc := permission.NewService(permissionRepo).WithMutationHooks(authSvc.InvalidateAllPermissions)
+	permissionSvc := permission.NewService(permissionRepo)
 	permissionHandler := permission.NewHandler(permissionSvc, res, authMW, permMW, permAnyMW)
 
 	roleRepo := role.NewRepo(pool)
 	roleSvc := role.NewService(roleRepo).
-		WithMutationHooks(authSvc.InvalidateAllPermissions).
 		WithPermissionCeiling(authSvc.ListUserPermissionCodes)
 	roleHandler := role.NewHandler(roleSvc, res, authMW, permMW)
 
@@ -74,13 +72,7 @@ func wireIdentity(
 	apikeySvc := apikey.NewService(apikeyRepo)
 	apikeyHandler := apikey.NewHandler(apikeySvc, authSvc, res, authMW)
 
-	// Hook order matters: credential revocation runs before the permission cache is dropped.
-	userSvc.WithDisableHooks(apikeySvc.RevokeAllByUser, authSvc.RevokeUserSessions)
-	userSvc.WithStatusChangeHooks(authSvc.InvalidateUserPermissions)
-	userSvc.WithPasswordResetHooks(authSvc.RevokeUserSessions, authSvc.InvalidateUserPermissions)
 	userSvc.WithSessionRevokeHooks(authSvc.RevokeUserSessions)
-	userSvc.WithRoleChangeHooks(authSvc.InvalidateUserPermissions)
-	userSvc.WithDeleteHooks(authSvc.InvalidateUserPermissions)
 
 	return identity{
 		authRepo:          authRepo,

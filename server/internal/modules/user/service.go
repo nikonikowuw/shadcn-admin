@@ -12,28 +12,9 @@ import (
 	"tianshu/server/internal/platform/security"
 )
 
-// DisableHook is invoked after a user's status is changed to disabled so
-// dependent credentials (sessions, API keys) can be revoked immediately.
-type DisableHook func(ctx context.Context, userID uuid.UUID) error
-
-// PasswordResetHook is invoked after an administrator resets a user's password
-// so existing login sessions can be invalidated immediately.
-type PasswordResetHook func(ctx context.Context, userID uuid.UUID) error
-
 // SessionRevokeHook is invoked when an administrator forcibly revokes all active
 // login sessions for a user.
 type SessionRevokeHook func(ctx context.Context, userID uuid.UUID) error
-
-// RoleChangeHook is invoked after a user's role assignments are replaced so
-// caches keyed by user (permissions) can be invalidated immediately.
-type RoleChangeHook func(ctx context.Context, userID uuid.UUID) error
-
-// DeleteHook is invoked after a user is deleted so caches keyed by user
-// (permissions) can be invalidated immediately.
-type DeleteHook func(ctx context.Context, userID uuid.UUID) error
-
-// StatusChangeHook is invoked after a user's active/disabled status changes.
-type StatusChangeHook func(ctx context.Context, userID uuid.UUID) error
 
 // AvatarDeleteHook is invoked best-effort after deleting a user who had an avatar file
 // so the orphaned stored_files row is marked for garbage collection.
@@ -54,12 +35,7 @@ type Store interface {
 // Service implements user management business logic.
 type Service struct {
 	repo               Store
-	disableHooks       []DisableHook
-	statusChangeHooks  []StatusChangeHook
-	passwordResetHooks []PasswordResetHook
 	sessionRevokeHooks []SessionRevokeHook
-	roleChangeHooks    []RoleChangeHook
-	deleteHooks        []DeleteHook
 	avatarDeleteHook   AvatarDeleteHook
 	passwordPolicyFn   func(ctx context.Context) (security.PasswordPolicy, error)
 	isSuperAdminFn     func(ctx context.Context, userID uuid.UUID) (bool, error)
@@ -148,61 +124,11 @@ func (s *Service) validatePasswordMinLength(ctx context.Context, field, password
 	return nil
 }
 
-// WithDisableHooks registers hooks called whenever a user is transitioned to disabled.
-func (s *Service) WithDisableHooks(hooks ...DisableHook) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.disableHooks = append(s.disableHooks, h)
-		}
-	}
-	return s
-}
-
-// WithStatusChangeHooks registers hooks called after a user's status changes.
-func (s *Service) WithStatusChangeHooks(hooks ...StatusChangeHook) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.statusChangeHooks = append(s.statusChangeHooks, h)
-		}
-	}
-	return s
-}
-
-// WithPasswordResetHooks registers hooks called after an administrator resets a user's password.
-func (s *Service) WithPasswordResetHooks(hooks ...PasswordResetHook) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.passwordResetHooks = append(s.passwordResetHooks, h)
-		}
-	}
-	return s
-}
-
 // WithSessionRevokeHooks registers hooks called when an administrator revokes a user's sessions.
 func (s *Service) WithSessionRevokeHooks(hooks ...SessionRevokeHook) *Service {
 	for _, h := range hooks {
 		if h != nil {
 			s.sessionRevokeHooks = append(s.sessionRevokeHooks, h)
-		}
-	}
-	return s
-}
-
-// WithRoleChangeHooks registers hooks called after a user's roles are replaced.
-func (s *Service) WithRoleChangeHooks(hooks ...RoleChangeHook) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.roleChangeHooks = append(s.roleChangeHooks, h)
-		}
-	}
-	return s
-}
-
-// WithDeleteHooks registers hooks called after a user is deleted.
-func (s *Service) WithDeleteHooks(hooks ...DeleteHook) *Service {
-	for _, h := range hooks {
-		if h != nil {
-			s.deleteHooks = append(s.deleteHooks, h)
 		}
 	}
 	return s
@@ -306,28 +232,10 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 	if err != nil {
 		return DTO{}, err
 	}
-	var hookErr error
-	if req.Status == StatusDisabled && existing.Status != StatusDisabled {
-		for _, hook := range s.disableHooks {
-			if err := hook(ctx, id); err != nil && hookErr == nil {
-				hookErr = err
-			}
-		}
-	}
-	if existing.Status != req.Status {
-		for _, hook := range s.statusChangeHooks {
-			if err := hook(ctx, id); err != nil && hookErr == nil {
-				hookErr = err
-			}
-		}
-	}
-	if hookErr != nil {
-		return DTO{}, hookErr
-	}
 	return toUpdateDTO(&u), nil
 }
 
-// ResetPassword replaces a user's password hash and revokes active sessions via registered hooks.
+// ResetPassword replaces a user's password hash and revokes active refresh sessions.
 func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req ResetPasswordRequest) error {
 	if actorID != uuid.Nil && actorID == id {
 		return errSelfOperation()
@@ -359,11 +267,6 @@ func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req 
 		return errNotFound()
 	}
 
-	for _, hook := range s.passwordResetHooks {
-		if hookErr := hook(ctx, id); hookErr != nil {
-			return hookErr
-		}
-	}
 	return nil
 }
 
@@ -390,7 +293,7 @@ func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) err
 	return nil
 }
 
-// Delete removes a user, soft-deletes their avatar file if present, and triggers registered delete hooks.
+// Delete removes a user and soft-deletes their avatar file if present.
 func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 	if actorID != uuid.Nil && actorID == id {
 		return errSelfOperation()
@@ -416,11 +319,6 @@ func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 	}
 	if s.avatarDeleteHook != nil && avatarID != nil && *avatarID != uuid.Nil {
 		s.avatarDeleteHook(context.WithoutCancel(ctx), *avatarID)
-	}
-	for _, hook := range s.deleteHooks {
-		if hookErr := hook(ctx, id); hookErr != nil {
-			return hookErr
-		}
 	}
 	return nil
 }
@@ -454,13 +352,5 @@ func (s *Service) SetRoles(ctx context.Context, actorID, id uuid.UUID, roleIDs [
 	if err := s.ensureCanAssignRoles(ctx, actorID, roleIDs); err != nil {
 		return err
 	}
-	if err := s.repo.SetRoles(ctx, id, roleIDs); err != nil {
-		return err
-	}
-	for _, hook := range s.roleChangeHooks {
-		if hookErr := hook(ctx, id); hookErr != nil {
-			return hookErr
-		}
-	}
-	return nil
+	return s.repo.SetRoles(ctx, id, roleIDs)
 }

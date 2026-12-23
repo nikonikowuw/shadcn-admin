@@ -8,9 +8,12 @@ INSERT INTO api_keys (
     key_hash,
     scopes,
     expires_at
-) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
 )
+SELECT sqlc.arg(id), u.id, sqlc.arg(name), sqlc.arg(key_prefix), sqlc.arg(key_suffix),
+       sqlc.arg(key_hash), sqlc.arg(scopes), sqlc.narg(expires_at)
+FROM users u
+WHERE u.id = sqlc.arg(user_id) AND u.status = 'active'
+FOR NO KEY UPDATE OF u
 RETURNING id, user_id, name, key_prefix, key_suffix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at;
 
 -- name: ListAPIKeysByUser :many

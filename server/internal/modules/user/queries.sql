@@ -89,6 +89,12 @@ DELETE FROM users
 WHERE id = $1
 RETURNING avatar_file_id;
 
+-- name: LockUser :one
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: RevokeAccountCredentials :exec
+SELECT revoke_account_credentials(sqlc.arg(user_id)::uuid, sqlc.arg(revoke_api_keys)::boolean);
+
 -- name: ListUserRoleIDs :many
 SELECT role_id
 FROM user_roles
