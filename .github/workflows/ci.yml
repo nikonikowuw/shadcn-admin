@@ -81,7 +81,15 @@ jobs:
       - name: Build single-binary application
         run: make build
 
-      - name: Build container image
+      - name: Build and smoke-test container image
+        env:
+          TIANSHU_DATABASE__DSN: postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable
         run: |
           docker build -t tianshu:ci .
-          docker image inspect tianshu:ci >/dev/null
+          export TIANSHU_AUTH__JWT_SECRET="$(openssl rand -hex 24)"
+          docker run --rm --network host -e TIANSHU_DATABASE__DSN -e TIANSHU_AUTH__JWT_SECRET tianshu:ci -migrate-only
+          trap 'docker rm -f tianshu-smoke >/dev/null' EXIT
+          docker run -d --name tianshu-smoke --network host \
+            -e TIANSHU_DATABASE__DSN -e TIANSHU_AUTH__JWT_SECRET -e TIANSHU_SERVER__PORT=18080 tianshu:ci
+          curl --fail --silent --show-error --max-time 3 --retry 20 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:18080/readyz || { docker logs tianshu-smoke; exit 1; }

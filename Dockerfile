@@ -48,7 +48,9 @@ LABEL org.opencontainers.image.title="tianshu" \
 
 RUN apk add --no-cache ca-certificates tzdata \
   && addgroup -S tianshu \
-  && adduser -S -G tianshu tianshu
+  && adduser -S -G tianshu tianshu \
+  && mkdir -p /app/data \
+  && chown tianshu:tianshu /app/data
 
 COPY --from=go-builder /out/tianshu /app/tianshu
 
