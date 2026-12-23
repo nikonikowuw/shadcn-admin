@@ -27,7 +27,7 @@ Tianshu 采用 **「垂直业务切片 + 独立 sqlc + 嵌入 goose 迁移 + 单
 - 🛡️ **开箱即用的 RBAC 与系统管理**：内置用户管理、角色管理、菜单/按钮/API 三级权限树、动态路由导航装配与组件/接口双重权限守卫。
 - 🔐 **双 Token 安全认证闭环**：内存态短生命周期 Access JWT + `HttpOnly; SameSite=Lax` Refresh Token（`FOR UPDATE` 轮换、重放家族吊销、并发宽限期 `AUTH_REFRESH_STALE`）+ 前端 Single-Flight 跨标签页刷新锁与 Origin CSRF 防护。
 - 🤖 **个人 API Key 与 MCP 协议端点**：支持签发带作用域（`scopes`）与过期时间的 `sk_` 密钥（SHA-256 哈希存储）；内置无状态 Streamable HTTP `/mcp` 端点，按 `API Key Scope ∩ RBAC 权限` 暴露只读系统 Tool。
-- 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），队列饱和时自动切换有界同步兜底写入（不静默丢审计），内置 90 天过期日志清理 Worker。
+- 📋 **异步审计日志与自动脱敏**：无阻塞采集后台写操作与认证登录事件，自动脱敏请求体敏感字段（`[REDACTED]`），队列饱和时切换有界同步兜底写入；业务处理崩溃在响应前恢复时仍记录 500。审计与通知保留清理启动即执行，之后按日调度。
 - 📈 **可观测性与多副本扩展**：内置 Prometheus `GET /metrics`（HTTP 延迟/状态/路由、429、审计兜底与失败、SSE 订阅数、River 队列深度，可选 Bearer Token 保护）；`server.rate_limit_backend=postgres` 共享限流桶、PostgreSQL 共享登录失败锁定与 RBAC 版本失效 + `storage.driver=s3`（S3 兼容对象存储，手写 SigV4 无 SDK）支撑多副本部署。
 - 🎛️ **双轨配置与动态安全策略**：`koanf/v2`（默认值 → YAML → `TIANSHU_*`）承载启动期基础设施与密钥并 fail-fast 校验；`sysconfig` 管理动态运行参数、枚举字典及结构化「安全与运行策略」面板（密码长度/复杂度、连续登录失败锁定、注册/OAuth 邮箱域名白名单、上传与头像上限、导出/任务产物 TTL、审计与通知保留期），内置范围与跨字段校验、敏感键禁公开与审计脱敏。
 - 🌐 **全链路双语与浏览器时区**：前后端 `en-US` / `zh-CN` 字典 100% 键对称（CI 强校验）；后端统一存储 UTC `TIMESTAMPTZ`，前端通过 `Intl` 自动按浏览器时区与当前语言格式化。
@@ -293,13 +293,13 @@ make init NAME=acme-console MODULE=github.com/acme/console TITLE="Acme Console"
 
 ## 🐳 生产部署（Docker）
 
-`Dockerfile` 采用多阶段构建（`node:24-alpine` 构建前端 → `golang:1.27-alpine` 编译 `-tags embed_web` 静态单二进制 → `alpine:3.21` 运行），以非 root 用户 `tianshu` 运行，内置 `HEALTHCHECK` 探测 `/healthz`。
+`Dockerfile` 采用多阶段构建（`node:24-alpine` 构建前端 → `golang:1.27-alpine` 编译 `-tags embed_web` 静态单二进制 → `alpine:3.21` 运行），以非 root 用户 `tianshu` 运行，内置 `HEALTHCHECK` 探测 `/healthz`。默认文件和任务产物分别保存在 `/app/data/storage` 与 `/app/data/task-artifacts`；使用本地驱动时，挂载持久卷以在替换容器后保留文件。若改用宿主机目录挂载，目录必须允许容器用户写入。
 
 ```bash
 docker build -t tianshu:latest .
 ```
 
-运行镜像**不包含** `server/configs/config.yaml`，内置 `TIANSHU_APP__ENV=production`、`TIANSHU_SERVER__HOST=0.0.0.0`、`TIANSHU_SERVER__PORT=8080`、`TIANSHU_AUTH__COOKIE_SECURE=true`。生产启动校验会拒绝 `auto_migrate=true`、`cookie_secure=false` 或开发默认 `jwt_secret`，因此**迁移必须在启动服务前独立执行**（`-migrate-only` 同样遵守生产校验）：
+运行镜像**不包含** `server/configs/config.yaml`，内置 `TIANSHU_APP__ENV=production`、`TIANSHU_SERVER__HOST=0.0.0.0`、`TIANSHU_SERVER__PORT=8080`、`TIANSHU_AUTH__COOKIE_SECURE=true`。生产启动校验会拒绝 `auto_migrate=true`、`cookie_secure=false` 或开发默认 `jwt_secret`，因此**迁移必须在启动服务前独立执行**（`-migrate-only` 同样遵守生产校验）。升级时也先执行迁移；权限缓存与管理员凭据撤销依赖 `00008`。
 
 ```dotenv
 # .env.production 示例
@@ -314,8 +314,9 @@ TIANSHU_DATABASE__AUTO_MIGRATE=false
 # 1. 执行嵌入迁移（可幂等重复运行）
 docker run --rm --env-file .env.production tianshu:latest -migrate-only
 
-# 2. 启动单二进制服务
-docker run -d --name tianshu --env-file .env.production -p 8080:8080 tianshu:latest
+# 2. 启动单二进制服务，将默认本地存储和任务产物保存在命名卷中
+docker run -d --name tianshu --env-file .env.production -p 8080:8080 \
+  -v tianshu-data:/app/data tianshu:latest
 ```
 
 ### 🌐 反向代理与限流
@@ -357,6 +358,7 @@ storage:
 docker run -d --name tianshu \
   --env-file .env.production \
   -v "$PWD/config.prod.yaml:/app/config.prod.yaml:ro" \
+  -v tianshu-data:/app/data \
   -p 8080:8080 \
   tianshu:latest -config /app/config.prod.yaml
 ```
@@ -367,7 +369,7 @@ docker run -d --name tianshu \
 
 ## 🧪 测试、CI 与提交规范
 
-- **CI 流水线（`.github/workflows/ci.yml`）**：在 `push main/master` 与 `pull_request` 触发，伴随 `postgres:17-alpine` 服务依次运行 `make check`、`make test-int`（默认 `TEST_DATABASE_URL=postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable`）、`make vuln`、`make build` 与 `docker build`。
+- **CI 流水线（`.github/workflows/ci.yml`）**：在 `push main/master` 与 `pull_request` 触发，伴随 `postgres:17-alpine` 服务依次运行 `make check`、`make test-int`（默认 `TEST_DATABASE_URL=postgres://tianshu:tianshu@localhost:5432/tianshu_test?sslmode=disable`）、`make vuln`、`make build` 与 `docker build`，并以默认本地存储启动容器，检查 `/readyz`。
 - **本地 Hooks（`make hooks`）**：
   - `.githooks/pre-commit`：存在 staged Go 文件时运行 `golangci-lint run --new-from-rev=HEAD ./...`（作用于 `HEAD` 起的工作区变更），存在 staged `web/src` 文件时运行前端 ESLint，同时提供小步提交行数守卫（建议 ≤ 400 行，超过 800 行默认拦截，可通过 `ALLOW_LARGE_COMMIT=1` 放行）。
   - `.githooks/commit-msg`：校验 Conventional Commits v1.0.0 标题格式、禁用末尾句号，以及 `feat`/`fix`/`refactor`/`perf`/破坏性提交的正文非空要求。
@@ -380,7 +382,7 @@ docker run -d --name tianshu \
 - **5 层错误处理**：`apperr` 领域错误 → `service` → `handler` → 中间件（统一 JSON、405/413、Recover/AccessLog、限流）→ 前端 `api-client` 错误码字典与本地化提示。
 - **架构边界**：`server/internal/platform/` 禁止反向依赖 `server/internal/modules/*`（由 `.golangci.yml` 的 `depguard` 强制拦截）。
 - **配置分层与动态策略**：`database.*`、`server.*` 拓扑/监听、`storage.driver`/`s3.*`、`auth.jwt_secret`/`cookie_secure` 等基础设施与密钥必须留在 YAML/环境变量并启动期 `Validate()`；运行期业务策略（密码策略、登录失败锁定、邮箱域名白名单、会话 TTL、上传上限、产物/导出 TTL、审计与通知保留天数）存入 `sys_configs` 并支持控制台热更新，读取失败或未配置时回退至 `config.Config` 默认值（注册与密码策略按 fail-closed 处理）。
-- **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`；权限快照缓存最多 10,000 个条目，30s TTL 作兜底，数据库共享版本号传播 RBAC 与用户状态变更；登录失败计数也保存在 PostgreSQL 中供副本共享。
+- **运维与扩展**：`/metrics` 输出 Prometheus 文本且独立于 `/api/v1`；多副本必须启用 `rate_limit_backend=postgres` 与 `storage.driver=s3`。权限快照缓存最多 10,000 个条目、30s TTL，各次鉴权读取共享版本；RBAC 与用户状态变更在同一数据库事务内递增版本。登录失败计数也保存在 PostgreSQL 中供副本共享。
 
 ---
 

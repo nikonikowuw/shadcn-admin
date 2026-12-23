@@ -39,5 +39,5 @@
 ## 5. 本地 Git Hook 与 CI
 
 - **本地 pre-commit Hook**（`.githooks/pre-commit`，通过 `make hooks` 启用）：提交时仅执行毫秒级格式与 Lint 检查，不阻塞日常提交；重测试与全量构建留给 `make check` 与远程 CI。
-- **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并依次执行 `make check`、`make test-int`、`make vuln`、`make build` 与 `docker build`。
+- **远程 CI（`.github/workflows/ci.yml`）**：Push / PR 时自动拉起 PostgreSQL 服务并依次执行 `make check`、`make test-int`、`make vuln`、`make build` 与 `docker build`；容器构建后执行迁移并以默认本地存储启动，等待 `/readyz` 通过。
 - **AI 协作护栏**：仓库内置派生项目 `AGENTS.md`，要求每次代码改动交付前必须通过 `make check`。

@@ -10,7 +10,7 @@
 - **Refresh Token（长效不透明令牌）**：
   - 数据库 `refresh_tokens` 表仅存储令牌的密码学哈希值，严禁明文落库。
   - Web 端通过 `HttpOnly; SameSite=Lax; Secure`（开发期按配置允许非 HTTPS）Cookie 传递。
-  - **轮换与复用检测**：每次刷新在 `FOR UPDATE` 事务内作废旧 Refresh Token 并签发新令牌；若旧令牌经正常替换（`replaced_by` 非空）且在 10 秒宽限期（`refreshReuseGrace`）内被并发重放，返回 `401 AUTH_REFRESH_STALE` 且不撤销会话族、不清除新 Cookie；超过宽限期或无替换记录（如已登出/已吊销）的复用，立即撤销该会话族（Token Family）以阻断令牌窃取。
+  - **轮换与复用检测**：每次刷新在 `FOR UPDATE` 事务内作废旧 Refresh Token 并签发新令牌；若旧令牌经正常替换（`replaced_by` 非空）且在 10 秒宽限期（`refreshReuseGrace`）内被并发重放，返回 `401 AUTH_REFRESH_STALE` 且不撤销会话族、不清除新 Cookie；超过宽限期或无替换记录（如已登出/已吊销）的复用，立即撤销该会话族（Token Family）以阻断令牌窃取。刷新与登出/会话撤销使用同一用户锁串行化；登出撤销整条会话族。刷新须在轮换提交前完成响应准备，暂时性失败不清除 Cookie。
 
 ## 2. CSRF 防护
 
@@ -21,7 +21,8 @@
 - 密码哈希统一使用 **`argon2id`**（使用 `crypto/rand` 生成随机盐，比较采用恒定时间比对）。
 - 底座采用纯数据库 RBAC 模型（`roles` / `permissions` / `role_permissions` / `user_roles`，内置 `super_admin` 兜底权限），已移除遗留 `users.role` 列与 `RequireRole` 守卫；接口鉴权统一通过 `auth.RequirePermission` / `auth.RequireAnyPermission` 执行，JWT 与审计日志中的 `role` 标签由 `user_roles` 动态推导（`super_admin` > `admin` > 字典序首个启用角色，无角色时回退 `'user'`）。
 - 初始系统设置由 `system_setup_state.completed` 持久化；创建首个 `super_admin` 时在同一事务内锁定状态行并置为完成，管理员删除后也不会重新开放公开初始化接口。
-- **权限缓存与撤销生效**：`auth.Service` 对 `HasPermission` / `ListUserPermissionCodes` 使用进程内权限快照缓存（最多 10,000 条、30s TTL 兜底），每次鉴权读取 PostgreSQL `authz_cache_state.version` 并在未命中时校验用户仍为 active；任一副本的角色、权限或用户状态变更递增共享版本号后，所有副本本地缓存立即失效。角色/权限目录变更 hook 须调用 `authSvc.InvalidateAllPermissions`，用户禁用/状态变更/重置密码/角色变更/删除 hook 须调用 `authSvc.InvalidateUserPermissions`；新增会改变有效权限的写路径必须接入对应 hook。
+- **权限缓存与撤销生效**：`auth.Service` 对 `HasPermission` / `ListUserPermissionCodes` 使用进程内权限快照缓存（最多 10,000 条、30s TTL 兜底），每次鉴权读取 PostgreSQL `authz_cache_state.version` 并在未命中时校验用户仍为 active。角色、权限、用户状态和授权关系由数据库触发器在写入事务内更新共享版本号，各副本下一次鉴权丢弃旧快照，不依赖应用层的提交后 hook。
+- **管理员撤销**：禁用账户时，同一事务撤销其刷新会话及 API Key；管理员重置密码时，同一事务撤销其刷新会话。账户更新先锁用户行，刷新与 API Key 签发沿用同一锁顺序。跨模块的原子撤销由迁移定义的 `revoke_account_credentials` 统一执行，不改动个人修改密码保留当前会话的规则。
 - **禁用用户写保护**：`/auth/me` 与头像更新/删除在服务层检查用户为 active；对应 SQL 写入也必须包含 `status = 'active'` 条件，头像上传后若条件更新失败须清理新文件。这样禁用与写操作并发时，已禁用用户的旧 Access JWT 不能继续修改资料或头像。
 - 安全相关随机数严禁使用 `math/rand`，统一使用 `crypto/rand`。
 - **动态安全策略契约**（`server/internal/platform/security/policy.go` + `app/adapters.go`）：

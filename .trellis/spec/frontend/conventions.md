@@ -16,8 +16,8 @@
 - **Single-Flight 401 刷新锁**：
   - 当并发请求同时收到 `401` 时，仅触发 **1 次** `/api/v1/auth/refresh` 请求，其余并发请求共享同一个刷新 `Promise` 并在获取新 Token 后自动重放一次。
   - 仅明确公开的 `/auth/login`、`/auth/register`、`/auth/refresh`、`/auth/logout`、`/auth/setup-status`、`/auth/setup`、`/auth/oauth/providers` 与 `/auth/oauth/{provider}/start|callback` 端点豁免自动刷新；受保护的 `/auth/me` 与 `/auth/sessions` 必须允许刷新。
-  - 登录、登出及账户切换通过 `BroadcastChannel` 同步各标签页内存会话；远程登出清理 Query 缓存，账户身份改变时先清理旧账户缓存。无 Web Locks 或遇到 stale refresh 时，旧请求结果不得覆盖或清除更新会话。
-  - 刷新失败后须立即清空内存 Token 并切回未登录态；该刷新锁必须配有独立的 `Vitest` 并发竞态单元测试。
+  - 登录、登出及账户切换通过 `BroadcastChannel` 同步各标签页内存会话；本地和远程刷新均更新当前标签页的用户资料和菜单权限。远程登出清理 Query 缓存，账户身份改变时先清理旧账户缓存并关闭旧账户的通知流。旧会话请求不得重放到新会话，其错误不得清除新会话。
+  - 仅服务端明确拒绝刷新凭据（`401 AUTH_REFRESH_INVALID` 或 `AUTH_REFRESH_REUSED`）时清空内存 Token 并切回未登录态；网络或服务端暂时故障不注销用户。该刷新锁必须配有独立的 `Vitest` 并发竞态单元测试。
 
 ## 3. 服务端状态与错误提示
 
@@ -43,7 +43,7 @@
   - **表头与数据列对齐**：可排序表头（`DataTableColumnHeader`）触发按钮须抵消 `Button` 默认左内边距，确保表头文字与单元格内容严格左对齐。
 - **时间显示规范**：统一经 `web/src/lib/datetime.ts` 按浏览器时区与当前语言格式化，详见 [i18n.md](./i18n.md)。
 - **动态运行策略表单与公开参数边界**：
-  - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`site.logo_url`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威。`site.logo_url` 仅接受服务端派生的 `/api/v1/configs/public/logo...` 受控路径，由统一 `<BrandLogo />` 渲染并在加载失败时回退内置 `<Logo />`，同时由 `PublicConfigTitleSync` 同步/还原浏览器 `<link rel="icon">`。设置、注册、修改密码、管理员创建用户与重置密码表单均按 Unicode 码点计算密码长度（`Array.from(value).length`），与 Go `utf8.RuneCountInString` 对齐，并复用复杂度规则提示（上限统一 `72`）。
+  - 未登录页仅通过 `usePublicConfigs()`（`/api/v1/configs/public`）读取公开展示与前置校验参数（如 `site.name`、`site.logo_url`、`feature.registration_enabled` 与 `passwordPolicy`）；后端校验仍为唯一权威。`site.logo_url` 仅接受服务端派生的 `/api/v1/configs/public/logo...` 受控路径，由统一 `<BrandLogo />` 渲染并在加载失败时回退内置 `<Logo />`，同时由 `PublicConfigTitleSync` 同步/还原浏览器 `<link rel="icon">`。密码输入按 Unicode 码点计数（`Array.from(value).length`），与 Go `utf8.RuneCountInString` 对齐；新密码上限 72 并复用复杂度规则，登录及修改密码时输入的旧密码上限 128。
   - `/system/configs` 在保留通用 `parameters` KV 表与 `auth` Tab 的基础上，提供 `branding` Tab（`BrandingSettings`：站点名称保存 + 自定义 Logo 上传/预览/恢复默认）与结构化 `policies` Tab（`PolicySettings`）：按安全策略、存储与任务策略、数据保留策略分卡片保存；每张卡片通过单次原子 `PUT /api/v1/configs/batch` 提交，由后端在事务提交前统一校验跨字段约束。
 
 ## 5. 表单校验策略（约定）

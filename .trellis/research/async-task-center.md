@@ -1,6 +1,6 @@
 # 异步任务中心设计方案
 
-> 状态：本方案首次落地时曾通过 `make check`、真实 PG 集成测试与单二进制 `make build`；后续 ponytail-audit 修复已在工作区完成并加入针对性回归覆盖，但当前变更尚未运行测试或 `make check`，PostgreSQL 集成门禁也因 Docker daemon 不可用无法验证。后续如产生跨模块长期边界，应同步提升至 `.trellis/spec/`。
+> 状态：任务中心已落地，并有真实 PostgreSQL 集成测试覆盖任务生命周期、重试和终态核对。跨模块长期约定见 [后端工程规范](../spec/backend/conventions.md)。
 
 ## 1. 背景与约束
 
@@ -141,7 +141,7 @@ CREATE INDEX idx_async_tasks_artifact_expires_at
    - 进入执行推进为 `running` 并记录 `attempt` / `started_at`，发出 `pg_notify`；
    - 进度更新做节流：进度变化 `>= 2%`、阶段变化或距上次落库 `>= 500ms` 时写入；
    - 成功落 `succeeded` + `progress=100` + `result` / `artifact_*` + `finished_at`；
-   - 可重试失败保持 `pending` 并记录最近 `error_code`；终态失败（耗尽 `MaxAttempts`、`JobCancelError`、panic）由 `worker_runner` 与 River `ErrorHandler` 双重收口；失败更新根据 `cancel_requested_at` 原子选择 `failed` 或 `cancelled`，防止取消竞态把任务留在错误终态或 `running`。
+   - 可重试失败保持 `pending` 并记录最近 `error_code`；终态失败（耗尽 `MaxAttempts`、`JobCancelError`、panic）由 `worker_runner` 与 River `ErrorHandler` 双重收口；失败更新根据 `cancel_requested_at` 原子选择 `failed` 或 `cancelled`。状态、进度和产物登记写入均须匹配当前 `river_job_id`。启动及每分钟最多核对 100 个未结束任务；已结束或已被清理的当前作业按取消标记收口为 `cancelled` 或 `failed`，不合成成功结果。
 3. **取消与重试**：
    - 取消：先写 `cancel_requested_at = now()`（`pending` 直接转 `cancelled`），再调 `riverClient.JobCancel(ctx, riverJobID)`；若已完成返回 `409 Conflict`。
    - 重试：仅允许 `failed` / `cancelled` 任务，新投递 `river_job` 并重置运行状态、进度、取消标记和 `river_job_id`；已登记的 `artifact_key` 保留供本次重试复用。
