@@ -72,10 +72,46 @@ func (h *riverErrorHandler) reconcileTerminal(ctx context.Context, job *rivertyp
 	defer cancel()
 
 	attempt32 := int32(job.Attempt) //nolint:gosec // G115: River attempt counts are small positive ints
-	row, err := h.svc.repo.MarkTaskFailed(persistCtx, payload.TaskID, code, attempt32)
+	row, err := h.svc.repo.MarkTaskFailed(persistCtx, payload.TaskID, job.ID, code, attempt32)
 	if err == nil {
 		h.svc.emitRowEvent(persistCtx, &row)
 	}
+}
+
+// ReconcileJobsWorker repairs tasks left unfinished by River's crash recovery or job cleanup.
+func (s *Service) ReconcileJobsWorker() func(context.Context) {
+	return func(ctx context.Context) {
+		const interval = time.Minute
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			if err := s.reconcileTerminalJobs(ctx); err != nil && ctx.Err() == nil {
+				s.log.WarnContext(ctx, "reconcile terminal River jobs failed", slog.Any("error", err))
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}
+}
+
+func (s *Service) reconcileTerminalJobs(ctx context.Context) error {
+	const batchSize = 100
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := s.repo.ReconcileTerminalJobs(ctx, batchSize)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		s.publishRowEvent(ctx, &rows[i])
+	}
+	return nil
 }
 
 // NewRuntime creates a River client wired to pool and attaches queues only when cfg.WorkerEnabled is true.

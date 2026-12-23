@@ -68,6 +68,8 @@ func buildRouter(deps *Dependencies, log *slog.Logger, res *httpx.Responder) chi
 		}
 		if deps.AuditMW != nil {
 			api.Use(deps.AuditMW)
+			// Let the audit recorder observe a 500 instead of unwinding past it.
+			api.Use(middleware.Recover(log, res))
 		}
 		api.MethodNotAllowed(methodNotAllowed)
 		for _, mod := range deps.Modules {

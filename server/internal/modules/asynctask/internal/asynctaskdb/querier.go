@@ -22,6 +22,7 @@ type Querier interface {
 	MarkTaskRetryPending(ctx context.Context, arg MarkTaskRetryPendingParams) (AsyncTask, error)
 	MarkTaskRunning(ctx context.Context, arg MarkTaskRunningParams) (AsyncTask, error)
 	MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededParams) (AsyncTask, error)
+	ReconcileTerminalJobs(ctx context.Context, batchLimit int32) ([]AsyncTask, error)
 	RequestCancelTask(ctx context.Context, id uuid.UUID) (AsyncTask, error)
 	ReserveTaskArtifact(ctx context.Context, arg ReserveTaskArtifactParams) (int64, error)
 	ResetTaskForRetry(ctx context.Context, arg ResetTaskForRetryParams) (AsyncTask, error)

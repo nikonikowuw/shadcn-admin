@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"tianshu/server/internal/modules/storage/internal/storagedb"
 	"tianshu/server/internal/platform/apperr"
@@ -230,12 +231,29 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 		ExpiresAt:     expiresAt,
 	})
 	if err != nil {
-		// Best-effort rollback so failed DB writes do not leak orphaned files.
-		s.cleanupObject(ctx, putRes.Key, "failed to clean up orphaned object after db error")
+		if metadataInsertRejected(err) {
+			s.cleanupObject(ctx, putRes.Key, "failed to clean up orphaned object after rejected metadata insert")
+		} else {
+			// 提交结果不明确时保留对象，避免删除已提交记录引用的文件。
+			s.log.WarnContext(ctx, "retaining file after uncertain metadata insert",
+				slog.String("file_id", fileID.String()),
+				slog.String("storage_key", putRes.Key),
+				slog.Any("error", err),
+			)
+		}
 		return FileDTO{}, err
 	}
 
 	return toFileDTO(&row, time.Now().UTC()), nil
+}
+
+// metadataInsertRejected 只识别未发送请求或 PostgreSQL 明确拒绝数据的错误。
+func metadataInsertRejected(err error) bool {
+	if pgconn.SafeToRetry(err) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23"))
 }
 
 func (s *Service) cleanupObject(ctx context.Context, key, message string) {

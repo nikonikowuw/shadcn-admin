@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
 	"tianshu/server/internal/platform/apperr"
@@ -60,12 +61,12 @@ func (f *fakeTaskStore) GetTaskByID(_ context.Context, _ uuid.UUID) (asynctaskdb
 	return f.task, nil
 }
 
-func (f *fakeTaskStore) MarkTaskRunning(_ context.Context, _ uuid.UUID, _ int32) (asynctaskdb.AsyncTask, error) {
+func (f *fakeTaskStore) MarkTaskRunning(_ context.Context, _ uuid.UUID, _ int64, _ int32) (asynctaskdb.AsyncTask, error) {
 	f.runningCalls.Add(1)
 	return f.task, nil
 }
 
-func (f *fakeTaskStore) UpdateTaskProgress(_ context.Context, _ uuid.UUID, _ int16, _ string) (asynctaskdb.AsyncTask, error) {
+func (f *fakeTaskStore) UpdateTaskProgress(_ context.Context, _ uuid.UUID, _ int64, _ int16, _ string) (asynctaskdb.AsyncTask, error) {
 	return f.task, nil
 }
 
@@ -76,7 +77,7 @@ func (f *fakeTaskStore) MarkTaskSucceeded(_ context.Context, _ *asynctaskdb.Mark
 	return f.task, nil
 }
 
-func (f *fakeTaskStore) MarkTaskRetryPending(_ context.Context, _ uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+func (f *fakeTaskStore) MarkTaskRetryPending(_ context.Context, _ uuid.UUID, _ int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
 	f.retryCalls.Add(1)
 	if f.markRetryErr != nil {
 		return asynctaskdb.AsyncTask{}, f.markRetryErr
@@ -89,7 +90,7 @@ func (f *fakeTaskStore) MarkTaskRetryPending(_ context.Context, _ uuid.UUID, err
 	return row, nil
 }
 
-func (f *fakeTaskStore) MarkTaskFailed(_ context.Context, _ uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+func (f *fakeTaskStore) MarkTaskFailed(_ context.Context, _ uuid.UUID, _ int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
 	f.failedCalls.Add(1)
 	if f.markFailedErr != nil {
 		return asynctaskdb.AsyncTask{}, f.markFailedErr
@@ -111,7 +112,7 @@ func (f *fakeTaskStore) MarkTaskFailed(_ context.Context, _ uuid.UUID, errorCode
 	return row, nil
 }
 
-func (f *fakeTaskStore) MarkTaskCancelled(_ context.Context, _ uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error) {
+func (f *fakeTaskStore) MarkTaskCancelled(_ context.Context, _ uuid.UUID, _ int64, errorCode string) (asynctaskdb.AsyncTask, error) {
 	f.cancelledCalls.Add(1)
 	if f.markCancelledErr != nil {
 		return asynctaskdb.AsyncTask{}, f.markCancelledErr
@@ -121,6 +122,10 @@ func (f *fakeTaskStore) MarkTaskCancelled(_ context.Context, _ uuid.UUID, errorC
 	row.ErrorCode = &errorCode
 	f.task = row
 	return row, nil
+}
+
+func (f *fakeTaskStore) ReconcileTerminalJobs(context.Context, int32) ([]asynctaskdb.AsyncTask, error) {
+	return nil, nil
 }
 
 func (f *fakeTaskStore) RequestCancelTask(_ context.Context, _ uuid.UUID) (asynctaskdb.AsyncTask, error) {
@@ -158,7 +163,7 @@ func (f *fakeTaskStore) ClearExpiredArtifact(_ context.Context, _ uuid.UUID, key
 	return nil
 }
 
-func (f *fakeTaskStore) ReserveTaskArtifact(_ context.Context, id uuid.UUID, key string) error {
+func (f *fakeTaskStore) ReserveTaskArtifact(_ context.Context, id uuid.UUID, _ int64, key string) error {
 	if f.reserveErr != nil {
 		return f.reserveErr
 	}
@@ -266,16 +271,18 @@ func isAppErrCode(err error, code string) bool {
 
 func TestRunTaskNonRetryableErrorMarksFailedAndCancelsJob(t *testing.T) {
 	taskID := uuid.New()
+	jobID := int64(1)
 	repo := &fakeTaskStore{
 		task: asynctaskdb.AsyncTask{
-			ID:     taskID,
-			Status: StatusPending,
+			ID:         taskID,
+			RiverJobID: &jobID,
+			Status:     StatusPending,
 		},
 	}
 	svc := newTestService(repo, nil)
 	domainErr := apperr.New(413, "AUDIT_EXPORT_TOO_LARGE", "too large")
 
-	err := svc.RunTask(context.Background(), taskID, 1, 3, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
+	err := svc.RunTask(context.Background(), taskID, &rivertype.JobRow{ID: jobID, Attempt: 1, MaxAttempts: 3}, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
 		return TaskOutput{}, NonRetryableError(domainErr)
 	})
 	var cancelErr *river.JobCancelError
@@ -341,14 +348,15 @@ func TestArtifactIsUnavailableUntilTaskIsFinalized(t *testing.T) {
 
 func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 	taskID := uuid.New()
+	jobID := int64(1)
 
 	t.Run("shutdown or internal context.Canceled retries when user did not cancel", func(t *testing.T) {
 		repo := &fakeTaskStore{
-			task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+			task: asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning},
 		}
 		svc := newTestService(repo, nil)
 
-		retErr := svc.handleRunError(context.Background(), taskID, 1, 3, context.Canceled)
+		retErr := svc.handleRunError(context.Background(), taskID, jobID, 1, 3, context.Canceled)
 		if !errors.Is(retErr, context.Canceled) {
 			t.Fatalf("expected raw context.Canceled for River retry, got %v", retErr)
 		}
@@ -367,11 +375,11 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 	t.Run("context.Canceled permanently cancels when user requested cancel", func(t *testing.T) {
 		now := time.Now().UTC()
 		repo := &fakeTaskStore{
-			task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning, CancelRequestedAt: &now},
+			task: asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning, CancelRequestedAt: &now},
 		}
 		svc := newTestService(repo, nil)
 
-		retErr := svc.handleRunError(context.Background(), taskID, 1, 3, context.Canceled)
+		retErr := svc.handleRunError(context.Background(), taskID, jobID, 1, 3, context.Canceled)
 		var cancelErr *river.JobCancelError
 		if !errors.As(retErr, &cancelErr) {
 			t.Fatalf("expected JobCancelError when CancelRequestedAt is set, got %v", retErr)
@@ -383,12 +391,12 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 
 	t.Run("explicit river.JobCancel marks task cancelled", func(t *testing.T) {
 		repo := &fakeTaskStore{
-			task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+			task: asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning},
 		}
 		svc := newTestService(repo, nil)
 
 		orig := river.JobCancel(errors.New("stop"))
-		retErr := svc.handleRunError(context.Background(), taskID, 1, 3, orig)
+		retErr := svc.handleRunError(context.Background(), taskID, jobID, 1, 3, orig)
 		var cancelErr *river.JobCancelError
 		if !errors.As(retErr, &cancelErr) {
 			t.Fatalf("expected JobCancelError, got %v", retErr)
@@ -400,12 +408,12 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 
 	t.Run("cancellation racing final failure is atomically reported as cancelled", func(t *testing.T) {
 		repo := &fakeTaskStore{
-			task:                 asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+			task:                 asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning},
 			markFailedCancelRace: true,
 		}
 		svc := newTestService(repo, nil)
 
-		retErr := svc.handleRunError(context.Background(), taskID, 3, 3, errors.New("worker failed"))
+		retErr := svc.handleRunError(context.Background(), taskID, jobID, 3, 3, errors.New("worker failed"))
 		var cancelErr *river.JobCancelError
 		if !errors.As(retErr, &cancelErr) {
 			t.Fatalf("expected JobCancelError after racing cancellation, got %v", retErr)
@@ -417,12 +425,12 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 
 	t.Run("final attempt marks task failed with AppError code", func(t *testing.T) {
 		repo := &fakeTaskStore{
-			task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+			task: asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning},
 		}
 		svc := newTestService(repo, nil)
 
 		runErr := apperr.BadRequest("CUSTOM_ERR", "bad input")
-		_ = svc.handleRunError(context.Background(), taskID, 3, 3, runErr)
+		_ = svc.handleRunError(context.Background(), taskID, jobID, 3, 3, runErr)
 		if repo.failedCalls.Load() != 1 {
 			t.Fatalf("expected 1 MarkTaskFailed call, got %d", repo.failedCalls.Load())
 		}
@@ -434,11 +442,12 @@ func TestHandleRunErrorContextCanceledVsUserCancel(t *testing.T) {
 
 func TestRunTaskNoOpsWhenRiverRetriesSucceededTask(t *testing.T) {
 	taskID := uuid.New()
-	repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{ID: taskID, Status: StatusSucceeded}}
+	jobID := int64(1)
+	repo := &fakeTaskStore{task: asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusSucceeded}}
 	svc := newTestService(repo, nil)
 	workerCalls := 0
 
-	err := svc.RunTask(context.Background(), taskID, 2, 3, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
+	err := svc.RunTask(context.Background(), taskID, &rivertype.JobRow{ID: jobID, Attempt: 2, MaxAttempts: 3}, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
 		workerCalls++
 		return TaskOutput{}, nil
 	})
@@ -452,15 +461,16 @@ func TestRunTaskNoOpsWhenRiverRetriesSucceededTask(t *testing.T) {
 
 func TestRunTaskLeavesArtifactWhenSuccessCommitOutcomeIsUnknown(t *testing.T) {
 	taskID := uuid.New()
+	jobID := int64(1)
 	key := "audit-operation-logs/" + taskID.String()
 	repo := &fakeTaskStore{
-		task:             asynctaskdb.AsyncTask{ID: taskID, Status: StatusRunning},
+		task:             asynctaskdb.AsyncTask{ID: taskID, RiverJobID: &jobID, Status: StatusRunning},
 		markSucceededErr: errors.New("database response lost after commit"),
 	}
 	store := &stubArtifactStore{data: map[string][]byte{}}
 	svc := newTestService(repo, store)
 
-	err := svc.RunTask(context.Background(), taskID, 1, 3, func(ctx context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
+	err := svc.RunTask(context.Background(), taskID, &rivertype.JobRow{ID: jobID, Attempt: 1, MaxAttempts: 3}, func(ctx context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
 		if _, putErr := store.Put(ctx, key, bytes.NewBufferString("csv")); putErr != nil {
 			return TaskOutput{}, putErr
 		}

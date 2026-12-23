@@ -457,7 +457,7 @@ func TestCleanupWorkerDynamicClampsAndSkipsZero(t *testing.T) {
 			default:
 			}
 			return 0, nil
-		}), log, 10*time.Millisecond, func(context.Context) time.Duration {
+		}), log, 24*time.Hour, func(context.Context) time.Duration {
 			return 24 * time.Hour
 		})(clampCtx)
 	}()

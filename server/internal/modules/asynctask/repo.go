@@ -65,9 +65,10 @@ func (r *Repo) GetTaskByID(ctx context.Context, id uuid.UUID) (asynctaskdb.Async
 }
 
 // MarkTaskRunning transitions a pending/running task into running state for attempt.
-func (r *Repo) MarkTaskRunning(ctx context.Context, id uuid.UUID, attempt int32) (asynctaskdb.AsyncTask, error) {
+func (r *Repo) MarkTaskRunning(ctx context.Context, id uuid.UUID, jobID int64, attempt int32) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.MarkTaskRunning(ctx, asynctaskdb.MarkTaskRunningParams{
 		ID:      id,
+		JobID:   jobID,
 		Attempt: attempt,
 	})
 	if err != nil {
@@ -77,9 +78,10 @@ func (r *Repo) MarkTaskRunning(ctx context.Context, id uuid.UUID, attempt int32)
 }
 
 // UpdateTaskProgress updates progress percentage and stage text for a running task.
-func (r *Repo) UpdateTaskProgress(ctx context.Context, id uuid.UUID, progress int16, stage string) (asynctaskdb.AsyncTask, error) {
+func (r *Repo) UpdateTaskProgress(ctx context.Context, id uuid.UUID, jobID int64, progress int16, stage string) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.UpdateTaskProgress(ctx, asynctaskdb.UpdateTaskProgressParams{
 		ID:       id,
+		JobID:    jobID,
 		Progress: progress,
 		Stage:    stage,
 	})
@@ -99,9 +101,10 @@ func (r *Repo) MarkTaskSucceeded(ctx context.Context, arg *asynctaskdb.MarkTaskS
 }
 
 // MarkTaskRetryPending moves a failed non-final attempt back to pending with its latest error code.
-func (r *Repo) MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+func (r *Repo) MarkTaskRetryPending(ctx context.Context, id uuid.UUID, jobID int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.MarkTaskRetryPending(ctx, asynctaskdb.MarkTaskRetryPendingParams{
 		ID:        id,
+		JobID:     jobID,
 		ErrorCode: &errorCode,
 		Attempt:   attempt,
 	})
@@ -112,9 +115,10 @@ func (r *Repo) MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode
 }
 
 // MarkTaskFailed marks a task permanently failed.
-func (r *Repo) MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
+func (r *Repo) MarkTaskFailed(ctx context.Context, id uuid.UUID, jobID int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.MarkTaskFailed(ctx, asynctaskdb.MarkTaskFailedParams{
 		ID:        id,
+		JobID:     jobID,
 		ErrorCode: &errorCode,
 		Attempt:   attempt,
 	})
@@ -125,9 +129,10 @@ func (r *Repo) MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode strin
 }
 
 // ReserveTaskArtifact records an artifact key before the worker begins its object-store write.
-func (r *Repo) ReserveTaskArtifact(ctx context.Context, id uuid.UUID, key string) error {
+func (r *Repo) ReserveTaskArtifact(ctx context.Context, id uuid.UUID, jobID int64, key string) error {
 	rows, err := r.queries.ReserveTaskArtifact(ctx, asynctaskdb.ReserveTaskArtifactParams{
 		ID:          id,
+		JobID:       jobID,
 		ArtifactKey: &key,
 	})
 	if err != nil {
@@ -140,15 +145,25 @@ func (r *Repo) ReserveTaskArtifact(ctx context.Context, id uuid.UUID, key string
 }
 
 // MarkTaskCancelled marks a task cancelled.
-func (r *Repo) MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error) {
+func (r *Repo) MarkTaskCancelled(ctx context.Context, id uuid.UUID, jobID int64, errorCode string) (asynctaskdb.AsyncTask, error) {
 	row, err := r.queries.MarkTaskCancelled(ctx, asynctaskdb.MarkTaskCancelledParams{
 		ID:        id,
+		JobID:     jobID,
 		ErrorCode: &errorCode,
 	})
 	if err != nil {
 		return asynctaskdb.AsyncTask{}, database.MapError(err)
 	}
 	return row, nil
+}
+
+// ReconcileTerminalJobs closes unfinished tasks whose current River job can no longer run.
+func (r *Repo) ReconcileTerminalJobs(ctx context.Context, limit int32) ([]asynctaskdb.AsyncTask, error) {
+	rows, err := r.queries.ReconcileTerminalJobs(ctx, limit)
+	if err != nil {
+		return nil, database.MapError(err)
+	}
+	return rows, nil
 }
 
 // RequestCancelTask atomically cancels a pending task or flags a running task for cancellation.

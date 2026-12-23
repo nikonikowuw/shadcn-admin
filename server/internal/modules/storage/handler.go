@@ -27,22 +27,24 @@ const (
 
 // Handler exposes HTTP endpoints for file uploads, listing, authenticated downloads, and deletion.
 type Handler struct {
-	svc    *Service
-	res    *httpx.Responder
-	authMW func(http.Handler) http.Handler
-	log    *slog.Logger
+	svc                  *Service
+	res                  *httpx.Responder
+	authMW               func(http.Handler) http.Handler
+	downloadWriteTimeout time.Duration
+	log                  *slog.Logger
 }
 
 // NewHandler creates a storage HTTP handler.
-func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) http.Handler, log *slog.Logger) *Handler {
+func NewHandler(svc *Service, res *httpx.Responder, authMW func(http.Handler) http.Handler, writeTimeout time.Duration, log *slog.Logger) *Handler {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Handler{
-		svc:    svc,
-		res:    res,
-		authMW: authMW,
-		log:    log,
+		svc:                  svc,
+		res:                  res,
+		authMW:               authMW,
+		downloadWriteTimeout: writeTimeout,
+		log:                  log,
 	}
 }
 
@@ -271,6 +273,14 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) error {
 		disposition = dispType
 	}
 
+	var dst io.Writer = w
+	stream := downloadWriter{w: w, controller: http.NewResponseController(w), timeout: h.downloadWriteTimeout}
+	if deadlineErr := stream.renewDeadline(); deadlineErr == nil {
+		dst = &stream
+	} else if !errors.Is(deadlineErr, http.ErrNotSupported) {
+		return apperr.Internal(deadlineErr)
+	}
+
 	w.Header().Set("Content-Type", dl.File.MIMEType)
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -285,13 +295,31 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Content-Length", strconv.FormatInt(dl.File.SizeBytes, 10))
 	}
 	w.WriteHeader(http.StatusOK)
-	if _, copyErr := io.Copy(w, dl.Reader); copyErr != nil {
+	// 隐藏源的 WriterTo，确保按有限大小分块续期，而非整文件共用一个期限。
+	if _, copyErr := io.Copy(dst, struct{ io.Reader }{dl.Reader}); copyErr != nil {
 		h.log.DebugContext(r.Context(), "stream file interrupted",
 			slog.String("file_id", id.String()),
 			slog.Any("error", copyErr),
 		)
 	}
 	return nil
+}
+
+type downloadWriter struct {
+	w          io.Writer
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+func (s *downloadWriter) renewDeadline() error {
+	return s.controller.SetWriteDeadline(time.Now().Add(s.timeout))
+}
+
+func (s *downloadWriter) Write(p []byte) (int, error) {
+	if err := s.renewDeadline(); err != nil {
+		return 0, err
+	}
+	return s.w.Write(p)
 }
 
 // BatchDelete handles POST /api/v1/files/batch-delete.

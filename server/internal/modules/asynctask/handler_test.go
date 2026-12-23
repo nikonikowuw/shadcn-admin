@@ -103,6 +103,10 @@ func TestStreamEventsThroughAccessLogAndBrokerClose(t *testing.T) {
 		t.Fatalf("first sse line = %q, want : connected\\n", firstLine)
 	}
 
+	if count := broker.SubscriberCount(); count != 1 {
+		t.Fatalf("subscriber count after ready frame = %d, want 1", count)
+	}
+
 	taskID := uuid.New()
 	broker.Publish(&Event{
 		ID:        taskID,

@@ -271,20 +271,31 @@ func TestPanicRecoveredAndAccessLogged(t *testing.T) {
 	var logBuf bytes.Buffer
 	log := logger.New(logger.Options{Level: "info", Format: "json", Output: &logBuf})
 	panicModule := testModuleFunc(func(r chi.Router) {
-		r.Get("/panic", func(http.ResponseWriter, *http.Request) {
+		r.Post("/panic", func(http.ResponseWriter, *http.Request) {
 			panic("boom")
 		})
 	})
+	var auditReturned bool
 	a := app.NewWithDependencies(&app.Dependencies{
 		Config:  config.Default(),
 		Logger:  log,
 		Catalog: cat,
 		Modules: []app.RouteRegistrar{panicModule},
+		AuditMW: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r)
+				auditReturned = true
+			})
+		},
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/panic", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/panic", nil)
 	rec := httptest.NewRecorder()
 	a.Handler().ServeHTTP(rec, req)
+
+	if !auditReturned {
+		t.Fatal("panic must return through the audit middleware")
+	}
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected recovered panic 500, got %d", rec.Code)

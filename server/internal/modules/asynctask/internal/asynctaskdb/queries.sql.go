@@ -247,6 +247,7 @@ SET status = 'cancelled',
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $3::bigint
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -258,10 +259,11 @@ RETURNING
 type MarkTaskCancelledParams struct {
 	ID        uuid.UUID `json:"id"`
 	ErrorCode *string   `json:"error_code"`
+	JobID     int64     `json:"job_id"`
 }
 
 func (q *Queries) MarkTaskCancelled(ctx context.Context, arg MarkTaskCancelledParams) (AsyncTask, error) {
-	row := q.db.QueryRow(ctx, markTaskCancelled, arg.ID, arg.ErrorCode)
+	row := q.db.QueryRow(ctx, markTaskCancelled, arg.ID, arg.ErrorCode, arg.JobID)
 	var i AsyncTask
 	err := row.Scan(
 		&i.ID,
@@ -300,6 +302,7 @@ SET status = CASE WHEN cancel_requested_at IS NULL THEN 'failed' ELSE 'cancelled
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $4::bigint
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -312,10 +315,16 @@ type MarkTaskFailedParams struct {
 	ID        uuid.UUID `json:"id"`
 	ErrorCode *string   `json:"error_code"`
 	Attempt   int32     `json:"attempt"`
+	JobID     int64     `json:"job_id"`
 }
 
 func (q *Queries) MarkTaskFailed(ctx context.Context, arg MarkTaskFailedParams) (AsyncTask, error) {
-	row := q.db.QueryRow(ctx, markTaskFailed, arg.ID, arg.ErrorCode, arg.Attempt)
+	row := q.db.QueryRow(ctx, markTaskFailed,
+		arg.ID,
+		arg.ErrorCode,
+		arg.Attempt,
+		arg.JobID,
+	)
 	var i AsyncTask
 	err := row.Scan(
 		&i.ID,
@@ -353,6 +362,7 @@ SET status = 'pending',
     attempt = $3,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $4::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -366,10 +376,16 @@ type MarkTaskRetryPendingParams struct {
 	ID        uuid.UUID `json:"id"`
 	ErrorCode *string   `json:"error_code"`
 	Attempt   int32     `json:"attempt"`
+	JobID     int64     `json:"job_id"`
 }
 
 func (q *Queries) MarkTaskRetryPending(ctx context.Context, arg MarkTaskRetryPendingParams) (AsyncTask, error) {
-	row := q.db.QueryRow(ctx, markTaskRetryPending, arg.ID, arg.ErrorCode, arg.Attempt)
+	row := q.db.QueryRow(ctx, markTaskRetryPending,
+		arg.ID,
+		arg.ErrorCode,
+		arg.Attempt,
+		arg.JobID,
+	)
 	var i AsyncTask
 	err := row.Scan(
 		&i.ID,
@@ -408,6 +424,7 @@ SET status = 'running',
     started_at = COALESCE(started_at, NOW()),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $3::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -420,10 +437,11 @@ RETURNING
 type MarkTaskRunningParams struct {
 	ID      uuid.UUID `json:"id"`
 	Attempt int32     `json:"attempt"`
+	JobID   int64     `json:"job_id"`
 }
 
 func (q *Queries) MarkTaskRunning(ctx context.Context, arg MarkTaskRunningParams) (AsyncTask, error) {
-	row := q.db.QueryRow(ctx, markTaskRunning, arg.ID, arg.Attempt)
+	row := q.db.QueryRow(ctx, markTaskRunning, arg.ID, arg.Attempt, arg.JobID)
 	var i AsyncTask
 	err := row.Scan(
 		&i.ID,
@@ -469,6 +487,7 @@ SET status = 'succeeded',
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $9::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -487,6 +506,7 @@ type MarkTaskSucceededParams struct {
 	ArtifactMime      *string    `json:"artifact_mime"`
 	ArtifactSize      *int64     `json:"artifact_size"`
 	ArtifactExpiresAt *time.Time `json:"artifact_expires_at"`
+	JobID             int64      `json:"job_id"`
 }
 
 func (q *Queries) MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededParams) (AsyncTask, error) {
@@ -499,6 +519,7 @@ func (q *Queries) MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededPa
 		arg.ArtifactMime,
 		arg.ArtifactSize,
 		arg.ArtifactExpiresAt,
+		arg.JobID,
 	)
 	var i AsyncTask
 	err := row.Scan(
@@ -528,6 +549,80 @@ func (q *Queries) MarkTaskSucceeded(ctx context.Context, arg MarkTaskSucceededPa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const reconcileTerminalJobs = `-- name: ReconcileTerminalJobs :many
+WITH terminal_jobs AS (
+    SELECT t.id, t.river_job_id, COALESCE(j.attempt::int, t.attempt) AS attempt,
+           COALESCE(j.state = 'cancelled', FALSE) OR t.cancel_requested_at IS NOT NULL AS cancelled
+    FROM async_tasks t
+    LEFT JOIN river_job j ON j.id = t.river_job_id
+    WHERE t.status IN ('pending', 'running')
+      AND t.river_job_id IS NOT NULL
+      AND (j.id IS NULL OR j.state IN ('cancelled', 'completed', 'discarded'))
+    ORDER BY t.created_at, t.id
+    LIMIT $1::int
+    FOR UPDATE OF t SKIP LOCKED
+)
+UPDATE async_tasks t
+SET status = CASE WHEN j.cancelled THEN 'cancelled' ELSE 'failed' END,
+    error_code = CASE WHEN j.cancelled THEN 'TASK_CANCELLED' ELSE 'TASK_EXECUTION_FAILED' END,
+    attempt = j.attempt,
+    cancel_requested_at = CASE WHEN j.cancelled THEN COALESCE(t.cancel_requested_at, NOW()) ELSE NULL END,
+    finished_at = NOW(),
+    updated_at = NOW()
+FROM terminal_jobs j
+WHERE t.id = j.id AND t.river_job_id = j.river_job_id
+RETURNING
+    t.id, t.task_type, t.queue_name, t.title, t.status, t.progress, t.stage, t.params, t.result,
+    t.error_code, t.attempt, t.max_attempts, t.river_job_id,
+    t.artifact_name, t.artifact_key, t.artifact_mime, t.artifact_size, t.artifact_expires_at,
+    t.created_by, t.cancel_requested_at, t.started_at, t.finished_at, t.created_at, t.updated_at
+`
+
+func (q *Queries) ReconcileTerminalJobs(ctx context.Context, batchLimit int32) ([]AsyncTask, error) {
+	rows, err := q.db.Query(ctx, reconcileTerminalJobs, batchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AsyncTask{}
+	for rows.Next() {
+		var i AsyncTask
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskType,
+			&i.QueueName,
+			&i.Title,
+			&i.Status,
+			&i.Progress,
+			&i.Stage,
+			&i.Params,
+			&i.Result,
+			&i.ErrorCode,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.RiverJobID,
+			&i.ArtifactName,
+			&i.ArtifactKey,
+			&i.ArtifactMime,
+			&i.ArtifactSize,
+			&i.ArtifactExpiresAt,
+			&i.CreatedBy,
+			&i.CancelRequestedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const requestCancelTask = `-- name: RequestCancelTask :one
@@ -587,6 +682,7 @@ SET artifact_key = $2,
     artifact_expires_at = NULL,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $3::bigint
   AND status = 'running'
   AND cancel_requested_at IS NULL
   AND (artifact_key IS NULL OR artifact_key = $2)
@@ -595,10 +691,11 @@ WHERE id = $1
 type ReserveTaskArtifactParams struct {
 	ID          uuid.UUID `json:"id"`
 	ArtifactKey *string   `json:"artifact_key"`
+	JobID       int64     `json:"job_id"`
 }
 
 func (q *Queries) ReserveTaskArtifact(ctx context.Context, arg ReserveTaskArtifactParams) (int64, error) {
-	result, err := q.db.Exec(ctx, reserveTaskArtifact, arg.ID, arg.ArtifactKey)
+	result, err := q.db.Exec(ctx, reserveTaskArtifact, arg.ID, arg.ArtifactKey, arg.JobID)
 	if err != nil {
 		return 0, err
 	}
@@ -694,6 +791,7 @@ SET progress = $2,
     stage = $3,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = $4::bigint
   AND status = 'running'
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -706,10 +804,16 @@ type UpdateTaskProgressParams struct {
 	ID       uuid.UUID `json:"id"`
 	Progress int16     `json:"progress"`
 	Stage    string    `json:"stage"`
+	JobID    int64     `json:"job_id"`
 }
 
 func (q *Queries) UpdateTaskProgress(ctx context.Context, arg UpdateTaskProgressParams) (AsyncTask, error) {
-	row := q.db.QueryRow(ctx, updateTaskProgress, arg.ID, arg.Progress, arg.Stage)
+	row := q.db.QueryRow(ctx, updateTaskProgress,
+		arg.ID,
+		arg.Progress,
+		arg.Stage,
+		arg.JobID,
+	)
 	var i AsyncTask
 	err := row.Scan(
 		&i.ID,

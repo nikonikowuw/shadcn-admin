@@ -56,6 +56,44 @@ func insertTestUser(t *testing.T, ctx context.Context, pool *pgxpool.Pool) uuid.
 	return id
 }
 
+func TestNotificationCleanupRunsAtStartup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	pool := openTestDB(t)
+	userID := insertTestUser(t, ctx, pool)
+	svc := NewService(NewRepo(pool), nil, nil)
+	n, err := svc.Create(ctx, &CreateNotificationParams{UserID: userID, TitleKey: "old.title", BodyKey: "old.body"})
+	if err != nil {
+		t.Fatalf("create notification: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE notifications SET created_at = $1 WHERE id = $2", time.Now().Add(-8*24*time.Hour), n.ID); err != nil {
+		t.Fatalf("age notification: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.CleanupWorker(24*time.Hour, 7*24*time.Hour)(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var exists bool
+		if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE id = $1)", n.ID).Scan(&exists); err != nil {
+			t.Fatalf("check notification: %v", err)
+		}
+		if !exists {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatal("startup cleanup did not remove the expired notification")
+		}
+	}
+}
+
 func TestNotificationIsolationAndAnnouncementWindow(t *testing.T) {
 	ctx := context.Background()
 	pool := openTestDB(t)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"tianshu/server/internal/modules/storage/internal/storagedb"
 	"tianshu/server/internal/platform/apperr"
@@ -201,6 +202,43 @@ func countFilesOnDisk(t *testing.T, root string) int {
 	return count
 }
 
+type commitThenFailStore struct {
+	*stubStore
+}
+
+func (s commitThenFailStore) Create(ctx context.Context, arg *storagedb.CreateStoredFileParams) (storagedb.StoredFile, error) {
+	if _, err := s.stubStore.Create(ctx, arg); err != nil {
+		return storagedb.StoredFile{}, err
+	}
+	return storagedb.StoredFile{}, apperr.Internal(io.ErrUnexpectedEOF)
+}
+
+func TestUploadPreservesObjectWhenCommitOutcomeIsUnknown(t *testing.T) {
+	svc, repo, _, _ := newTestService(t, stubPerms{})
+	svc.repo = commitThenFailStore{repo}
+	ctx := t.Context()
+	owner := uuid.New()
+	payload := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+	if _, err := svc.Upload(ctx, &UploadParams{OriginalName: "committed.png", UploadedBy: &owner}, bytes.NewReader(payload)); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected original metadata error, got %v", err)
+	}
+	rows, _, err := repo.List(ctx, &ListFilter{OwnerID: &owner})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one committed file record, got %d, err=%v", len(rows), err)
+	}
+	dl, err := svc.OpenForDownload(ctx, owner, rows[0].ID, false)
+	if err != nil {
+		t.Fatalf("committed file lost its object: %v", err)
+	}
+	got, err := io.ReadAll(dl.Reader)
+	if closeErr := dl.Reader.Close(); closeErr != nil {
+		t.Fatalf("close retained object: %v", closeErr)
+	}
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("retained bytes = %x, err=%v", got, err)
+	}
+}
+
 func TestServiceUploadAuthAndDownloadPolicies(t *testing.T) {
 	pngBytes := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
 	owner := uuid.New()
@@ -299,9 +337,9 @@ func TestServiceUploadAuthAndDownloadPolicies(t *testing.T) {
 		t.Fatalf("expected FILE_TOO_LARGE, got %v", err)
 	}
 
-	// 6. DB failure rolls back physical object so no orphan remains.
+	// 6. PostgreSQL 明确拒绝元数据写入时立即清理对象。
 	filesBefore := countFilesOnDisk(t, rootDir)
-	repo.failPut = apperr.Internal(errors.New("db down"))
+	repo.failPut = apperr.Conflict(apperr.CodeConflict, "constraint violation").WithCause(&pgconn.PgError{Code: "23503"})
 	_, err = svc.Upload(context.Background(), &UploadParams{
 		Category:     CategoryAttachment,
 		OriginalName: "orphan.png",

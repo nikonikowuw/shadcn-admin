@@ -106,7 +106,7 @@ func RegisterExportWorker(taskSvc *asynctask.Service, workers *river.Workers, re
 
 // Work implements river.Worker.
 func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[OperationLogExportArgs]) error {
-	return w.taskSvc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(ctx context.Context, taskInfo asynctask.TaskInfo, reporter asynctask.ProgressReporter) (asynctask.TaskOutput, error) {
+	return w.taskSvc.RunTask(ctx, job.Args.TaskID, job.JobRow, func(ctx context.Context, taskInfo asynctask.TaskInfo, reporter asynctask.ProgressReporter) (asynctask.TaskOutput, error) {
 		tr, rangeErr := normalizeTimeRange(job.Args.Params.StartAt, job.Args.Params.EndAt)
 		if rangeErr != nil {
 			return asynctask.TaskOutput{}, rangeErr
@@ -130,7 +130,7 @@ func (w *OperationLogExportWorker) Work(ctx context.Context, job *river.Job[Oper
 		if keyErr != nil {
 			return asynctask.TaskOutput{}, keyErr
 		}
-		if reserveErr := w.taskSvc.ReserveArtifact(ctx, taskInfo.ID, artifactKey); reserveErr != nil {
+		if reserveErr := w.taskSvc.ReserveArtifact(ctx, taskInfo.ID, job.ID, artifactKey); reserveErr != nil {
 			return asynctask.TaskOutput{}, reserveErr
 		}
 

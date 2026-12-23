@@ -60,13 +60,14 @@ type taskStore interface {
 	InsertTaskTx(ctx context.Context, tx pgx.Tx, arg *asynctaskdb.InsertTaskParams) (asynctaskdb.AsyncTask, error)
 	SetTaskRiverJobIDTx(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, riverJobID int64) error
 	GetTaskByID(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error)
-	MarkTaskRunning(ctx context.Context, id uuid.UUID, attempt int32) (asynctaskdb.AsyncTask, error)
-	UpdateTaskProgress(ctx context.Context, id uuid.UUID, progress int16, stage string) (asynctaskdb.AsyncTask, error)
+	MarkTaskRunning(ctx context.Context, id uuid.UUID, jobID int64, attempt int32) (asynctaskdb.AsyncTask, error)
+	UpdateTaskProgress(ctx context.Context, id uuid.UUID, jobID int64, progress int16, stage string) (asynctaskdb.AsyncTask, error)
 	MarkTaskSucceeded(ctx context.Context, arg *asynctaskdb.MarkTaskSucceededParams) (asynctaskdb.AsyncTask, error)
-	MarkTaskRetryPending(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
-	MarkTaskFailed(ctx context.Context, id uuid.UUID, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
-	MarkTaskCancelled(ctx context.Context, id uuid.UUID, errorCode string) (asynctaskdb.AsyncTask, error)
-	ReserveTaskArtifact(ctx context.Context, id uuid.UUID, key string) error
+	MarkTaskRetryPending(ctx context.Context, id uuid.UUID, jobID int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
+	MarkTaskFailed(ctx context.Context, id uuid.UUID, jobID int64, errorCode string, attempt int32) (asynctaskdb.AsyncTask, error)
+	MarkTaskCancelled(ctx context.Context, id uuid.UUID, jobID int64, errorCode string) (asynctaskdb.AsyncTask, error)
+	ReserveTaskArtifact(ctx context.Context, id uuid.UUID, jobID int64, key string) error
+	ReconcileTerminalJobs(ctx context.Context, limit int32) ([]asynctaskdb.AsyncTask, error)
 	RequestCancelTask(ctx context.Context, id uuid.UUID) (asynctaskdb.AsyncTask, error)
 	ResetTaskForRetryTx(ctx context.Context, tx pgx.Tx, arg asynctaskdb.ResetTaskForRetryParams) (asynctaskdb.AsyncTask, error)
 	ListExpiredArtifacts(ctx context.Context, now time.Time, limit int32) ([]asynctaskdb.ListExpiredArtifactsRow, error)
@@ -164,11 +165,11 @@ func (s *Service) ArtifactStore() ArtifactStore {
 }
 
 // ReserveArtifact records the deterministic object key before a worker writes the object.
-func (s *Service) ReserveArtifact(ctx context.Context, taskID uuid.UUID, key string) error {
+func (s *Service) ReserveArtifact(ctx context.Context, taskID uuid.UUID, jobID int64, key string) error {
 	if strings.TrimSpace(key) == "" {
 		return newInvalidStateError("artifact key is required")
 	}
-	return s.repo.ReserveTaskArtifact(ctx, taskID, key)
+	return s.repo.ReserveTaskArtifact(ctx, taskID, jobID, key)
 }
 
 // Enqueue creates an async_tasks row and its linked River job in a single transaction.
@@ -601,9 +602,13 @@ func (s *Service) cleanupExpiredArtifacts(ctx context.Context) {
 }
 
 func (s *Service) emitRowEvent(ctx context.Context, row *asynctaskdb.AsyncTask) {
-	ev := eventFromRow(row)
 	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
+	s.publishRowEvent(notifyCtx, row)
+}
+
+func (s *Service) publishRowEvent(notifyCtx context.Context, row *asynctaskdb.AsyncTask) {
+	ev := eventFromRow(row)
 	if err := s.repo.Notify(notifyCtx, &ev); err != nil {
 		s.log.WarnContext(notifyCtx, "emit task notify failed", slog.String("task_id", row.ID.String()), slog.Any("error", err))
 		// Fall back to local fan-out so single-instance clients still observe the transition.

@@ -227,6 +227,13 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request) {
 		h.log.DebugContext(r.Context(), "could not clear write deadline for sse", slog.Any("error", err))
 	}
 
+	// Subscribe before announcing readiness so the first event cannot land in between.
+	var sub *Subscription
+	if h.broker != nil {
+		sub = h.broker.Subscribe(principal.UserID, canReadAll)
+		defer sub.Close()
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -244,13 +251,10 @@ func (h *Handler) StreamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.broker == nil {
+	if sub == nil {
 		<-r.Context().Done()
 		return
 	}
-
-	sub := h.broker.Subscribe(principal.UserID, canReadAll)
-	defer sub.Close()
 
 	locale := i18n.LocaleFromContext(r.Context())
 	ticker := time.NewTicker(h.heartbeat)

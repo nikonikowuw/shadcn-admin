@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/middleware"
 	"tianshu/server/internal/platform/security"
 )
 
@@ -53,7 +55,7 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 		})
 	}
 
-	h := NewHandler(svc, res, authMW, nil)
+	h := NewHandler(svc, res, authMW, 30*time.Second, nil)
 	router := chi.NewRouter()
 	h.RegisterRoutes(router)
 
@@ -198,6 +200,86 @@ func TestHandlerUploadDownloadAndHeaders(t *testing.T) {
 	}
 }
 
+type downloadDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines         []time.Time
+	deadlinesAtWrites []int
+}
+
+func (w *downloadDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.deadlines = append(w.deadlines, deadline)
+	return nil
+}
+
+func (w *downloadDeadlineRecorder) Write(p []byte) (int, error) {
+	w.deadlinesAtWrites = append(w.deadlinesAtWrites, len(w.deadlines))
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestDownloadRenewsFiniteWriteDeadlinePerChunk(t *testing.T) {
+	const idleTimeout = 5 * time.Second
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	owner := uuid.New()
+	svc, _, _, _ := newTestService(t, stubPerms{})
+	svc.WithDynamicLimits(func(context.Context) DynamicLimits { return DynamicLimits{MaxUploadBytes: 1 << 20} })
+	payload := make([]byte, 96<<10)
+	copy(payload, []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})
+	file, err := svc.Upload(t.Context(), &UploadParams{OriginalName: "large.png", UploadedBy: &owner}, bytes.NewReader(payload))
+	if err != nil {
+		t.Fatalf("prepare file: %v", err)
+	}
+	res := httpx.NewResponder(log, nil)
+	pass := func(next http.Handler) http.Handler { return next }
+	h := NewHandler(svc, res, pass, idleTimeout, log)
+	router := chi.NewRouter()
+	router.Use(middleware.AccessLogWithIP(log, nil))
+	h.RegisterRoutes(router)
+	url := "/files/" + file.ID.String() + "/download?inline=1"
+
+	for _, tc := range []struct {
+		name   string
+		userID uuid.UUID
+		etag   string
+		status int
+	}{
+		{name: "stream", userID: owner, status: http.StatusOK},
+		{name: "not modified", userID: owner, etag: `"` + file.SHA256 + `"`, status: http.StatusNotModified},
+		{name: "forbidden", userID: uuid.New(), status: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := security.WithPrincipal(t.Context(), security.Principal{UserID: tc.userID})
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+			req.Header.Set("If-None-Match", tc.etag)
+			rec := &downloadDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			before := time.Now()
+			router.ServeHTTP(rec, req)
+			after := time.Now()
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			if tc.status != http.StatusOK {
+				if len(rec.deadlines) != 0 {
+					t.Fatalf("non-streaming response set deadlines: %v", rec.deadlines)
+				}
+				return
+			}
+			if !bytes.Equal(rec.Body.Bytes(), payload) || len(rec.deadlinesAtWrites) < 2 {
+				t.Fatalf("downloaded %d bytes in %d writes", rec.Body.Len(), len(rec.deadlinesAtWrites))
+			}
+			for i, n := range rec.deadlinesAtWrites {
+				if n != i+2 {
+					t.Fatalf("write %d saw %d deadline updates, want %d", i, n, i+2)
+				}
+			}
+			for _, deadline := range rec.deadlines {
+				if deadline.Before(before.Add(idleTimeout)) || deadline.After(after.Add(idleTimeout)) {
+					t.Fatalf("deadline %v is not bounded by the configured idle timeout", deadline)
+				}
+			}
+		})
+	}
+}
+
 func TestHandlerListSortValidationAndOrder(t *testing.T) {
 	userID := uuid.New()
 	svc, _, _, _ := newTestService(t, stubPerms{allow: map[string]bool{}})
@@ -212,7 +294,7 @@ func TestHandlerListSortValidationAndOrder(t *testing.T) {
 		})
 	}
 
-	h := NewHandler(svc, res, authMW, nil)
+	h := NewHandler(svc, res, authMW, 30*time.Second, nil)
 	router := chi.NewRouter()
 	h.RegisterRoutes(router)
 

@@ -83,7 +83,7 @@ func wire(
 
 	storageRepo := storage.NewRepo(pool)
 	storageSvc := storage.NewService(storageRepo, storageBackend, ident.authSvc, &cfg.Storage, log)
-	storageHandler := storage.NewHandler(storageSvc, res, authMW, log)
+	storageHandler := storage.NewHandler(storageSvc, res, authMW, cfg.Server.WriteTimeout, log)
 	ident.authSvc.WithAvatarManager(avatarStorageAdapter{svc: storageSvc})
 	ident.userSvc.WithAvatarDeleteHook(storageSvc.SoftDeleteByIDBestEffort)
 
@@ -182,6 +182,7 @@ func wire(
 			auditlogRecorder.Worker(),
 			auditlog.NewCleanupWorkerDynamic(auditlogRepo, log, 24*time.Hour, policyAdapter.AuditLogRetention),
 			taskBroker.Worker(),
+			taskSvc.ReconcileJobsWorker(),
 			taskSvc.CleanupArtifactsWorker(time.Hour),
 			storageSvc.CleanupWorker(time.Hour),
 			notificationBroker.Worker(),

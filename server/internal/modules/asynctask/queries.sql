@@ -43,6 +43,7 @@ SET status = 'running',
     started_at = COALESCE(started_at, NOW()),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -57,6 +58,7 @@ SET progress = $2,
     stage = $3,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status = 'running'
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -79,6 +81,7 @@ SET status = 'succeeded',
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -94,6 +97,7 @@ SET status = 'pending',
     attempt = $3,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status IN ('pending', 'running')
   AND cancel_requested_at IS NULL
 RETURNING
@@ -110,6 +114,7 @@ SET status = CASE WHEN cancel_requested_at IS NULL THEN 'failed' ELSE 'cancelled
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
@@ -125,12 +130,41 @@ SET status = 'cancelled',
     finished_at = NOW(),
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status IN ('pending', 'running')
 RETURNING
     id, task_type, queue_name, title, status, progress, stage, params, result,
     error_code, attempt, max_attempts, river_job_id,
     artifact_name, artifact_key, artifact_mime, artifact_size, artifact_expires_at,
     created_by, cancel_requested_at, started_at, finished_at, created_at, updated_at;
+
+-- name: ReconcileTerminalJobs :many
+WITH terminal_jobs AS (
+    SELECT t.id, t.river_job_id, COALESCE(j.attempt::int, t.attempt) AS attempt,
+           COALESCE(j.state = 'cancelled', FALSE) OR t.cancel_requested_at IS NOT NULL AS cancelled
+    FROM async_tasks t
+    LEFT JOIN river_job j ON j.id = t.river_job_id
+    WHERE t.status IN ('pending', 'running')
+      AND t.river_job_id IS NOT NULL
+      AND (j.id IS NULL OR j.state IN ('cancelled', 'completed', 'discarded'))
+    ORDER BY t.created_at, t.id
+    LIMIT sqlc.arg(batch_limit)::int
+    FOR UPDATE OF t SKIP LOCKED
+)
+UPDATE async_tasks t
+SET status = CASE WHEN j.cancelled THEN 'cancelled' ELSE 'failed' END,
+    error_code = CASE WHEN j.cancelled THEN 'TASK_CANCELLED' ELSE 'TASK_EXECUTION_FAILED' END,
+    attempt = j.attempt,
+    cancel_requested_at = CASE WHEN j.cancelled THEN COALESCE(t.cancel_requested_at, NOW()) ELSE NULL END,
+    finished_at = NOW(),
+    updated_at = NOW()
+FROM terminal_jobs j
+WHERE t.id = j.id AND t.river_job_id = j.river_job_id
+RETURNING
+    t.id, t.task_type, t.queue_name, t.title, t.status, t.progress, t.stage, t.params, t.result,
+    t.error_code, t.attempt, t.max_attempts, t.river_job_id,
+    t.artifact_name, t.artifact_key, t.artifact_mime, t.artifact_size, t.artifact_expires_at,
+    t.created_by, t.cancel_requested_at, t.started_at, t.finished_at, t.created_at, t.updated_at;
 
 -- name: RequestCancelTask :one
 UPDATE async_tasks
@@ -156,6 +190,7 @@ SET artifact_key = $2,
     artifact_expires_at = NULL,
     updated_at = NOW()
 WHERE id = $1
+  AND river_job_id = sqlc.arg(job_id)::bigint
   AND status = 'running'
   AND cancel_requested_at IS NULL
   AND (artifact_key IS NULL OR artifact_key = $2);

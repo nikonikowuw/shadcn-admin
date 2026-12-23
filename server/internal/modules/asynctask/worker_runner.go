@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"tianshu/server/internal/modules/asynctask/internal/asynctaskdb"
 )
@@ -36,6 +36,7 @@ type ProgressReporter interface {
 type throttledReporter struct {
 	svc    *Service
 	taskID uuid.UUID
+	jobID  int64
 	log    *slog.Logger
 
 	mu         sync.Mutex
@@ -72,9 +73,9 @@ func (r *throttledReporter) Report(ctx context.Context, progress int16, stage st
 		return
 	}
 
-	row, err := r.svc.repo.UpdateTaskProgress(ctx, r.taskID, progress, stage)
+	row, err := r.svc.repo.UpdateTaskProgress(ctx, r.taskID, r.jobID, progress, stage)
 	if err != nil {
-		if r.log != nil {
+		if !isNotFound(err) && r.log != nil {
 			r.log.WarnContext(ctx, "update task progress failed", slog.String("task_id", r.taskID.String()), slog.Any("error", err))
 		}
 		return
@@ -98,47 +99,51 @@ type TaskWorkFunc func(ctx context.Context, task TaskInfo, reporter ProgressRepo
 
 // RunTask executes fn with unified dual-table lifecycle management, cancellation checks,
 // progress throttling, retry handling, and terminal state reconciliation.
-func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAttempts int, fn TaskWorkFunc) error {
+func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, job *rivertype.JobRow, fn TaskWorkFunc) error {
 	existing, err := s.repo.GetTaskByID(ctx, taskID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if isNotFound(err) {
 			return nil
 		}
 		return err
 	}
 
-	if existing.Status == StatusSucceeded {
+	// An older River job can still run callbacks after the task was manually retried.
+	if existing.RiverJobID == nil || *existing.RiverJobID != job.ID || existing.Status == StatusSucceeded || existing.Status == StatusFailed {
 		return nil
 	}
 	if existing.Status == StatusCancelled || existing.CancelRequestedAt != nil {
 		if existing.Status != StatusCancelled {
-			if row, cancelErr := s.repo.MarkTaskCancelled(ctx, taskID, CodeTaskCancelled); cancelErr == nil {
+			if row, cancelErr := s.repo.MarkTaskCancelled(ctx, taskID, job.ID, CodeTaskCancelled); cancelErr == nil {
 				s.emitRowEvent(ctx, &row)
 			}
 		}
 		return nil
 	}
 
-	attempt32 := int32(attempt) //nolint:gosec // G115: River attempt counts are small positive ints
-	task, err := s.repo.MarkTaskRunning(ctx, taskID, attempt32)
+	attempt32 := int32(job.Attempt) //nolint:gosec // G115: River attempt counts are small positive ints
+	task, err := s.repo.MarkTaskRunning(ctx, taskID, job.ID, attempt32)
 	if err != nil {
+		if !isNotFound(err) {
+			return err
+		}
 		// If cancelled concurrently before marking running, stop cleanly without retrying.
 		current, getErr := s.repo.GetTaskByID(ctx, taskID)
 		if getErr == nil && (current.Status == StatusCancelled || current.CancelRequestedAt != nil) {
 			if current.Status != StatusCancelled {
-				if row, cancelErr := s.repo.MarkTaskCancelled(ctx, taskID, CodeTaskCancelled); cancelErr == nil {
+				if row, cancelErr := s.repo.MarkTaskCancelled(ctx, taskID, job.ID, CodeTaskCancelled); cancelErr == nil {
 					s.emitRowEvent(ctx, &row)
 				}
 			}
-			return nil
 		}
-		return err
+		return nil
 	}
 	s.emitRowEvent(ctx, &task)
 
 	reporter := &throttledReporter{
 		svc:    s,
 		taskID: taskID,
+		jobID:  job.ID,
 		log:    s.log,
 	}
 
@@ -153,20 +158,21 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 	}
 	out, runErr := fn(ctx, info, reporter)
 	if runErr != nil {
-		return s.handleRunError(ctx, taskID, attempt32, maxAttempts, runErr)
+		return s.handleRunError(ctx, taskID, job.ID, attempt32, job.MaxAttempts, runErr)
 	}
 
 	var resultRaw []byte
 	if out.Result != nil {
 		marshaled, marshalErr := json.Marshal(out.Result)
 		if marshalErr != nil {
-			return s.handleRunError(ctx, taskID, attempt32, maxAttempts, fmt.Errorf("marshal task result: %w", marshalErr))
+			return s.handleRunError(ctx, taskID, job.ID, attempt32, job.MaxAttempts, fmt.Errorf("marshal task result: %w", marshalErr))
 		}
 		resultRaw = marshaled
 	}
 
 	params := asynctaskdb.MarkTaskSucceededParams{
 		ID:     taskID,
+		JobID:  job.ID,
 		Stage:  out.Stage,
 		Result: resultRaw,
 	}
@@ -190,7 +196,7 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 			checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			if current, getErr := s.repo.GetTaskByID(checkCtx, taskID); getErr == nil && current.CancelRequestedAt != nil && current.Status != StatusCancelled {
-				if row, cancelErr := s.repo.MarkTaskCancelled(checkCtx, taskID, CodeTaskCancelled); cancelErr == nil {
+				if row, cancelErr := s.repo.MarkTaskCancelled(checkCtx, taskID, job.ID, CodeTaskCancelled); cancelErr == nil {
 					s.emitRowEvent(checkCtx, &row)
 				}
 			}
@@ -202,22 +208,22 @@ func (s *Service) RunTask(ctx context.Context, taskID uuid.UUID, attempt, maxAtt
 	return nil
 }
 
-func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, attempt int32, maxAttempts int, runErr error) error {
+func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, jobID int64, attempt int32, maxAttempts int, runErr error) error {
 	// Use a detached context when persisting terminal state after context cancellation.
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 
 	var cancelErr *river.JobCancelError
 	if errors.As(runErr, &cancelErr) {
-		if row, err := s.repo.MarkTaskCancelled(persistCtx, taskID, CodeTaskCancelled); err == nil {
+		if row, err := s.repo.MarkTaskCancelled(persistCtx, taskID, jobID, CodeTaskCancelled); err == nil {
 			s.emitRowEvent(persistCtx, &row)
 		}
 		return runErr
 	}
 
 	// Check if cancellation was requested while the worker errored.
-	if current, err := s.repo.GetTaskByID(persistCtx, taskID); err == nil && current.CancelRequestedAt != nil {
-		if row, cancelMarkErr := s.repo.MarkTaskCancelled(persistCtx, taskID, CodeTaskCancelled); cancelMarkErr == nil {
+	if current, err := s.repo.GetTaskByID(persistCtx, taskID); err == nil && current.RiverJobID != nil && *current.RiverJobID == jobID && current.CancelRequestedAt != nil {
+		if row, cancelMarkErr := s.repo.MarkTaskCancelled(persistCtx, taskID, jobID, CodeTaskCancelled); cancelMarkErr == nil {
 			s.emitRowEvent(persistCtx, &row)
 		}
 		return river.JobCancel(runErr)
@@ -226,7 +232,7 @@ func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, attempt 
 	code := taskErrorCode(runErr)
 	var permErr *permanentTaskError
 	if errors.As(runErr, &permErr) || int(attempt) >= maxAttempts {
-		if row, err := s.repo.MarkTaskFailed(persistCtx, taskID, code, attempt); err == nil {
+		if row, err := s.repo.MarkTaskFailed(persistCtx, taskID, jobID, code, attempt); err == nil {
 			s.emitRowEvent(persistCtx, &row)
 			if row.Status == StatusCancelled {
 				return river.JobCancel(runErr)
@@ -238,7 +244,7 @@ func (s *Service) handleRunError(ctx context.Context, taskID uuid.UUID, attempt 
 		return runErr
 	}
 
-	if row, err := s.repo.MarkTaskRetryPending(persistCtx, taskID, code, attempt); err == nil {
+	if row, err := s.repo.MarkTaskRetryPending(persistCtx, taskID, jobID, code, attempt); err == nil {
 		s.emitRowEvent(persistCtx, &row)
 	}
 	return runErr

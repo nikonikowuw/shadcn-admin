@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
@@ -37,7 +38,7 @@ type testEchoWorker struct {
 }
 
 func (w *testEchoWorker) Work(ctx context.Context, job *river.Job[testEchoArgs]) error {
-	return w.svc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(ctx context.Context, _ TaskInfo, reporter ProgressReporter) (TaskOutput, error) {
+	return w.svc.RunTask(ctx, job.Args.TaskID, job.JobRow, func(ctx context.Context, _ TaskInfo, reporter ProgressReporter) (TaskOutput, error) {
 		reporter.Report(ctx, 50, "writing")
 		key := uuid.NewString()
 		size, err := w.svc.ArtifactStore().Put(ctx, key, bytes.NewReader([]byte(job.Args.Message)))
@@ -70,7 +71,7 @@ type testFlakyWorker struct {
 }
 
 func (w *testFlakyWorker) Work(ctx context.Context, job *river.Job[testFlakyArgs]) error {
-	return w.svc.RunTask(ctx, job.Args.TaskID, job.Attempt, job.MaxAttempts, func(_ context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
+	return w.svc.RunTask(ctx, job.Args.TaskID, job.JobRow, func(_ context.Context, _ TaskInfo, _ ProgressReporter) (TaskOutput, error) {
 		if !w.shouldOk.Load() {
 			return TaskOutput{}, errors.New("boom")
 		}
@@ -302,4 +303,96 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 	if _, err := svc.OpenArtifact(ctx, userA, false, created.ID); err == nil {
 		t.Fatal("expected expired artifact OpenArtifact to fail")
 	}
+}
+
+func TestIntegrationReconcileTerminalRiverJobs(t *testing.T) {
+	ctx := context.Background()
+	pool, _, owner, _ := testPoolAndUser(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	repo := NewRepo(pool)
+	svc := NewService(repo, nil, nil, nil, time.Hour, log)
+	if _, err := NewRuntime(pool, config.TaskConfig{}, nil, svc, log); err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	svc.RegisterRetryBuilder("test.flaky", func(_ context.Context, taskID uuid.UUID, _ json.RawMessage) (RetrySpec, error) {
+		return RetrySpec{Args: testFlakyArgs{TaskID: taskID}, Queue: QueueDefault, MaxAttempts: 1}, nil
+	})
+
+	enqueue := func() (uuid.UUID, int64) {
+		t.Helper()
+		dto, err := svc.Enqueue(ctx, &EnqueueRequest{
+			TaskType: "test.flaky", Queue: QueueDefault, Title: "Recovery Test", CreatedBy: owner, MaxAttempts: 1,
+			BuildArgs: func(id uuid.UUID) (river.JobArgs, error) { return testFlakyArgs{TaskID: id}, nil },
+		}, i18n.LocaleEnUS)
+		if err != nil {
+			t.Fatalf("enqueue task: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, cleanupErr := pool.Exec(context.Background(), `DELETE FROM river_job WHERE kind = 'test.flaky' AND args->>'task_id' = $1`, dto.ID.String()); cleanupErr != nil {
+				t.Errorf("clean River jobs: %v", cleanupErr)
+			}
+		})
+		row, err := repo.GetTaskByID(ctx, dto.ID)
+		if err != nil || row.RiverJobID == nil {
+			t.Fatalf("get River job ID: row=%+v err=%v", row, err)
+		}
+		return dto.ID, *row.RiverJobID
+	}
+	assertState := func(id uuid.UUID, status string) {
+		t.Helper()
+		row, err := repo.GetTaskByID(ctx, id)
+		if err != nil || row.Status != status {
+			t.Fatalf("task %s status = %q, want %q (err=%v)", id, row.Status, status, err)
+		}
+	}
+
+	discarded, discardedJob := enqueue()
+	if _, err := repo.MarkTaskRunning(ctx, discarded, discardedJob, 1); err != nil {
+		t.Fatalf("mark running: %v", err)
+	}
+	// Model River's final-attempt crash recovery without an application callback.
+	if _, err := pool.Exec(ctx, `UPDATE river_job SET state = 'discarded', attempt = 1, finalized_at = NOW() WHERE id = $1`, discardedJob); err != nil {
+		t.Fatalf("discard River job: %v", err)
+	}
+	cancelled, cancelledJob := enqueue()
+	if _, err := pool.Exec(ctx, `UPDATE river_job SET state = 'cancelled', finalized_at = NOW() WHERE id = $1`, cancelledJob); err != nil {
+		t.Fatalf("cancel River job: %v", err)
+	}
+	orphaned, orphanedJob := enqueue()
+	if _, err := pool.Exec(ctx, `DELETE FROM river_job WHERE id = $1`, orphanedJob); err != nil {
+		t.Fatalf("remove orphaned River job: %v", err)
+	}
+	active, _ := enqueue()
+
+	rows, err := repo.ReconcileTerminalJobs(ctx, 1)
+	if err != nil || len(rows) != 1 || rows[0].ID != discarded || rows[0].Status != StatusFailed || rows[0].FinishedAt == nil {
+		t.Fatalf("bounded reconciliation = %+v, err=%v", rows, err)
+	}
+	assertState(cancelled, StatusPending)
+	if err := svc.reconcileTerminalJobs(ctx); err != nil {
+		t.Fatalf("reconcile remaining tasks: %v", err)
+	}
+	assertState(cancelled, StatusCancelled)
+	assertState(orphaned, StatusFailed)
+	assertState(active, StatusPending)
+
+	if _, err := svc.Retry(ctx, owner, false, discarded, i18n.LocaleEnUS); err != nil {
+		t.Fatalf("retry reconciled task: %v", err)
+	}
+	encodedArgs, err := json.Marshal(testFlakyArgs{TaskID: discarded})
+	if err != nil {
+		t.Fatalf("marshal old job args: %v", err)
+	}
+	oldJob := &rivertype.JobRow{ID: discardedJob, Attempt: 1, MaxAttempts: 1, EncodedArgs: encodedArgs}
+	(&riverErrorHandler{svc: svc, log: log}).HandleError(ctx, oldJob, errors.New("late failure"))
+	if err := svc.RunTask(ctx, discarded, oldJob, func(context.Context, TaskInfo, ProgressReporter) (TaskOutput, error) {
+		t.Fatal("stale worker ran after retry")
+		return TaskOutput{}, nil
+	}); err != nil {
+		t.Fatalf("stale worker returned error: %v", err)
+	}
+	if err := svc.reconcileTerminalJobs(ctx); err != nil {
+		t.Fatalf("reconcile after retry: %v", err)
+	}
+	assertState(discarded, StatusPending)
 }

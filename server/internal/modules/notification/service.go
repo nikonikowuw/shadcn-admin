@@ -478,8 +478,8 @@ func effectiveNotificationRetention(retention time.Duration) time.Duration {
 	return retention
 }
 
-// CleanupWorkerDynamic periodically removes personal notifications using a dynamically
-// resolved retention duration on each tick. Durations shorter than 7 days are clamped.
+// CleanupWorkerDynamic removes personal notifications at startup and on each tick
+// using the current retention policy. Durations shorter than 7 days are clamped.
 func (s *Service) CleanupWorkerDynamic(interval time.Duration, retentionFn func(ctx context.Context) time.Duration) func(ctx context.Context) {
 	if interval <= 0 {
 		interval = 24 * time.Hour
@@ -488,16 +488,21 @@ func (s *Service) CleanupWorkerDynamic(interval time.Duration, retentionFn func(
 		if retentionFn == nil {
 			return
 		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		// The first pass must not depend on a replica staying up for a full interval.
+		timer := time.NewTimer(0)
+		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				retention := effectiveNotificationRetention(retentionFn(ctx))
-				cutoff := time.Now().UTC().Add(-retention)
+			case <-timer.C:
+				if ctx.Err() != nil {
+					return
+				}
+				timer.Reset(interval)
 				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				retention := effectiveNotificationRetention(retentionFn(cleanupCtx))
+				cutoff := time.Now().UTC().Add(-retention)
 				deleted, err := s.repo.DeleteExpiredNotifications(cleanupCtx, cutoff)
 				cancel()
 				if err != nil {

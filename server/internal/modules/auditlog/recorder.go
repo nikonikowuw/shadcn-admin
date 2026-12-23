@@ -270,9 +270,9 @@ func NewCleanupWorker(purger RetentionPurger, log *slog.Logger, interval, retent
 	})
 }
 
-// NewCleanupWorkerDynamic periodically prunes audit logs using a dynamically resolved
-// retention duration on each tick. Durations shorter than 30 days are clamped to prevent
-// accidental mass deletion through misconfiguration.
+// NewCleanupWorkerDynamic prunes audit logs at startup and on each tick using
+// the current retention policy. Durations shorter than 30 days are clamped to
+// prevent accidental mass deletion through misconfiguration.
 func NewCleanupWorkerDynamic(
 	purger RetentionPurger,
 	log *slog.Logger,
@@ -287,22 +287,28 @@ func NewCleanupWorkerDynamic(
 		if purger == nil || interval <= 0 || retentionFn == nil {
 			return
 		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
+		// The first pass must not depend on a replica staying up for a full interval.
+		timer := time.NewTimer(0)
+		defer timer.Stop()
 
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				retention := retentionFn(ctx)
+			case <-timer.C:
+				if ctx.Err() != nil {
+					return
+				}
+				timer.Reset(interval)
+				cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				retention := retentionFn(cleanupCtx)
 				if retention <= 0 {
+					cancel()
 					continue
 				}
 				if retention < minAuditRetention {
 					retention = minAuditRetention
 				}
-				cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 				deleted, err := purger.PurgeBefore(cleanupCtx, time.Now().UTC().Add(-retention))
 				cancel()
 				if err != nil {
