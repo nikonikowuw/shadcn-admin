@@ -233,20 +233,39 @@ func (r *Repo) CreateRefreshToken(ctx context.Context, params *authdb.CreateRefr
 	return nil
 }
 
-// RevokeRefreshTokenByHash marks a single refresh token revoked if active.
-func (r *Repo) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error {
-	if err := r.queries.RevokeRefreshTokenByHash(ctx, tokenHash); err != nil {
-		return database.MapError(err)
-	}
-	return nil
+// RevokeRefreshTokenFamilyByHash signs out the entire session, even if its cookie was just rotated.
+func (r *Repo) RevokeRefreshTokenFamilyByHash(ctx context.Context, tokenHash string) error {
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		familyID, err := q.LockRefreshOwnerByHash(ctx, tokenHash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return database.MapError(err)
+		}
+		return database.MapError(q.RevokeRefreshTokenFamily(ctx, familyID))
+	})
 }
 
 // RevokeRefreshTokensByUser revokes all active refresh tokens owned by userID.
 func (r *Repo) RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error {
-	if err := r.queries.RevokeRefreshTokensByUser(ctx, userID); err != nil {
-		return database.MapError(err)
-	}
-	return nil
+	return r.withRefreshOwnerLock(ctx, userID, func(q *authdb.Queries) error {
+		return q.RevokeRefreshTokensByUser(ctx, userID)
+	})
+}
+
+func (r *Repo) withRefreshOwnerLock(ctx context.Context, userID uuid.UUID, revoke func(*authdb.Queries) error) error {
+	return database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.queries.WithTx(tx)
+		if _, err := q.LockRefreshOwner(ctx, userID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return database.MapError(err)
+		}
+		return database.MapError(revoke(q))
+	})
 }
 
 // ListActiveRefreshTokensByUser returns active, unexpired refresh token rows for userID.
@@ -276,25 +295,26 @@ func (r *Repo) GetActiveRefreshTokenFamilyByHash(ctx context.Context, userID uui
 
 // RevokeRefreshTokenFamilyByUser revokes all active tokens in familyID owned by userID.
 func (r *Repo) RevokeRefreshTokenFamilyByUser(ctx context.Context, familyID, userID uuid.UUID) (int64, error) {
-	n, err := r.queries.RevokeRefreshTokenFamilyByUser(ctx, authdb.RevokeRefreshTokenFamilyByUserParams{
-		FamilyID: familyID,
-		UserID:   userID,
+	var n int64
+	err := r.withRefreshOwnerLock(ctx, userID, func(q *authdb.Queries) error {
+		var err error
+		n, err = q.RevokeRefreshTokenFamilyByUser(ctx, authdb.RevokeRefreshTokenFamilyByUserParams{
+			FamilyID: familyID,
+			UserID:   userID,
+		})
+		return err
 	})
-	if err != nil {
-		return 0, database.MapError(err)
-	}
-	return n, nil
+	return n, err
 }
 
 // RevokeOtherRefreshTokensByUser revokes all active tokens for userID except keepFamilyID.
 func (r *Repo) RevokeOtherRefreshTokensByUser(ctx context.Context, userID, keepFamilyID uuid.UUID) error {
-	if err := r.queries.RevokeOtherRefreshTokensByUser(ctx, authdb.RevokeOtherRefreshTokensByUserParams{
-		UserID:   userID,
-		FamilyID: keepFamilyID,
-	}); err != nil {
-		return database.MapError(err)
-	}
-	return nil
+	return r.withRefreshOwnerLock(ctx, userID, func(q *authdb.Queries) error {
+		return q.RevokeOtherRefreshTokensByUser(ctx, authdb.RevokeOtherRefreshTokensByUserParams{
+			UserID:   userID,
+			FamilyID: keepFamilyID,
+		})
+	})
 }
 
 // refreshReuseGrace is the window after a rotation during which replaying the
@@ -304,15 +324,13 @@ const refreshReuseGrace = 10 * time.Second
 
 // RotateOutcome captures the committed result of an atomic refresh token rotation attempt.
 type RotateOutcome struct {
-	User          authdb.User
 	UserID        uuid.UUID
 	ReuseDetected bool
 	Stale         bool
 	Expired       bool
 }
 
-// RotateRefreshToken atomically locks the token row, detects reuse (committing full family
-// revocation), or rotates to newTokenParams within the same family.
+// RotateRefreshToken serializes session changes by owner, and prepares the response before committing.
 func (r *Repo) RotateRefreshToken(
 	ctx context.Context,
 	oldHash string,
@@ -320,12 +338,21 @@ func (r *Repo) RotateRefreshToken(
 	newHash string,
 	newExpiresAt time.Time,
 	meta SessionMetadata,
-	now time.Time,
+	prepare func(*authdb.User, userResponseStore) error,
 ) (RotateOutcome, error) {
 	var outcome RotateOutcome
 
 	err := database.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		q := r.queries.WithTx(tx)
+
+		// Lock the owner before touching tokens, matching account administration's lock order.
+		// The subsequent statement sees the latest token state after any lock wait.
+		if _, err := q.LockRefreshOwnerByHash(ctx, oldHash); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errRefreshInvalid()
+			}
+			return database.MapError(err)
+		}
 
 		stored, err := q.GetRefreshTokenByHashForUpdate(ctx, oldHash)
 		if err != nil {
@@ -367,6 +394,17 @@ func (r *Repo) RotateRefreshToken(
 			return nil
 		}
 
+		user, err := q.GetUserByID(ctx, stored.UserID)
+		if err != nil {
+			return database.MapError(err)
+		}
+		if user.Status != "active" {
+			return errRefreshInvalid()
+		}
+		if err := prepare(&user, q); err != nil {
+			return err
+		}
+
 		if _, createErr := q.CreateRefreshToken(ctx, authdb.CreateRefreshTokenParams{
 			ID:        newID,
 			UserID:    stored.UserID,
@@ -386,14 +424,6 @@ func (r *Repo) RotateRefreshToken(
 			return database.MapError(revErr)
 		}
 
-		user, err := q.GetUserByID(ctx, stored.UserID)
-		if err != nil {
-			return database.MapError(err)
-		}
-		if user.Status != "active" {
-			return errRefreshInvalid()
-		}
-		outcome.User = user
 		return nil
 	})
 	if err != nil {
@@ -473,11 +503,6 @@ func (r *Repo) IsUserActive(ctx context.Context, userID uuid.UUID) (bool, error)
 		return false, database.MapError(err)
 	}
 	return active, nil
-}
-
-// BumpAuthzCacheVersion increments the shared RBAC cache version after a permission mutation.
-func (r *Repo) BumpAuthzCacheVersion(ctx context.Context) error {
-	return database.MapError(r.queries.BumpAuthzCacheVersion(ctx))
 }
 
 // IsLoginGuardLocked reports whether the hashed login-guard key is currently locked.

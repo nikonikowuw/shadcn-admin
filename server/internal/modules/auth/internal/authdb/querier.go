@@ -13,7 +13,6 @@ import (
 
 type Querier interface {
 	AssignUserRole(ctx context.Context, arg AssignUserRoleParams) error
-	BumpAuthzCacheVersion(ctx context.Context) error
 	CountSuperAdminUsers(ctx context.Context) (int64, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (RefreshToken, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
@@ -42,11 +41,12 @@ type Querier interface {
 	ListOAuthProviders(ctx context.Context) ([]OauthProvider, error)
 	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]ListUserPermissionsRow, error)
 	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
+	LockRefreshOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	LockRefreshOwnerByHash(ctx context.Context, tokenHash string) (uuid.UUID, error)
 	MarkSystemSetupComplete(ctx context.Context) error
 	ResetLoginGuardFailures(ctx context.Context, keyHash string) error
 	RevokeOtherRefreshTokensByUser(ctx context.Context, arg RevokeOtherRefreshTokensByUserParams) error
 	RevokeRefreshToken(ctx context.Context, arg RevokeRefreshTokenParams) error
-	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
 	RevokeRefreshTokenFamily(ctx context.Context, familyID uuid.UUID) error
 	RevokeRefreshTokenFamilyByUser(ctx context.Context, arg RevokeRefreshTokenFamilyByUserParams) (int64, error)
 	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error

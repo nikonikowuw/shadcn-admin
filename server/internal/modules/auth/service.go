@@ -37,13 +37,11 @@ type Store interface {
 	UpdateUserDisplayName(ctx context.Context, id uuid.UUID, displayName string) (authdb.User, error)
 	UpdateUserAvatar(ctx context.Context, id uuid.UUID, avatarFileID *uuid.UUID) (authdb.User, *uuid.UUID, error)
 	UpdateUserPasswordAndRevokeTokens(ctx context.Context, id uuid.UUID, passwordHash string) error
-	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
-	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
-	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
+	userResponseStore
 	CountSuperAdminUsers(ctx context.Context) (int64, error)
 	CreateSuperAdmin(ctx context.Context, userParams *authdb.CreateUserParams) (authdb.User, error)
 	CreateRefreshToken(ctx context.Context, params *authdb.CreateRefreshTokenParams) error
-	RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error
+	RevokeRefreshTokenFamilyByHash(ctx context.Context, tokenHash string) error
 	RevokeRefreshTokensByUser(ctx context.Context, userID uuid.UUID) error
 	ListActiveRefreshTokensByUser(ctx context.Context, userID uuid.UUID) ([]authdb.ListActiveRefreshTokensByUserRow, error)
 	GetActiveRefreshTokenFamilyByHash(ctx context.Context, userID uuid.UUID, tokenHash string) (uuid.UUID, error)
@@ -56,7 +54,7 @@ type Store interface {
 		newHash string,
 		newExpiresAt time.Time,
 		meta SessionMetadata,
-		now time.Time,
+		prepare func(*authdb.User, userResponseStore) error,
 	) (RotateOutcome, error)
 	DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 }
@@ -415,6 +413,8 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 
 	now := time.Now().UTC()
 	refreshTTL := s.effectiveRefreshTokenTTL(ctx)
+	ttlDisplay := s.sessionTTLDisplay(ctx)
+	var response Response
 	outcome, err := s.repo.RotateRefreshToken(
 		ctx,
 		security.HashToken(rawRefresh),
@@ -422,7 +422,22 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 		security.HashToken(newRawRefresh),
 		now.Add(refreshTTL),
 		meta,
-		now,
+		func(user *authdb.User, store userResponseStore) error {
+			userResp, buildErr := buildUserResponse(ctx, store, user, ttlDisplay)
+			if buildErr != nil {
+				return buildErr
+			}
+			accessToken, issueErr := s.jwt.IssueAccessToken(user.ID, userResp.Role, now)
+			if issueErr != nil {
+				return apperr.Internal(issueErr)
+			}
+			response = Response{
+				AccessToken: accessToken,
+				ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
+				User:        userResp,
+			}
+			return nil
+		},
 	)
 	if err != nil {
 		return SessionResult{}, err
@@ -444,33 +459,19 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 		return SessionResult{}, errRefreshInvalid()
 	}
 
-	userResp, err := s.buildUserResponse(ctx, &outcome.User)
-	if err != nil {
-		return SessionResult{}, err
-	}
-
-	accessToken, err := s.jwt.IssueAccessToken(outcome.User.ID, userResp.Role, now)
-	if err != nil {
-		return SessionResult{}, apperr.Internal(err)
-	}
-
 	return SessionResult{
-		Response: Response{
-			AccessToken: accessToken,
-			ExpiresIn:   int64(s.cfg.AccessTokenTTL.Seconds()),
-			User:        userResp,
-		},
+		Response:     response,
 		RefreshToken: newRawRefresh,
 		RefreshTTL:   refreshTTL,
 	}, nil
 }
 
-// Logout revokes the supplied refresh token if present.
+// Logout revokes the session family identified by the supplied refresh token.
 func (s *Service) Logout(ctx context.Context, rawRefresh string) error {
 	if strings.TrimSpace(rawRefresh) == "" {
 		return nil
 	}
-	return s.repo.RevokeRefreshTokenByHash(ctx, security.HashToken(rawRefresh))
+	return s.repo.RevokeRefreshTokenFamilyByHash(ctx, security.HashToken(rawRefresh))
 }
 
 // RevokeUserSessions revokes every active refresh token belonging to userID.
@@ -564,10 +565,27 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (UserResponse, er
 	return s.buildUserResponse(ctx, &user)
 }
 
+type userResponseStore interface {
+	ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]string, error)
+	ListUserPermissions(ctx context.Context, userID uuid.UUID) ([]authdb.ListUserPermissionsRow, error)
+	ListAllActivePermissions(ctx context.Context) ([]authdb.ListAllActivePermissionsRow, error)
+}
+
+func (s *Service) sessionTTLDisplay(ctx context.Context) string {
+	if s.policy == nil {
+		return ""
+	}
+	return s.policy.SessionTTLDisplay(ctx)
+}
+
 func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (UserResponse, error) {
+	return buildUserResponse(ctx, s.repo, user, s.sessionTTLDisplay(ctx))
+}
+
+func buildUserResponse(ctx context.Context, store userResponseStore, user *authdb.User, ttlDisplay string) (UserResponse, error) {
 	resp := toUserResponse(user)
 
-	roles, err := s.repo.ListUserRoleCodes(ctx, user.ID)
+	roles, err := store.ListUserRoleCodes(ctx, user.ID)
 	if err != nil {
 		return UserResponse{}, err
 	}
@@ -584,7 +602,7 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 
 	var perms []authdb.ListUserPermissionsRow
 	if isSuperAdmin {
-		all, listErr := s.repo.ListAllActivePermissions(ctx)
+		all, listErr := store.ListAllActivePermissions(ctx)
 		if listErr != nil {
 			return UserResponse{}, listErr
 		}
@@ -593,7 +611,7 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 			perms[i] = authdb.ListUserPermissionsRow(all[i])
 		}
 	} else {
-		perms, err = s.repo.ListUserPermissions(ctx, user.ID)
+		perms, err = store.ListUserPermissions(ctx, user.ID)
 		if err != nil {
 			return UserResponse{}, err
 		}
@@ -634,9 +652,7 @@ func (s *Service) buildUserResponse(ctx context.Context, user *authdb.User) (Use
 
 	resp.Permissions = permCodes
 	resp.Menus = menus
-	if s.policy != nil {
-		resp.SessionTTLDisplay = s.policy.SessionTTLDisplay(ctx)
-	}
+	resp.SessionTTLDisplay = ttlDisplay
 	return resp, nil
 }
 

@@ -44,23 +44,27 @@ INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, user
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at;
 
+-- name: LockRefreshOwnerByHash :one
+SELECT t.family_id
+FROM refresh_tokens t
+JOIN users u ON u.id = t.user_id
+WHERE t.token_hash = $1
+FOR NO KEY UPDATE OF u;
+
+-- name: LockRefreshOwner :one
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at, NOW()::timestamptz AS db_now
+SELECT id, user_id, family_id, expires_at, revoked_at, replaced_by, statement_timestamp()::timestamptz AS db_now
 FROM refresh_tokens
 WHERE token_hash = $1
 FOR UPDATE;
 
 -- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
-SET revoked_at = NOW(),
+SET revoked_at = statement_timestamp(),
     replaced_by = $2
 WHERE id = $1
-  AND revoked_at IS NULL;
-
--- name: RevokeRefreshTokenByHash :exec
-UPDATE refresh_tokens
-SET revoked_at = NOW()
-WHERE token_hash = $1
   AND revoked_at IS NULL;
 
 -- name: RevokeRefreshTokenFamily :exec
@@ -172,11 +176,6 @@ SELECT EXISTS (
   WHERE id = $1
     AND status = 'active'
 ) AS active;
-
--- name: BumpAuthzCacheVersion :exec
-UPDATE authz_cache_state
-SET version = version + 1
-WHERE singleton_id = TRUE;
 
 -- name: IsLoginGuardLocked :one
 SELECT EXISTS (

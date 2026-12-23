@@ -28,17 +28,6 @@ func (q *Queries) AssignUserRole(ctx context.Context, arg AssignUserRoleParams) 
 	return err
 }
 
-const bumpAuthzCacheVersion = `-- name: BumpAuthzCacheVersion :exec
-UPDATE authz_cache_state
-SET version = version + 1
-WHERE singleton_id = TRUE
-`
-
-func (q *Queries) BumpAuthzCacheVersion(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, bumpAuthzCacheVersion)
-	return err
-}
-
 const countSuperAdminUsers = `-- name: CountSuperAdminUsers :one
 SELECT COUNT(*) AS count
 FROM user_roles ur
@@ -305,7 +294,7 @@ func (q *Queries) GetOAuthProviderByKey(ctx context.Context, providerKey string)
 }
 
 const getRefreshTokenByHashForUpdate = `-- name: GetRefreshTokenByHashForUpdate :one
-SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, replaced_by, user_agent, ip_address, created_at, NOW()::timestamptz AS db_now
+SELECT id, user_id, family_id, expires_at, revoked_at, replaced_by, statement_timestamp()::timestamptz AS db_now
 FROM refresh_tokens
 WHERE token_hash = $1
 FOR UPDATE
@@ -315,13 +304,9 @@ type GetRefreshTokenByHashForUpdateRow struct {
 	ID         uuid.UUID  `json:"id"`
 	UserID     uuid.UUID  `json:"user_id"`
 	FamilyID   uuid.UUID  `json:"family_id"`
-	TokenHash  string     `json:"token_hash"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
 	ReplacedBy *uuid.UUID `json:"replaced_by"`
-	UserAgent  string     `json:"user_agent"`
-	IpAddress  string     `json:"ip_address"`
-	CreatedAt  time.Time  `json:"created_at"`
 	DbNow      time.Time  `json:"db_now"`
 }
 
@@ -332,13 +317,9 @@ func (q *Queries) GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash 
 		&i.ID,
 		&i.UserID,
 		&i.FamilyID,
-		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.ReplacedBy,
-		&i.UserAgent,
-		&i.IpAddress,
-		&i.CreatedAt,
 		&i.DbNow,
 	)
 	return i, err
@@ -734,6 +715,32 @@ func (q *Queries) ListUserRoleCodes(ctx context.Context, userID uuid.UUID) ([]st
 	return items, nil
 }
 
+const lockRefreshOwner = `-- name: LockRefreshOwner :one
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockRefreshOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRefreshOwner, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const lockRefreshOwnerByHash = `-- name: LockRefreshOwnerByHash :one
+SELECT t.family_id
+FROM refresh_tokens t
+JOIN users u ON u.id = t.user_id
+WHERE t.token_hash = $1
+FOR NO KEY UPDATE OF u
+`
+
+func (q *Queries) LockRefreshOwnerByHash(ctx context.Context, tokenHash string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRefreshOwnerByHash, tokenHash)
+	var family_id uuid.UUID
+	err := row.Scan(&family_id)
+	return family_id, err
+}
+
 const markSystemSetupComplete = `-- name: MarkSystemSetupComplete :exec
 UPDATE system_setup_state
 SET completed = TRUE
@@ -775,7 +782,7 @@ func (q *Queries) RevokeOtherRefreshTokensByUser(ctx context.Context, arg Revoke
 
 const revokeRefreshToken = `-- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
-SET revoked_at = NOW(),
+SET revoked_at = statement_timestamp(),
     replaced_by = $2
 WHERE id = $1
   AND revoked_at IS NULL
@@ -788,18 +795,6 @@ type RevokeRefreshTokenParams struct {
 
 func (q *Queries) RevokeRefreshToken(ctx context.Context, arg RevokeRefreshTokenParams) error {
 	_, err := q.db.Exec(ctx, revokeRefreshToken, arg.ID, arg.ReplacedBy)
-	return err
-}
-
-const revokeRefreshTokenByHash = `-- name: RevokeRefreshTokenByHash :exec
-UPDATE refresh_tokens
-SET revoked_at = NOW()
-WHERE token_hash = $1
-  AND revoked_at IS NULL
-`
-
-func (q *Queries) RevokeRefreshTokenByHash(ctx context.Context, tokenHash string) error {
-	_, err := q.db.Exec(ctx, revokeRefreshTokenByHash, tokenHash)
 	return err
 }
 

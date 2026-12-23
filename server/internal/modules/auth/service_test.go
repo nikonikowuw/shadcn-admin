@@ -32,6 +32,7 @@ type stubAuthStore struct {
 	userByIDErr     error
 	rotateOutcome   RotateOutcome
 	rotateErr       error
+	roleReadErr     error
 	revokedHash     string
 	revokedUserID   uuid.UUID
 	revokedFamilyID uuid.UUID
@@ -133,7 +134,7 @@ func (s *stubAuthStore) CreateRefreshToken(_ context.Context, params *authdb.Cre
 	return nil
 }
 
-func (s *stubAuthStore) RevokeRefreshTokenByHash(_ context.Context, tokenHash string) error {
+func (s *stubAuthStore) RevokeRefreshTokenFamilyByHash(_ context.Context, tokenHash string) error {
 	s.revokedHash = tokenHash
 	return nil
 }
@@ -170,9 +171,13 @@ func (s *stubAuthStore) RotateRefreshToken(
 	_ string,
 	_ time.Time,
 	_ SessionMetadata,
-	_ time.Time,
+	prepare func(*authdb.User, userResponseStore) error,
 ) (RotateOutcome, error) {
-	return s.rotateOutcome, s.rotateErr
+	outcome := s.rotateOutcome
+	if s.rotateErr != nil || outcome.Expired || outcome.ReuseDetected || outcome.Stale {
+		return outcome, s.rotateErr
+	}
+	return outcome, prepare(&s.userByID, s)
 }
 
 func (s *stubAuthStore) DeleteExpiredRefreshTokens(_ context.Context) (int64, error) {
@@ -180,7 +185,7 @@ func (s *stubAuthStore) DeleteExpiredRefreshTokens(_ context.Context) (int64, er
 }
 
 func (s *stubAuthStore) ListUserRoleCodes(_ context.Context, _ uuid.UUID) ([]string, error) {
-	return []string{}, nil
+	return []string{}, s.roleReadErr
 }
 
 func (s *stubAuthStore) ListUserPermissions(_ context.Context, _ uuid.UUID) ([]authdb.ListUserPermissionsRow, error) {

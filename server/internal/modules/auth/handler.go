@@ -122,10 +122,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 
 	result, err := h.svc.Refresh(r.Context(), cookie.Value, h.extractSessionMeta(r))
 	if err != nil {
-		// A stale token means another tab already received a fresh cookie within the
-		// grace window; preserve that cookie instead of clearing the session. All
-		// other failures invalidate the client-side cookie.
-		if appErr, ok := apperr.As(err); !ok || appErr.Code != CodeRefreshStale {
+		// Only a definitive rejection clears the cookie. A stale or transient
+		// response must leave the browser's current cookie alone.
+		if appErr, ok := apperr.As(err); ok &&
+			(appErr.Code == CodeRefreshInvalid || appErr.Code == CodeRefreshReused) {
 			h.clearRefreshCookie(w)
 		}
 		return err

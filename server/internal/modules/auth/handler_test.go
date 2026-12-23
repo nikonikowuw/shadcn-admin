@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -83,7 +84,7 @@ func TestHandlerRefreshStalePreservesCookie(t *testing.T) {
 		t.Fatalf("stale refresh must not set or clear cookies, got %+v", rec.Result().Cookies())
 	}
 
-	// All other refresh failures must still clear the refresh cookie.
+	// Definitive refresh failures must still clear the refresh cookie.
 	cases := []struct {
 		name    string
 		outcome RotateOutcome
@@ -115,6 +116,19 @@ func TestHandlerRefreshStalePreservesCookie(t *testing.T) {
 	}
 }
 
+func TestHandlerRefreshResponsePreparationFailurePreservesCookie(t *testing.T) {
+	store := &stubAuthStore{roleReadErr: errors.New("database unavailable")}
+	refresh := newRefreshTestHandler(t, store)
+	rec := httptest.NewRecorder()
+	refresh(rec, newRefreshRequest("old-cookie"))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected transient refresh error, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Fatalf("transient refresh errors must not alter cookies, got %v", got)
+	}
+}
+
 func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 	store := &stubAuthStore{}
 	refresh := newRefreshTestHandler(t, store)
@@ -123,12 +137,10 @@ func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewID: %v", err)
 	}
-	store.rotateOutcome = RotateOutcome{
-		User: authdb.User{
-			ID:          uid,
-			Email:       "rotated@example.com",
-			DisplayName: "Rotated",
-		},
+	store.userByID = authdb.User{
+		ID:          uid,
+		Email:       "rotated@example.com",
+		DisplayName: "Rotated",
 	}
 
 	rec := httptest.NewRecorder()
