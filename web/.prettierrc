@@ -23,7 +23,6 @@
     "^react/(.*)$",
     "^globals$",
     "^zod$",
-    "^date-fns$",
     "^react-hook-form$",
     "^use-intl$",
     "^@radix-ui/(.*)$",
