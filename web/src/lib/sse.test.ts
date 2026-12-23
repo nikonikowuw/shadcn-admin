@@ -172,6 +172,32 @@ describe('streamSSE', () => {
     }
   )
 
+  it('reconnects after a transient refresh failure without expiring the session', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    apiFetchResponseMock
+      .mockRejectedValueOnce(
+        new ApiError(503, { code: 'SERVICE_UNAVAILABLE', message: 'Try again' })
+      )
+      .mockResolvedValueOnce(
+        new Response(streamFromChunks([]), { status: 200 })
+      )
+    const onOpen = vi.fn(() => controller.abort())
+
+    const done = streamSSE({
+      path: '/tasks/events',
+      events: ['task'],
+      signal: controller.signal,
+      onEvent: vi.fn(),
+      onOpen,
+    })
+
+    await vi.advanceTimersByTimeAsync(500)
+    await done
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(handleClientErrorMock).not.toHaveBeenCalled()
+  })
+
   it('removes reconnect abort listeners after their delay completes', async () => {
     vi.useFakeTimers()
     const controller = new AbortController()

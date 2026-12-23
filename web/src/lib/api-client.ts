@@ -49,14 +49,21 @@ export class ApiError extends Error {
   readonly code: string
   readonly details: FieldErrorDetail[]
   readonly requestId?: string
+  readonly retryAfter?: string
 
-  constructor(status: number, payload: ApiErrorPayload, requestId?: string) {
+  constructor(
+    status: number,
+    payload: ApiErrorPayload,
+    requestId?: string,
+    retryAfter?: string
+  ) {
     super(payload.message || payload.code || 'Request failed')
     this.name = 'ApiError'
     this.status = status
     this.code = payload.code || 'INTERNAL_ERROR'
     this.details = payload.details ?? []
     this.requestId = requestId
+    this.retryAfter = retryAfter
   }
 
   getFieldErrors(): Record<string, FieldErrorDetail> {
@@ -72,6 +79,13 @@ export class ApiError extends Error {
 
 export function isApiError(err: unknown): err is ApiError {
   return err instanceof ApiError
+}
+
+export function isAbortedRequest(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true
+  if (!isApiError(err)) return false
+  const generation = unauthorizedRequestSessions.get(err)
+  return generation !== undefined && generation !== sessionGeneration
 }
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(
@@ -107,6 +121,10 @@ let accessToken: string | null = null
 let refreshPromise: Promise<RefreshSessionResult | null> | null = null
 let lastSession: RefreshSessionResult | null = null
 let authStateVersion = 0
+// 同一账号刷新不影响已发出的请求；切换会话则使旧请求失效。
+let sessionGeneration = 0
+// 调用方可能在新会话建立后才处理旧请求的 401。
+const unauthorizedRequestSessions = new WeakMap<ApiError, number>()
 let authChannel: BroadcastChannel | null = null
 let authSessionMessageHandler: AuthSessionMessageHandler | null = null
 
@@ -130,9 +148,8 @@ function ensureAuthChannel(): BroadcastChannel | null {
       const data = event.data
       if (!data || typeof data !== 'object') return
       if (data.type === 'logout') {
-        accessToken = null
-        lastSession = null
-        authStateVersion += 1
+        sessionGeneration += 1
+        clearSession(false)
         authSessionMessageHandler?.(null)
         return
       }
@@ -144,11 +161,10 @@ function ensureAuthChannel(): BroadcastChannel | null {
         return
       }
       // Another tab just refreshed or changed accounts; adopt its token for replay.
+      const user = isApiUser(data.user) ? data.user : null
+      if (user?.id !== lastSession?.user?.id) sessionGeneration += 1
       accessToken = data.accessToken
-      lastSession = {
-        accessToken: data.accessToken,
-        user: isApiUser(data.user) ? data.user : null,
-      }
+      lastSession = { accessToken: data.accessToken, user }
       authStateVersion += 1
       authSessionMessageHandler?.(lastSession)
     }
@@ -211,10 +227,12 @@ function clearSession(broadcast = true) {
 }
 
 export function setAuthSession(session: RefreshSessionResult) {
+  sessionGeneration += 1
   applySession(session)
 }
 
 export function clearAuthSession() {
+  sessionGeneration += 1
   clearSession()
 }
 
@@ -230,6 +248,7 @@ export function getAccessToken(): string | null {
 
 async function parseError(res: Response): Promise<ApiError> {
   const requestId = res.headers.get('X-Request-ID') || undefined
+  const retryAfter = res.headers.get('Retry-After') ?? undefined
   try {
     const data = (await res.json()) as Partial<ApiErrorPayload>
     return new ApiError(
@@ -239,7 +258,8 @@ async function parseError(res: Response): Promise<ApiError> {
         message: data.message || res.statusText || 'Request failed',
         details: Array.isArray(data.details) ? data.details : [],
       },
-      requestId
+      requestId,
+      retryAfter
     )
   } catch {
     return new ApiError(
@@ -248,7 +268,8 @@ async function parseError(res: Response): Promise<ApiError> {
         code: 'INTERNAL_ERROR',
         message: res.statusText || 'Request failed',
       },
-      requestId
+      requestId,
+      retryAfter
     )
   }
 }
@@ -259,54 +280,48 @@ function delay(ms: number): Promise<void> {
 
 type RefreshAttemptOutcome =
   | { kind: 'ok'; session: RefreshSessionResult }
-  | { kind: 'stale' }
-  | { kind: 'failed' }
+  | { kind: 'invalid' }
+  | { kind: 'stale'; error: ApiError }
+  | { kind: 'failed'; error: unknown }
 
 async function requestRefreshOnce(): Promise<RefreshAttemptOutcome> {
-  let res: Response
   try {
-    res = await fetch(`${BASE_URL}/auth/refresh`, {
+    const res = await fetch(`${BASE_URL}/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
       headers: {
         'Accept-Language': getActiveLocale(),
       },
     })
-  } catch {
-    return { kind: 'failed' }
-  }
-
-  if (!res.ok) {
-    if (res.status === 401) {
-      try {
-        const body = (await res.json()) as { code?: string } | null
-        if (body?.code === REFRESH_STALE_CODE) {
-          return { kind: 'stale' }
-        }
-      } catch {
-        // Non-JSON error body falls through to a generic failure.
+    if (!res.ok) {
+      const error = await parseError(res)
+      if (res.status !== 401) return { kind: 'failed', error }
+      switch (error.code) {
+        case REFRESH_STALE_CODE:
+          return { kind: 'stale', error }
+        case 'AUTH_REFRESH_INVALID':
+        case 'AUTH_REFRESH_REUSED':
+          return { kind: 'invalid' }
+        default:
+          // 非认证模块的 401（如代理错误）不能证明刷新凭据无效。
+          return {
+            kind: 'failed',
+            error: new ApiError(502, error, error.requestId, error.retryAfter),
+          }
       }
     }
-    return { kind: 'failed' }
-  }
 
-  try {
     const data = (await res.json()) as {
       access_token?: unknown
       user?: unknown
     } | null
-    const token =
-      typeof data?.access_token === 'string' ? data.access_token : ''
-    if (!token) return { kind: 'failed' }
-    return {
-      kind: 'ok',
-      session: {
-        accessToken: token,
-        user: isApiUser(data?.user) ? data.user : null,
-      },
+    const token = data?.access_token
+    if (typeof token !== 'string' || !token || !isApiUser(data?.user)) {
+      throw new Error('Invalid session refresh response')
     }
-  } catch {
-    return { kind: 'failed' }
+    return { kind: 'ok', session: { accessToken: token, user: data.user } }
+  } catch (error) {
+    return { kind: 'failed', error }
   }
 }
 
@@ -317,7 +332,7 @@ async function requestRefreshOnce(): Promise<RefreshAttemptOutcome> {
 async function runRefreshWithRetry(
   versionBeforeRefresh: number
 ): Promise<RefreshSessionResult | null> {
-  for (let attempt = 0; attempt <= STALE_RETRY_DELAYS_MS.length; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     if (authStateVersion !== versionBeforeRefresh) {
       return accessToken ? sessionForToken(accessToken) : null
     }
@@ -326,22 +341,33 @@ async function runRefreshWithRetry(
     if (authStateVersion !== versionBeforeRefresh) {
       return accessToken ? sessionForToken(accessToken) : null
     }
-    if (outcome.kind === 'ok') {
-      applySession(outcome.session)
-      return outcome.session
+    switch (outcome.kind) {
+      case 'ok':
+        if (
+          lastSession?.user &&
+          lastSession.user.id !== outcome.session.user?.id
+        ) {
+          sessionGeneration += 1
+        }
+        applySession(outcome.session)
+        authSessionMessageHandler?.(outcome.session)
+        return outcome.session
+      case 'invalid':
+        clearSession(accessToken !== null)
+        return null
+      case 'failed':
+        throw outcome.error
+      case 'stale': {
+        const delayMs = STALE_RETRY_DELAYS_MS[attempt]
+        if (delayMs !== undefined) {
+          await delay(delayMs)
+          continue
+        }
+        // A stale refresh only means the new cookie has not arrived yet.
+        throw new ApiError(503, outcome.error, outcome.error.requestId)
+      }
     }
-    if (outcome.kind === 'stale' && attempt < STALE_RETRY_DELAYS_MS.length) {
-      await delay(STALE_RETRY_DELAYS_MS[attempt])
-      continue
-    }
-    break
   }
-
-  if (authStateVersion !== versionBeforeRefresh) {
-    return accessToken ? sessionForToken(accessToken) : null
-  }
-  clearSession(accessToken !== null)
-  return null
 }
 
 function hasWebLocks(): boolean {
@@ -355,29 +381,18 @@ export async function refreshSession(): Promise<RefreshSessionResult | null> {
   // Subscribe before taking the lock so a refresh broadcast from another tab can
   // be observed while this one is queued.
   ensureAuthChannel()
+  if (refreshPromise) return refreshPromise
   const versionBeforeRefresh = authStateVersion
-
-  if (!hasWebLocks()) {
-    if (refreshPromise) return refreshPromise
-    refreshPromise = (async () => {
-      // Another local or remote auth change may have completed while we waited.
-      if (authStateVersion !== versionBeforeRefresh) {
-        return accessToken ? sessionForToken(accessToken) : null
-      }
-      return runRefreshWithRetry(versionBeforeRefresh)
-    })().finally(() => {
-      refreshPromise = null
-    })
-    return refreshPromise
-  }
-
-  return navigator.locks.request(REFRESH_LOCK_NAME, async () => {
-    // Another tab may have changed the session while we waited for the lock.
-    if (authStateVersion !== versionBeforeRefresh) {
-      return accessToken ? sessionForToken(accessToken) : null
-    }
-    return runRefreshWithRetry(versionBeforeRefresh)
+  const refresh = () => runRefreshWithRetry(versionBeforeRefresh)
+  // Coalesce local callers even when a transient failure leaves auth unchanged.
+  refreshPromise = (
+    hasWebLocks()
+      ? navigator.locks.request(REFRESH_LOCK_NAME, refresh)
+      : refresh()
+  ).finally(() => {
+    refreshPromise = null
   })
+  return refreshPromise
 }
 
 export async function refreshAccessToken(): Promise<string | null> {
@@ -393,10 +408,9 @@ function isAuthRefreshExemptPath(path: string): boolean {
   )
 }
 
-export async function apiFetchResponse(
-  path: string,
-  options: RequestInit & { skipAuthRefresh?: boolean } = {}
-): Promise<Response> {
+type RequestOptions = RequestInit & { skipAuthRefresh?: boolean }
+
+async function fetchApi(path: string, options: RequestOptions) {
   const { skipAuthRefresh = false, headers, ...rest } = options
 
   const buildHeaders = (token: string | null): Headers => {
@@ -417,66 +431,72 @@ export async function apiFetchResponse(
     return h
   }
 
-  // Snapshot the token and user used for this request so a late 401 can adopt a
-  // refreshed token from the same account without replaying under another user.
-  const tokenUsed = accessToken
-  const userIdUsed = lastSession?.user?.id ?? null
-  const canAdoptToken = () => {
-    const currentUserId = lastSession?.user?.id ?? null
-    return userIdUsed === null || currentUserId === userIdUsed
-  }
-  let res = await fetch(`${BASE_URL}${path}`, {
-    ...rest,
-    credentials: 'include',
-    headers: buildHeaders(tokenUsed),
-  })
-
-  if (
-    res.status === 401 &&
-    !skipAuthRefresh &&
-    !isAuthRefreshExemptPath(path)
-  ) {
-    let newToken: string | null = null
-    if (accessToken !== tokenUsed) {
-      if (canAdoptToken()) {
-        newToken = accessToken
-      }
-    } else {
-      const session = await refreshSession()
-      if (canAdoptToken()) {
-        newToken =
-          session?.accessToken ??
-          (accessToken !== tokenUsed ? accessToken : null)
-      }
+  const mayRefresh = !skipAuthRefresh && !isAuthRefreshExemptPath(path)
+  const generationUsed = sessionGeneration
+  const assertCurrentSession = () => {
+    rest.signal?.throwIfAborted()
+    if (mayRefresh && generationUsed !== sessionGeneration) {
+      throw new DOMException(
+        'Request belongs to a previous session',
+        'AbortError'
+      )
     }
+  }
+  const tokenUsed = accessToken
+  const send = (token: string | null) =>
+    fetch(`${BASE_URL}${path}`, {
+      ...rest,
+      credentials: 'include',
+      headers: buildHeaders(token),
+    })
 
+  let res = await send(tokenUsed)
+  assertCurrentSession()
+  if (res.status === 401 && mayRefresh) {
+    // A refresh failure is not the original 401; callers must not expire the
+    // session when the refresh endpoint could not determine its validity.
+    const newToken =
+      accessToken !== tokenUsed
+        ? accessToken
+        : (await refreshSession())?.accessToken
+    assertCurrentSession()
     if (newToken) {
-      res = await fetch(`${BASE_URL}${path}`, {
-        ...rest,
-        credentials: 'include',
-        headers: buildHeaders(newToken),
-      })
+      res = await send(newToken)
+      assertCurrentSession()
     }
   }
 
   if (!res.ok) {
-    throw await parseError(res)
+    const error = await parseError(res)
+    assertCurrentSession()
+    if (error.status === 401 && mayRefresh) {
+      unauthorizedRequestSessions.set(error, generationUsed)
+    }
+    throw error
   }
 
+  return { res, assertCurrentSession }
+}
+
+export async function apiFetchResponse(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Response> {
+  const { res, assertCurrentSession } = await fetchApi(path, options)
+  assertCurrentSession()
   return res
 }
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+  options: RequestOptions = {}
 ): Promise<T> {
-  const res = await apiFetchResponse(path, options)
-
-  if (res.status === 204) {
-    return undefined as T
+  const { res, assertCurrentSession } = await fetchApi(path, options)
+  try {
+    return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  } finally {
+    assertCurrentSession()
   }
-
-  return (await res.json()) as T
 }
 
 type SaveFileWritable = {

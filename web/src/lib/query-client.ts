@@ -1,7 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import i18n from '@/i18n'
 import { toast } from 'sonner'
-import { isApiError } from '@/lib/api-client'
+import { isAbortedRequest, isApiError } from '@/lib/api-client'
 import { handleServerError } from '@/lib/handle-server-error'
 
 type SessionExpiredHandler = () => void
@@ -33,7 +33,7 @@ export function shouldRetryQuery(
   failureCount: number,
   error: unknown
 ): boolean {
-  if (failureCount >= 2) return false
+  if (failureCount >= 2 || isAbortedRequest(error)) return false
   if (isApiError(error)) {
     return error.status >= 500
   }
@@ -45,6 +45,7 @@ export function shouldRetryQuery(
  * (deduped across concurrent failures), everything else shows a toast.
  */
 export function handleClientError(error: unknown) {
+  if (isAbortedRequest(error)) return
   if (isApiError(error) && error.status === 401) {
     if (sessionExpiredHandled) return
     sessionExpiredHandled = true

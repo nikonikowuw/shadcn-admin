@@ -7,6 +7,25 @@ import {
   setAuthSession,
   setAuthSessionMessageHandler,
 } from './api-client'
+import {
+  handleClientError,
+  resetSessionExpiredGuard,
+  setSessionExpiredHandler,
+  shouldRetryQuery,
+} from './query-client'
+
+const user = {
+  id: 'user-1',
+  email: 'one@example.com',
+  display_name: 'User One',
+  role: 'user',
+}
+
+const expiredResponse = () =>
+  Response.json(
+    { code: 'AUTH_TOKEN_EXPIRED', message: 'expired' },
+    { status: 401 }
+  )
 
 describe('apiRequest & 401 Single-Flight lock', () => {
   beforeEach(() => {
@@ -15,12 +34,17 @@ describe('apiRequest & 401 Single-Flight lock', () => {
 
   afterEach(() => {
     setAuthSessionMessageHandler(null)
+    setSessionExpiredHandler(null)
+    resetSessionExpiredGuard()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
   it('deduplicates concurrent 401 refresh requests and replays with new token', async () => {
-    setAccessToken('expired-token')
+    setAuthSession({ accessToken: 'expired-token', user })
+    const onSession = vi.fn()
+    setAuthSessionMessageHandler(onSession)
+    const refreshedUser = { ...user, permissions: ['user:read'] }
 
     let refreshCount = 0
     const fetchSpy = vi
@@ -32,9 +56,9 @@ describe('apiRequest & 401 Single-Flight lock', () => {
         if (url.endsWith('/auth/refresh')) {
           refreshCount += 1
           await Promise.resolve()
-          return new Response(JSON.stringify({ access_token: 'fresh-token' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
+          return Response.json({
+            access_token: 'fresh-token',
+            user: refreshedUser,
           })
         }
 
@@ -60,7 +84,139 @@ describe('apiRequest & 401 Single-Flight lock', () => {
     expect(b.ok).toBe(true)
     expect(refreshCount).toBe(1)
     expect(getAccessToken()).toBe('fresh-token')
+    expect(onSession).toHaveBeenCalledExactlyOnceWith({
+      accessToken: 'fresh-token',
+      user: refreshedUser,
+    })
     expect(fetchSpy).toHaveBeenCalledTimes(5)
+  })
+
+  it.each([
+    [
+      'network failure',
+      () => Promise.reject(new TypeError('network unavailable')),
+    ],
+    [
+      'server failure',
+      () => Response.json({ code: 'INTERNAL_ERROR' }, { status: 503 }),
+    ],
+    [
+      'rate limit',
+      () => Response.json({ code: 'RATE_LIMITED' }, { status: 429 }),
+    ],
+    [
+      'malformed session',
+      () => Response.json({ access_token: 'missing-user' }),
+    ],
+    [
+      'proxy-generated 401',
+      () => new Response('<h1>Unauthorized</h1>', { status: 401 }),
+    ],
+  ])(
+    'preserves the session during a transient refresh %s',
+    async (_label, fail) => {
+      setAuthSession({ accessToken: 'expired-token', user })
+      const onExpired = vi.fn()
+      setSessionExpiredHandler(onExpired)
+      let refreshCount = 0
+      const onSession = vi.fn()
+      setAuthSessionMessageHandler(onSession)
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        if (String(input).endsWith('/auth/refresh')) {
+          if (++refreshCount === 1) return fail()
+          return Response.json({ access_token: 'fresh-token', user })
+        }
+        return new Headers(init?.headers).get('Authorization') ===
+          'Bearer fresh-token'
+          ? Response.json({ ok: true })
+          : expiredResponse()
+      })
+
+      const results = await Promise.allSettled([
+        apiRequest('/items'),
+        apiRequest('/tasks'),
+      ])
+      for (const result of results) {
+        expect(result.status).toBe('rejected')
+        if (result.status === 'rejected') handleClientError(result.reason)
+      }
+      expect(refreshCount).toBe(1)
+      expect(getAccessToken()).toBe('expired-token')
+      expect(onSession).not.toHaveBeenCalled()
+      expect(onExpired).not.toHaveBeenCalled()
+      await expect(apiRequest('/items')).resolves.toEqual({ ok: true })
+      expect(getAccessToken()).toBe('fresh-token')
+    }
+  )
+
+  it('preserves the session when all stale refresh retries are exhausted', async () => {
+    setAuthSession({ accessToken: 'expired-token', user })
+    const onExpired = vi.fn()
+    setSessionExpiredHandler(onExpired)
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) =>
+        String(input).endsWith('/auth/refresh')
+          ? Response.json({ code: 'AUTH_REFRESH_STALE' }, { status: 401 })
+          : expiredResponse()
+      )
+
+    const error = await apiRequest('/items').catch((error: unknown) => error)
+    expect(error).toMatchObject({ status: 503, code: 'AUTH_REFRESH_STALE' })
+    handleClientError(error)
+    expect(getAccessToken()).toBe('expired-token')
+    expect(fetchSpy).toHaveBeenCalledTimes(5)
+    expect(onExpired).not.toHaveBeenCalled()
+  })
+
+  it.each(['AUTH_REFRESH_INVALID', 'AUTH_REFRESH_REUSED'])(
+    'expires only the session that received a definitive %s refresh rejection',
+    async (code) => {
+      setAuthSession({ accessToken: 'expired-token', user })
+      const onExpired = vi.fn()
+      setSessionExpiredHandler(onExpired)
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+        String(input).endsWith('/auth/refresh')
+          ? Response.json({ code }, { status: 401 })
+          : expiredResponse()
+      )
+
+      const error = await apiRequest('/items').catch((error: unknown) => error)
+      expect(getAccessToken()).toBeNull()
+      expect(error).toMatchObject({ status: 401 })
+      handleClientError(error)
+      expect(onExpired).toHaveBeenCalledOnce()
+
+      resetSessionExpiredGuard()
+      setAuthSession({ accessToken: 'new-session', user })
+      handleClientError(error)
+      expect(onExpired).toHaveBeenCalledOnce()
+      expect(getAccessToken()).toBe('new-session')
+    }
+  )
+
+  it('discards successful JSON when the account changes before the body completes', async () => {
+    setAuthSession({ accessToken: 'first-session', user })
+    let finishBody!: (value: { items: string[] }) => void
+    const body = new Promise<{ items: string[] }>((resolve) => {
+      finishBody = resolve
+    })
+    const response = new Response(null, { status: 200 })
+    const readBody = vi.spyOn(response, 'json').mockReturnValue(body)
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(response)
+
+    const request = apiRequest('/items')
+    await vi.waitFor(() => expect(readBody).toHaveBeenCalledOnce())
+    setAuthSession({
+      accessToken: 'new-session',
+      user: { ...user, id: 'user-2' },
+    })
+    finishBody({ items: ['previous-account-data'] })
+
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchSpy).toHaveBeenCalledOnce()
   })
 
   it('extracts code, details, and X-Request-ID into ApiError', async () => {
@@ -76,6 +232,7 @@ describe('apiRequest & 401 Single-Flight lock', () => {
           headers: {
             'Content-Type': 'application/json',
             'X-Request-ID': 'req-abc-999',
+            'Retry-After': '2',
           },
         }
       )
@@ -88,6 +245,7 @@ describe('apiRequest & 401 Single-Flight lock', () => {
       status: 422,
       code: 'VALIDATION_FAILED',
       requestId: 'req-abc-999',
+      retryAfter: '2',
       details: [{ field: 'title', tag: 'required' }],
     } satisfies Partial<ApiError>)
   })
@@ -254,14 +412,11 @@ describe('apiRequest & 401 Single-Flight lock', () => {
   })
 
   it('does not replay a 401 request under a different user after a cross-tab account switch', async () => {
+    const onExpired = vi.fn()
+    setSessionExpiredHandler(onExpired)
     const remoteChannel = new BroadcastChannel('tianshu-auth')
     try {
-      const user1 = {
-        id: 'user-1',
-        email: 'one@example.com',
-        display_name: 'User One',
-        role: 'user',
-      }
+      const user1 = user
       const user2 = {
         id: 'user-2',
         email: 'two@example.com',
@@ -295,9 +450,14 @@ describe('apiRequest & 401 Single-Flight lock', () => {
           )
         })
 
-      await expect(
-        apiRequest('/auth/me', { method: 'PATCH', body: '{}' })
-      ).rejects.toMatchObject({ status: 401 })
+      const error = await apiRequest('/auth/me', {
+        method: 'PATCH',
+        body: '{}',
+      }).catch((error: unknown) => error)
+      expect(error).toMatchObject({ name: 'AbortError' })
+      expect(shouldRetryQuery(0, error)).toBe(false)
+      handleClientError(error)
+      expect(onExpired).not.toHaveBeenCalled()
       expect(fetchSpy).toHaveBeenCalledTimes(1)
       expect(getAccessToken()).toBe('token-u2')
     } finally {

@@ -1,4 +1,8 @@
-import { apiFetchResponse, isApiError } from '@/lib/api-client'
+import {
+  apiFetchResponse,
+  isAbortedRequest,
+  isApiError,
+} from '@/lib/api-client'
 import { handleClientError } from '@/lib/query-client'
 
 export interface ParsedSSEFrame {
@@ -106,7 +110,7 @@ export async function streamSSE<TEvent>({
         }
       }
     } catch (err) {
-      if (signal.aborted) return
+      if (signal.aborted || isAbortedRequest(err)) return
       if (isApiError(err) && (err.status === 401 || err.status === 403)) {
         if (err.status === 401) handleClientError(err)
         return
