@@ -106,9 +106,10 @@ describe('ChangePasswordForm', () => {
   it('submits PUT /auth/me/password, resets auth, and redirects to sign-in', async () => {
     const screen = await renderForm()
 
+    const currentPassword = '𐐀'.repeat(65)
     await userEvent.fill(
       screen.getByLabelText(/^Current Password$/i),
-      'CurrentPass!1'
+      currentPassword
     )
     await userEvent.fill(
       screen.getByLabelText(/^New Password$/i),
@@ -126,7 +127,7 @@ describe('ChangePasswordForm', () => {
       expect(apiRequestMock).toHaveBeenCalledWith('/auth/me/password', {
         method: 'PUT',
         body: JSON.stringify({
-          current_password: 'CurrentPass!1',
+          current_password: currentPassword,
           new_password: 'BrandNewPass!2',
         }),
       })

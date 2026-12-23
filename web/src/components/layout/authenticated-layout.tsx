@@ -1,4 +1,5 @@
 import { Outlet } from '@tanstack/react-router'
+import { useAuthStore } from '@/stores/auth-store'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { LayoutProvider } from '@/context/layout-provider'
@@ -15,7 +16,8 @@ type AuthenticatedLayoutProps = {
 
 export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const defaultOpen = getCookie('sidebar_state') !== 'false'
-  useNotificationEvents(true)
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  useNotificationEvents(userId)
   return (
     <SearchProvider>
       <LayoutProvider>

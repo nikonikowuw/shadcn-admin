@@ -33,7 +33,9 @@ function createSignInSchema(t: TFunction) {
     password: z
       .string()
       .min(1, t('auth.validation.passwordRequired'))
-      .max(128, t('auth.validation.passwordMax', { max: 128 })),
+      .refine((value) => Array.from(value).length <= 128, {
+        message: t('auth.validation.passwordMax', { max: 128 }),
+      }),
   })
 }
 

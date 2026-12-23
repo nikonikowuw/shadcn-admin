@@ -115,24 +115,16 @@ vi.mock('@/hooks/use-public-configs', async (importOriginal) => {
   }
 })
 
-vi.mock('@/stores/auth-store', () => ({
-  useAuthStore: (
-    selector: (state: {
-      auth: {
-        user: { id: string; roles: string[]; permissions: string[] } | null
-      }
-    }) => unknown
-  ) =>
-    selector({
-      auth: {
-        user: {
-          id: authState.id,
-          roles: authState.roles,
-          permissions: authState.permissions,
-        },
-      },
-    }),
-}))
+vi.mock('@/stores/auth-store', () => {
+  const getState = () => ({ auth: { user: authState } })
+  return {
+    useAuthStore: Object.assign(
+      (selector: (state: ReturnType<typeof getState>) => unknown) =>
+        selector(getState()),
+      { getState }
+    ),
+  }
+})
 
 vi.mock('@/components/layout/header', () => ({
   Header: ({ children }: { children?: React.ReactNode }) => (
@@ -969,6 +961,44 @@ describe('SystemUsersPage', () => {
       expect(revokeUserSessionsMock).toHaveBeenCalledTimes(2)
       expect(toastErrorMock).toHaveBeenCalledWith('1 of 2 operations failed.')
     })
+    const selectedRows = screen.getByRole('checkbox', { name: 'Select row' })
+    await expect.element(selectedRows.nth(0)).not.toBeChecked()
+    await expect.element(selectedRows.nth(1)).toBeChecked()
+  })
+
+  it('paces bulk updates and retries a rate-limited row after Retry-After', async () => {
+    authState.permissions = ['user:read', 'user:update']
+    const calls: { id: string; start: number }[] = []
+    updateUserMock.mockImplementation(async (id: string) => {
+      calls.push({ id, start: performance.now() })
+      if (calls.length === 1) {
+        throw new ApiError(
+          429,
+          { code: 'RATE_LIMITED', message: 'Wait' },
+          undefined,
+          '1'
+        )
+      }
+      return sampleUsers.find((user) => user.id === id)
+    })
+    const screen = await render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SystemUsersPage />
+      </QueryClientProvider>
+    )
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Disable' }))
+
+    await vi.waitFor(
+      () => {
+        expect(toastSuccessMock).toHaveBeenCalledWith('Processed 2 users.')
+      },
+      { timeout: 2500 }
+    )
+    expect(calls.map(({ id }) => id)).toEqual(['user-1', 'user-1', 'user-2'])
+    expect(calls[1].start - calls[0].start).toBeGreaterThanOrEqual(950)
+    expect(calls[2].start - calls[1].start).toBeGreaterThanOrEqual(90)
   })
 
   it('delegates 401 errors from bulk mutations to handleClientError', async () => {

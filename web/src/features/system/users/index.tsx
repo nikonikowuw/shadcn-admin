@@ -33,7 +33,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { isApiError } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/datetime'
 import { handleClientError } from '@/lib/query-client'
-import { cn } from '@/lib/utils'
+import { cn, sleep } from '@/lib/utils'
 import { usePublicConfigs } from '@/hooks/use-public-configs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -94,58 +94,95 @@ function userStatusBadgeClass(status: UserItem['status']): string {
 }
 
 type BatchSummary = {
-  succeeded: number
+  succeededIds: string[]
   failed: number
   firstError: unknown
   authError: unknown
 }
 
-function summarizeBatch(
-  results: PromiseSettledResult<unknown>[]
-): BatchSummary {
-  let succeeded = 0
+function retryDelay(header?: string) {
+  if (!header) return 1000
+  const delay = /^\d+$/.test(header)
+    ? Number(header) * 1000
+    : Date.parse(header) - Date.now()
+  return Number.isFinite(delay) ? Math.max(100, delay) : 1000
+}
+
+// 批量操作复用单条接口；串行间隔为默认每秒 20 次的限流留出余量。
+async function runUserBatch(
+  currentUserId: string | undefined,
+  ids: string[],
+  request: (id: string) => Promise<unknown>
+): Promise<BatchSummary | undefined> {
+  const isCurrentUser = () =>
+    currentUserId === useAuthStore.getState().auth.user?.id
+  const succeededIds: string[] = []
   let firstError: unknown
   let authError: unknown
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      succeeded++
-      continue
-    }
-    if (firstError === undefined) firstError = result.reason
-    if (
-      authError === undefined &&
-      isApiError(result.reason) &&
-      result.reason.status === 401
-    ) {
-      authError = result.reason
+
+  for (const [index, id] of ids.entries()) {
+    if (index > 0) await sleep(100)
+    if (!isCurrentUser()) return
+    try {
+      try {
+        await request(id)
+      } catch (error) {
+        if (!isApiError(error) || error.status !== 429) throw error
+        const delay = retryDelay(error.retryAfter)
+        // 过长的退避留给用户稍后重试，避免长期锁住列表。
+        if (delay > 30_000) throw error
+        await sleep(delay)
+        if (!isCurrentUser()) return
+        await request(id)
+      }
+      succeededIds.push(id)
+    } catch (error) {
+      firstError ??= error
+      if (isApiError(error) && error.status === 401) {
+        authError = error
+        break
+      }
+      if (isApiError(error) && error.status === 429) break
     }
   }
+
+  if (!isCurrentUser()) return
   return {
-    succeeded,
-    failed: results.length - succeeded,
+    succeededIds,
+    failed: ids.length - succeededIds.length,
     firstError,
     authError,
   }
 }
 
+function removeSucceededRows(
+  selection: RowSelectionState,
+  { succeededIds }: BatchSummary
+): RowSelectionState {
+  const next = { ...selection }
+  for (const id of succeededIds) delete next[id]
+  return next
+}
+
 function notifyBatchResult(summary: BatchSummary, t: TFunction) {
+  const succeeded = summary.succeededIds.length
   if (summary.failed === 0) {
-    toast.success(t('system.users.bulk.done', { count: summary.succeeded }))
+    toast.success(t('system.users.bulk.done', { count: succeeded }))
     return
   }
-  // 批量操作使用 allSettled，不会触发全局 MutationCache.onError；401 与全量失败需手动交给统一错误处理。
+  // 批量操作已汇总单项异常，401 与全量失败需手动交给统一错误处理。
   if (summary.authError !== undefined) {
     handleClientError(summary.authError)
     return
   }
-  if (summary.succeeded === 0 && summary.firstError !== undefined) {
+  if (succeeded === 0 && summary.firstError !== undefined) {
     handleClientError(summary.firstError)
     return
   }
   toast.error(
     t('system.users.bulk.partialFailed', {
       failed: summary.failed,
-      total: summary.succeeded + summary.failed,
+      total: succeeded + summary.failed,
     })
   )
 }
@@ -363,23 +400,21 @@ function SystemUsersContent() {
     },
   })
 
-  // 后端未提供批量端点，批量操作以 allSettled 并发调用单条接口并汇总部分失败。
   const bulkStatusMutation = useMutation({
-    mutationFn: async ({
+    mutationFn: ({
       ids,
       status,
     }: {
       ids: string[]
       status: 'active' | 'disabled'
     }) =>
-      summarizeBatch(
-        await Promise.allSettled(
-          ids.map((id) => systemApi.updateUser(id, { status }))
-        )
+      runUserBatch(currentUserId, ids, (id) =>
+        systemApi.updateUser(id, { status })
       ),
     onSuccess: (summary) => {
-      setRowSelection({})
-      if (summary.succeeded > 0) {
+      if (!summary) return
+      setRowSelection((selection) => removeSucceededRows(selection, summary))
+      if (summary.succeededIds.length > 0) {
         void queryClient.invalidateQueries({ queryKey: ['system-users'] })
       }
       notifyBatchResult(summary, t)
@@ -387,30 +422,26 @@ function SystemUsersContent() {
   })
 
   const bulkDeleteMutation = useMutation({
-    mutationFn: async (ids: string[]) =>
-      summarizeBatch(
-        await Promise.allSettled(ids.map((id) => systemApi.deleteUser(id)))
-      ),
+    mutationFn: (ids: string[]) =>
+      runUserBatch(currentUserId, ids, systemApi.deleteUser),
     onSuccess: (summary) => {
       setBulkDeleteOpen(false)
-      setRowSelection({})
-      if (summary.succeeded > 0) {
-        refreshAfterDelete(summary.succeeded)
+      if (!summary) return
+      setRowSelection((selection) => removeSucceededRows(selection, summary))
+      if (summary.succeededIds.length > 0) {
+        refreshAfterDelete(summary.succeededIds.length)
       }
       notifyBatchResult(summary, t)
     },
   })
 
   const bulkRevokeMutation = useMutation({
-    mutationFn: async (ids: string[]) =>
-      summarizeBatch(
-        await Promise.allSettled(
-          ids.map((id) => systemApi.revokeUserSessions(id))
-        )
-      ),
+    mutationFn: (ids: string[]) =>
+      runUserBatch(currentUserId, ids, systemApi.revokeUserSessions),
     onSuccess: (summary) => {
       setBulkRevokeOpen(false)
-      setRowSelection({})
+      if (!summary) return
+      setRowSelection((selection) => removeSucceededRows(selection, summary))
       notifyBatchResult(summary, t)
     },
   })

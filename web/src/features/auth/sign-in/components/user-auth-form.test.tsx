@@ -105,6 +105,17 @@ describe('UserAuthForm', () => {
       )
     })
 
+    it('accepts a password containing 65 supplementary Unicode characters', async () => {
+      const password = '𐐀'.repeat(65)
+      await userEvent.fill(emailInput, 'a@b.com')
+      await userEvent.fill(passwordInput, password)
+      await userEvent.click(signInButton)
+
+      await vi.waitFor(() =>
+        expect(loginMock).toHaveBeenCalledWith({ email: 'a@b.com', password })
+      )
+    })
+
     it('maps VALIDATION_FAILED field errors onto form inputs', async () => {
       loginMock.mockRejectedValueOnce(
         new ApiError(422, {

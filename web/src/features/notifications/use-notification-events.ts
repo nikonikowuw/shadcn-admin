@@ -12,29 +12,46 @@ import {
  * Subscribes to the user-scoped notification SSE stream inside AuthenticatedLayout
  * and invalidates cached inbox, badge, and active announcement queries on events.
  */
-export function useNotificationEvents(enabled = true) {
+export function useNotificationEvents(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    if (!enabled) return
+    if (!userId) return
     const controller = new AbortController()
+    const { signal } = controller
     let hasConnectedOnce = false
+    let pendingAnnouncements = false
     let invalidateTimer: ReturnType<typeof setTimeout> | undefined
 
+    const invalidateAnnouncements = () => {
+      void queryClient.invalidateQueries({
+        queryKey: notificationKeys.activeAnnouncements,
+      })
+    }
+
     const scheduleInvalidate = (includeAnnouncements: boolean) => {
+      if (signal.aborted) return
+      pendingAnnouncements ||= includeAnnouncements
       if (invalidateTimer) return
       invalidateTimer = setTimeout(() => {
         invalidateTimer = undefined
+        const refreshAnnouncements = pendingAnnouncements
+        pendingAnnouncements = false
+        if (signal.aborted) return
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
-        if (includeAnnouncements) {
-          void queryClient.invalidateQueries({
-            queryKey: notificationKeys.activeAnnouncements,
-          })
-        }
+        if (refreshAnnouncements) invalidateAnnouncements()
       }, 200)
     }
 
+    // 定时公告跨过生效或过期时间时不会产生 SSE 事件。
+    const pollTimer = setInterval(() => {
+      if (signal.aborted || document.visibilityState !== 'visible') return
+      invalidateAnnouncements()
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.unread })
+    }, 60_000)
+
     const handleEvent = (event: NotificationSSEEvent) => {
+      if (signal.aborted) return
       if (event.kind === 'notification') {
         scheduleInvalidate(false)
         const item = event.notification
@@ -64,7 +81,7 @@ export function useNotificationEvents(enabled = true) {
     }
 
     void streamNotificationEvents({
-      signal: controller.signal,
+      signal,
       onOpen: () => {
         if (hasConnectedOnce) {
           scheduleInvalidate(true)
@@ -76,10 +93,9 @@ export function useNotificationEvents(enabled = true) {
     })
 
     return () => {
-      if (invalidateTimer) {
-        clearTimeout(invalidateTimer)
-      }
       controller.abort()
+      clearInterval(pollTimer)
+      if (invalidateTimer) clearTimeout(invalidateTimer)
     }
-  }, [enabled, queryClient])
+  }, [userId, queryClient])
 }
