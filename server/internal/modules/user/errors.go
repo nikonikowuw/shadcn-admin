@@ -1,10 +1,6 @@
 package user
 
-import (
-	"errors"
-
-	"tianshu/server/internal/platform/apperr"
-)
+import "tianshu/server/internal/platform/apperr"
 
 // User module semantic error codes.
 const (
@@ -41,9 +37,4 @@ func errRoleNotFound() *apperr.AppError {
 
 func errSuperAdminRequired() *apperr.AppError {
 	return apperr.Forbidden(CodeSuperAdminRequired, "only super_admin may manage super_admin accounts or assign the super_admin role")
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

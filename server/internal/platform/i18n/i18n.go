@@ -4,8 +4,9 @@ package i18n
 
 import (
 	"context"
-	"strconv"
 	"strings"
+
+	"golang.org/x/text/language"
 )
 
 const (
@@ -54,65 +55,33 @@ func (c *Catalog) Keys(locale string) map[string]struct{} {
 	return out
 }
 
+var supportedLangMatcher = language.NewMatcher([]language.Tag{
+	language.Make(LocaleEnUS),
+	language.Make(LocaleZhCN),
+})
+
 // ParseAcceptLanguage inspects an HTTP Accept-Language header, honoring q-weights
 // and ignoring q=0 exclusions, and maps it to a supported locale.
 func ParseAcceptLanguage(header string) string {
-	bestLocale := ""
-	bestQ := -1.0
-
-	for part := range strings.SplitSeq(header, ",") {
-		raw := strings.TrimSpace(part)
-		if raw == "" {
-			continue
-		}
-		tag := raw
-		q := 1.0
-		if semi := strings.IndexByte(raw, ';'); semi >= 0 {
-			tag = strings.TrimSpace(raw[:semi])
-			var ok bool
-			q, ok = parseAcceptLanguageQ(raw[semi+1:])
-			if !ok {
-				continue
-			}
-		}
-		if tag == "" || q <= 0 {
-			continue
-		}
-		lower := strings.ToLower(tag)
-		var candidate string
-		switch {
-		case strings.HasPrefix(lower, "zh"):
-			candidate = LocaleZhCN
-		case strings.HasPrefix(lower, "en"):
-			candidate = LocaleEnUS
-		default:
-			continue
-		}
-		if q > bestQ {
-			bestQ = q
-			bestLocale = candidate
-		}
+	tags, qs, err := language.ParseAcceptLanguage(header)
+	if err != nil || len(tags) == 0 {
+		return LocaleEnUS
 	}
-	if bestLocale != "" {
-		return bestLocale
-	}
-	return LocaleEnUS
-}
-
-func parseAcceptLanguageQ(params string) (float64, bool) {
-	q := 1.0
-	for param := range strings.SplitSeq(params, ";") {
-		k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+	valid := tags[:0]
+	for i, t := range tags {
+		if i < len(qs) && !(qs[i] > 0 && qs[i] <= 1) {
 			continue
 		}
-		parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		if err != nil || !(parsed >= 0 && parsed <= 1) {
-			return 0, false
-		}
-		q = parsed
+		valid = append(valid, t)
 	}
-	return q, true
+	if len(valid) == 0 {
+		return LocaleEnUS
+	}
+	tag, _, conf := supportedLangMatcher.Match(valid...)
+	if conf == language.No {
+		return LocaleEnUS
+	}
+	return NormalizeLocale(tag.String())
 }
 
 // NormalizeLocale maps any supported locale variant to its canonical BCP 47 tag.

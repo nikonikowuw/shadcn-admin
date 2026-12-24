@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/platform/apperr"
@@ -263,7 +264,7 @@ func TestOAuthHTTPFlow(t *testing.T) {
 	svc, _ := newUnitAuthService(t, store)
 
 	platformBundles, _ := i18n.DefaultBundles()
-	moduleBundles, _ := LocaleBundles()
+	moduleBundles, _ := modules.LocaleBundles("auth")
 	cat, _ := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
 	res := httpx.NewResponder(nil, cat)
 
@@ -286,10 +287,9 @@ func TestOAuthHTTPFlow(t *testing.T) {
 			DisplayName:   "Dev User",
 		},
 	}
-	reg := oauthp.NewRegistry()
-	reg.Register("github", func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
+	builder := func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
 		return stub, nil
-	})
+	}
 	mgr, err := NewOAuthManager(context.Background(), &config.OAuthConfig{
 		Enabled:              true,
 		CallbackBaseURL:      "http://localhost:8080",
@@ -297,7 +297,7 @@ func TestOAuthHTTPFlow(t *testing.T) {
 		Providers: map[string]config.OAuthProviderConfig{
 			"github": {Enabled: true, Type: "github", DisplayName: "GitHub", ClientID: "c", ClientSecret: "s"},
 		},
-	}, reg, nil)
+	}, builder, nil)
 	if err != nil {
 		t.Fatalf("NewOAuthManager: %v", err)
 	}
@@ -380,7 +380,7 @@ func TestOAuthHTTPFlow(t *testing.T) {
 	}
 
 	// 6. Disabled OAuth during callback redirects to sign-in error instead of raw JSON 404.
-	disabledMgr, err := NewOAuthManager(context.Background(), &config.OAuthConfig{Enabled: false}, reg, nil)
+	disabledMgr, err := NewOAuthManager(context.Background(), &config.OAuthConfig{Enabled: false}, builder, nil)
 	if err != nil {
 		t.Fatalf("NewOAuthManager disabled: %v", err)
 	}

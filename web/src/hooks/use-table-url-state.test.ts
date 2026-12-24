@@ -341,36 +341,4 @@ describe('useTableUrlState', () => {
 
     expect(navigate).not.toHaveBeenCalled()
   })
-
-  it('uses custom serialize and deserialize for column filters', async () => {
-    const navigate = vi.fn() as Mock<NavigateFn>
-    const { result, act } = await renderHook(() =>
-      useTableUrlState({
-        search: { tag: 'a|b' },
-        navigate,
-        pagination: { defaultPage: 1, defaultPageSize: 10 },
-        columnFilters: [
-          {
-            columnId: 'tag',
-            searchKey: 'tag',
-            type: 'array',
-            deserialize: (v) => (typeof v === 'string' ? v.split('|') : []),
-            serialize: (v) => (Array.isArray(v) ? v.join('|') : v),
-          },
-        ],
-      })
-    )
-
-    expect(result.current.columnFilters).toEqual([
-      { id: 'tag', value: ['a', 'b'] },
-    ])
-
-    await act(() => {
-      result.current.onColumnFiltersChange([{ id: 'tag', value: ['x', 'y'] }])
-    })
-
-    expect(applyLastSearchFn(navigate, { tag: 'a|b' })).toMatchObject({
-      tag: 'x|y',
-    })
-  })
 })

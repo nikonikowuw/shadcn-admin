@@ -115,7 +115,7 @@ func (s *Service) ListOperationLogs(ctx context.Context, f *OperationLogFilter) 
 func (s *Service) GetOperationLog(ctx context.Context, id uuid.UUID) (OperationLogDTO, error) {
 	item, err := s.repo.GetOperationLogByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return OperationLogDTO{}, errOperationLogNotFound()
 		}
 		return OperationLogDTO{}, err
@@ -163,7 +163,7 @@ func (s *Service) ListLoginLogs(ctx context.Context, f *LoginLogFilter) (LoginLo
 func (s *Service) GetLoginLog(ctx context.Context, id uuid.UUID) (LoginLogDTO, error) {
 	item, err := s.repo.GetLoginLogByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return LoginLogDTO{}, errLoginLogNotFound()
 		}
 		return LoginLogDTO{}, err

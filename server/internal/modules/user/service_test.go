@@ -66,6 +66,10 @@ func (s *stubUserStore) SetRoles(_ context.Context, _ uuid.UUID, _ []uuid.UUID) 
 	return nil
 }
 
+func (s *stubUserStore) ContainsSuperAdminRole(_ context.Context, _ []uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 func TestServiceResetPassword(t *testing.T) {
 	uid := uuid.New()
 
@@ -93,7 +97,7 @@ func TestServiceResetPassword(t *testing.T) {
 	if store.updatedUserID != uid {
 		t.Fatalf("expected update for %s, got %s", uid, store.updatedUserID)
 	}
-	valid, err := security.VerifyPassword("ResetPass!99", store.updatedHash)
+	valid, err := security.VerifyPasswordContext(t.Context(), "ResetPass!99", store.updatedHash)
 	if err != nil || !valid {
 		t.Fatalf("stored hash does not verify reset password: valid=%v err=%v", valid, err)
 	}
@@ -289,7 +293,7 @@ func TestServiceUpdateOptionalDisplayName(t *testing.T) {
 	if _, updateErr := svc.Update(context.Background(), uuid.New(), uid, UpdateRequest{
 		DisplayName: &blank,
 		Status:      StatusActive,
-	}); !isAppErrCode(updateErr, apperr.CodeValidationFailed) {
+	}); !apperr.HasCode(updateErr, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for blank display_name, got %v", apperr.CodeValidationFailed, updateErr)
 	}
 
@@ -334,19 +338,19 @@ func TestServicePrivilegeGuard(t *testing.T) {
 		return false, nil
 	})
 
-	if _, err := svc.Update(ctx, actorID, superTargetID, UpdateRequest{Status: StatusDisabled}); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if _, err := svc.Update(ctx, actorID, superTargetID, UpdateRequest{Status: StatusDisabled}); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s for Update on super_admin, got %v", CodeSuperAdminRequired, err)
 	}
-	if err := svc.ResetPassword(ctx, actorID, superTargetID, ResetPasswordRequest{NewPassword: "StrongPass!1"}); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if err := svc.ResetPassword(ctx, actorID, superTargetID, ResetPasswordRequest{NewPassword: "StrongPass!1"}); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s for ResetPassword on super_admin, got %v", CodeSuperAdminRequired, err)
 	}
-	if err := svc.RevokeSessions(ctx, actorID, superTargetID); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if err := svc.RevokeSessions(ctx, actorID, superTargetID); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s for RevokeSessions on super_admin, got %v", CodeSuperAdminRequired, err)
 	}
-	if err := svc.Delete(ctx, actorID, superTargetID); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if err := svc.Delete(ctx, actorID, superTargetID); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s for Delete on super_admin, got %v", CodeSuperAdminRequired, err)
 	}
-	if err := svc.SetRoles(ctx, actorID, superTargetID, []uuid.UUID{uuid.New()}); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if err := svc.SetRoles(ctx, actorID, superTargetID, []uuid.UUID{uuid.New()}); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s for SetRoles on super_admin, got %v", CodeSuperAdminRequired, err)
 	}
 
@@ -359,7 +363,7 @@ func TestServicePrivilegeGuard(t *testing.T) {
 	assignSvc := NewService(assignStore).WithPrivilegeGuard(func(_ context.Context, _ uuid.UUID) (bool, error) {
 		return false, nil
 	})
-	if err := assignSvc.SetRoles(ctx, actorID, regularTargetID, []uuid.UUID{superRoleID}); !isAppErrCode(err, CodeSuperAdminRequired) {
+	if err := assignSvc.SetRoles(ctx, actorID, regularTargetID, []uuid.UUID{superRoleID}); !apperr.HasCode(err, CodeSuperAdminRequired) {
 		t.Fatalf("expected %s assigning super_admin role, got %v", CodeSuperAdminRequired, err)
 	}
 

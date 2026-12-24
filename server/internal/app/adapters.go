@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/modules/notification"
 	"tianshu/server/internal/modules/storage"
@@ -42,11 +41,11 @@ func initStorageBackend(cfg *config.StorageConfig) (platformstorage.Store, error
 
 // initArtifactStore keeps task artifacts on the shared S3 backend when configured;
 // otherwise artifacts stay on local disk under task.artifact_dir.
-func initArtifactStore(cfg *config.Config, backend platformstorage.Store) (asynctask.ArtifactStore, error) {
+func initArtifactStore(cfg *config.Config, backend platformstorage.Store) (platformstorage.Store, error) {
 	if cfg.Storage.Driver == "s3" {
-		return asynctask.NewArtifactStore(backend), nil
+		return backend, nil
 	}
-	return asynctask.NewLocalDiskStore(cfg.Task.ArtifactDir)
+	return platformstorage.NewLocalDiskStore(cfg.Task.ArtifactDir)
 }
 
 // avatarStorageAdapter bridges auth's narrow AvatarManager contract to the storage module.
@@ -230,21 +229,7 @@ func (p sysconfigPolicy) AllowedEmailDomains(ctx context.Context) ([]string, err
 }
 
 func (p sysconfigPolicy) lookupPolicyInt(ctx context.Context, key string, fallback int) int {
-	minVal, maxVal, ok := sysconfig.PolicyIntRange(key)
-	if !ok {
-		return fallback
-	}
-	n, found, err := p.svc.LookupInt(ctx, key)
-	if err != nil {
-		if p.log != nil {
-			p.log.WarnContext(ctx, "failed to load "+key, slog.Any("error", err))
-		}
-		return fallback
-	}
-	if found && int64(n) >= minVal && int64(n) <= maxVal {
-		return n
-	}
-	return fallback
+	return int(p.lookupPolicyInt64(ctx, key, int64(fallback)))
 }
 
 func (p sysconfigPolicy) lookupPolicyInt64(ctx context.Context, key string, fallback int64) int64 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
@@ -25,7 +26,7 @@ func newTestCatalog(t *testing.T) *i18n.Catalog {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := auth.LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -106,6 +107,15 @@ type fakePermissionChecker struct {
 
 func (f fakePermissionChecker) HasPermission(_ context.Context, _ uuid.UUID, code string) (bool, error) {
 	return f.granted[code], nil
+}
+
+func (f fakePermissionChecker) HasAnyPermission(_ context.Context, _ uuid.UUID, codes ...string) (bool, error) {
+	for _, code := range codes {
+		if f.granted[code] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func TestRequireAnyPermission(t *testing.T) {

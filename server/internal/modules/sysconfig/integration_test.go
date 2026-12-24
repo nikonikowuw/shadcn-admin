@@ -98,7 +98,7 @@ func TestIntegrationSysconfigAndDictCRUD(t *testing.T) {
 	if _, err := svc.CreateDictType(ctx, CreateDictTypeRequest{
 		Code: "TEST_DICT_" + marker,
 		Name: "Dup Dict",
-	}); !isAppErrCode(err, CodeDictTypeAlreadyExists) {
+	}); !apperr.HasCode(err, CodeDictTypeAlreadyExists) {
 		t.Fatalf("expected duplicate dict type conflict, got %v", err)
 	}
 
@@ -136,20 +136,20 @@ func TestIntegrationSysconfigAndDictCRUD(t *testing.T) {
 	if _, err := svc.CreateDictItem(ctx, dt.ID, &CreateDictItemRequest{
 		Label: "Dup",
 		Value: "first",
-	}); !isAppErrCode(err, CodeDictItemAlreadyExists) {
+	}); !apperr.HasCode(err, CodeDictItemAlreadyExists) {
 		t.Fatalf("expected duplicate item conflict, got %v", err)
 	}
 	if _, err := svc.UpdateDictItem(ctx, itemB.ID, &UpdateDictItemRequest{
 		Label:  "Hidden",
 		Value:  "first",
 		Status: StatusDisabled,
-	}); !isAppErrCode(err, CodeDictItemAlreadyExists) {
+	}); !apperr.HasCode(err, CodeDictItemAlreadyExists) {
 		t.Fatalf("expected duplicate item conflict on update, got %v", err)
 	}
 	if _, err := svc.CreateDictItem(ctx, uuid.Must(uuid.NewV7()), &CreateDictItemRequest{
 		Label: "Orphan",
 		Value: "orphan",
-	}); !isAppErrCode(err, CodeDictTypeNotFound) {
+	}); !apperr.HasCode(err, CodeDictTypeNotFound) {
 		t.Fatalf("expected DICT_TYPE_NOT_FOUND for missing parent, got %v", err)
 	}
 
@@ -165,19 +165,19 @@ func TestIntegrationSysconfigAndDictCRUD(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE dict_items SET is_system = TRUE WHERE id = $1", itemA.ID); err != nil {
 		t.Fatalf("mark dict item system: %v", err)
 	}
-	if _, err := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "Test Dict", Status: StatusDisabled}); !isAppErrCode(err, CodeDictTypeSystemImmutable) {
+	if _, err := svc.UpdateDictType(ctx, dt.ID, UpdateDictTypeRequest{Name: "Test Dict", Status: StatusDisabled}); !apperr.HasCode(err, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected system dict type immutable on disable, got %v", err)
 	}
-	if err := svc.DeleteDictType(ctx, dt.ID); !isAppErrCode(err, CodeDictTypeSystemImmutable) {
+	if err := svc.DeleteDictType(ctx, dt.ID); !apperr.HasCode(err, CodeDictTypeSystemImmutable) {
 		t.Fatalf("expected system dict type immutable on delete, got %v", err)
 	}
-	if _, err := svc.UpdateDictItem(ctx, itemA.ID, &UpdateDictItemRequest{Label: "First", Value: "renamed", Status: StatusActive}); !isAppErrCode(err, CodeDictItemSystemImmutable) {
+	if _, err := svc.UpdateDictItem(ctx, itemA.ID, &UpdateDictItemRequest{Label: "First", Value: "renamed", Status: StatusActive}); !apperr.HasCode(err, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on rename, got %v", err)
 	}
-	if _, err := svc.UpdateDictItem(ctx, itemA.ID, &UpdateDictItemRequest{Label: "First", Value: "first", Status: StatusDisabled}); !isAppErrCode(err, CodeDictItemSystemImmutable) {
+	if _, err := svc.UpdateDictItem(ctx, itemA.ID, &UpdateDictItemRequest{Label: "First", Value: "first", Status: StatusDisabled}); !apperr.HasCode(err, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on disable, got %v", err)
 	}
-	if err := svc.DeleteDictItem(ctx, itemA.ID); !isAppErrCode(err, CodeDictItemSystemImmutable) {
+	if err := svc.DeleteDictItem(ctx, itemA.ID); !apperr.HasCode(err, CodeDictItemSystemImmutable) {
 		t.Fatalf("expected system dict item immutable on delete, got %v", err)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE dict_types SET is_system = FALSE WHERE id = $1", dt.ID); err != nil {
@@ -241,7 +241,7 @@ func TestIntegrationBatchUpsertRollbackAndConcurrentLock(t *testing.T) {
 			{Key: "storage.max_avatar_bytes", Value: "8192", ValueType: ValueTypeNumber, GroupName: "storage"},
 		},
 	})
-	if !isAppErrCode(err, CodeConfigValueInvalid) {
+	if !apperr.HasCode(err, CodeConfigValueInvalid) {
 		t.Fatalf("expected CONFIG_VALUE_INVALID for invalid batch pair, got %v", err)
 	}
 	for k, want := range map[string]string{

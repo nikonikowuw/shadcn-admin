@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,8 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/i18n"
+	"tianshu/server/internal/platform/periodic"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 // EnqueueRequest specifies parameters for creating a tracked async task and River job atomically.
@@ -44,11 +45,6 @@ type RetrySpec struct {
 
 // RetryBuilder reconstructs River job arguments from stored async_tasks.params.
 type RetryBuilder func(ctx context.Context, taskID uuid.UUID, params json.RawMessage) (RetrySpec, error)
-
-// PermissionChecker checks RBAC permissions for the acting user.
-type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
-}
 
 // TerminalNotifier receives best-effort callbacks when a task reaches a terminal state.
 type TerminalNotifier interface {
@@ -81,7 +77,7 @@ type taskStore interface {
 // Service coordinates dual-table task lifecycle, artifact access, and notifications.
 type Service struct {
 	repo             taskStore
-	store            ArtifactStore
+	store            platformstorage.Store
 	broker           *Broker
 	terminalNotifier TerminalNotifier
 	catalog          *i18n.Catalog
@@ -118,7 +114,7 @@ func (s *Service) WithTerminalNotifier(notifier TerminalNotifier) *Service {
 }
 
 // NewService constructs an asynctask Service.
-func NewService(repo *Repo, store ArtifactStore, broker *Broker, catalog *i18n.Catalog, artifactTTL time.Duration, log *slog.Logger) *Service {
+func NewService(repo *Repo, store platformstorage.Store, broker *Broker, catalog *i18n.Catalog, artifactTTL time.Duration, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -160,7 +156,7 @@ func (s *Service) RegisterRetryBuilder(taskType string, builder RetryBuilder) {
 }
 
 // ArtifactStore returns the configured binary artifact storage backend.
-func (s *Service) ArtifactStore() ArtifactStore {
+func (s *Service) ArtifactStore() platformstorage.Store {
 	return s.store
 }
 
@@ -480,7 +476,7 @@ func (s *Service) openArtifactForUser(ctx context.Context, userID uuid.UUID, can
 
 	reader, err := s.store.Open(ctx, *row.ArtifactKey)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, platformstorage.ErrNotFound) {
 			return ArtifactDownload{}, apperr.NotFound(CodeArtifactNotFound, "artifact file not found")
 		}
 		return ArtifactDownload{}, err
@@ -528,16 +524,7 @@ func (s *Service) authorizeTask(ctx context.Context, taskID, userID uuid.UUID, c
 // CleanupArtifactsWorker periodically removes expired artifact files from storage.
 func (s *Service) CleanupArtifactsWorker(interval time.Duration) func(ctx context.Context) {
 	return func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.cleanupExpiredArtifacts(ctx)
-			}
-		}
+		periodic.RunEvery(ctx, interval, s.cleanupExpiredArtifacts)
 	}
 }
 

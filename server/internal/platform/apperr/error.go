@@ -118,14 +118,6 @@ func MethodNotAllowed(code, message string) *AppError {
 	return New(http.StatusMethodNotAllowed, code, message)
 }
 
-// PayloadTooLarge creates a 413 error.
-func PayloadTooLarge(code, message string) *AppError {
-	if code == "" {
-		code = CodePayloadTooLarge
-	}
-	return New(http.StatusRequestEntityTooLarge, code, message)
-}
-
 // NotFound creates a 404 error.
 func NotFound(code, message string) *AppError {
 	if code == "" {
@@ -164,4 +156,10 @@ func As(err error) (*AppError, bool) {
 		return appErr, true
 	}
 	return nil, false
+}
+
+// HasCode reports whether err wraps an *AppError with the given semantic code.
+func HasCode(err error, code string) bool {
+	var appErr *AppError
+	return errors.As(err, &appErr) && appErr.Code == code
 }

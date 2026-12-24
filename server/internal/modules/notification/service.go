@@ -14,6 +14,7 @@ import (
 
 	"tianshu/server/internal/modules/notification/internal/notificationdb"
 	"tianshu/server/internal/platform/apperr"
+	"tianshu/server/internal/platform/periodic"
 )
 
 // Service orchestrates personal notifications, system announcements, and real-time broadcasts.
@@ -488,32 +489,26 @@ func (s *Service) CleanupWorkerDynamic(interval time.Duration, retentionFn func(
 		if retentionFn == nil {
 			return
 		}
-		// The first pass must not depend on a replica staying up for a full interval.
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
+		run := func(ctx context.Context) {
+			cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			retention := effectiveNotificationRetention(retentionFn(cleanupCtx))
+			cutoff := time.Now().UTC().Add(-retention)
+			deleted, err := s.repo.DeleteExpiredNotifications(cleanupCtx, cutoff)
+			if err != nil {
+				s.log.WarnContext(ctx, "cleanup expired notifications failed", slog.Any("error", err))
 				return
-			case <-timer.C:
-				if ctx.Err() != nil {
-					return
-				}
-				timer.Reset(interval)
-				cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-				retention := effectiveNotificationRetention(retentionFn(cleanupCtx))
-				cutoff := time.Now().UTC().Add(-retention)
-				deleted, err := s.repo.DeleteExpiredNotifications(cleanupCtx, cutoff)
-				cancel()
-				if err != nil {
-					s.log.WarnContext(ctx, "cleanup expired notifications failed", slog.Any("error", err))
-					continue
-				}
-				if deleted > 0 {
-					s.log.InfoContext(ctx, "cleaned up expired notifications", slog.Int64("deleted", deleted))
-				}
+			}
+			if deleted > 0 {
+				s.log.InfoContext(ctx, "cleaned up expired notifications", slog.Int64("deleted", deleted))
 			}
 		}
+		// Run the first pass immediately so cleanup does not wait for a full interval.
+		if ctx.Err() != nil {
+			return
+		}
+		run(ctx)
+		periodic.RunEvery(ctx, interval, run)
 	}
 }
 

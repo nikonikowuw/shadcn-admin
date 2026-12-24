@@ -30,6 +30,7 @@ type Store interface {
 	DeleteReturningAvatar(ctx context.Context, id uuid.UUID) (*uuid.UUID, bool, error)
 	ListRoleIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	SetRoles(ctx context.Context, userID uuid.UUID, roleIDs []uuid.UUID) error
+	ContainsSuperAdminRole(ctx context.Context, roleIDs []uuid.UUID) (bool, error)
 }
 
 // Service implements user management business logic.
@@ -80,13 +81,7 @@ func (s *Service) ensureCanAssignRoles(ctx context.Context, actorID uuid.UUID, r
 	if s.isSuperAdminFn == nil || actorID == uuid.Nil || len(roleIDs) == 0 {
 		return nil
 	}
-	checker, ok := s.repo.(interface {
-		ContainsSuperAdminRole(context.Context, []uuid.UUID) (bool, error)
-	})
-	if !ok {
-		return nil
-	}
-	includesSuperAdmin, err := checker.ContainsSuperAdminRole(ctx, roleIDs)
+	includesSuperAdmin, err := s.repo.ContainsSuperAdminRole(ctx, roleIDs)
 	if err != nil {
 		return err
 	}
@@ -190,7 +185,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		Status:       status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DTO{}, errAlreadyExists()
 		}
 		return DTO{}, err
@@ -206,7 +201,7 @@ func (s *Service) Update(ctx context.Context, actorID, id uuid.UUID, req UpdateR
 	}
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -245,7 +240,7 @@ func (s *Service) ResetPassword(ctx context.Context, actorID, id uuid.UUID, req 
 	}
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -277,7 +272,7 @@ func (s *Service) RevokeSessions(ctx context.Context, actorID, id uuid.UUID) err
 	}
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -301,7 +296,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 	if s.isSuperAdminFn != nil && actorID != uuid.Nil {
 		existing, getErr := s.repo.GetByID(ctx, id)
 		if getErr != nil {
-			if isAppErrCode(getErr, apperr.CodeNotFound) {
+			if apperr.HasCode(getErr, apperr.CodeNotFound) {
 				return errNotFound()
 			}
 			return getErr
@@ -326,7 +321,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id uuid.UUID) error {
 // GetRoles returns role IDs assigned to a user.
 func (s *Service) GetRoles(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errNotFound()
 		}
 		return nil, err
@@ -341,7 +336,7 @@ func (s *Service) SetRoles(ctx context.Context, actorID, id uuid.UUID, roleIDs [
 	}
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err

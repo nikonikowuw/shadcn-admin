@@ -13,6 +13,7 @@ import (
 const (
 	pgCodeUniqueViolation     = "23505"
 	pgCodeForeignKeyViolation = "23503"
+	pgCodeRestrictViolation   = "23001"
 	pgCodeCheckViolation      = "23514"
 	pgCodeInvalidTextRep      = "22P02"
 )
@@ -33,7 +34,7 @@ func MapError(err error) error {
 		switch pgErr.Code {
 		case pgCodeUniqueViolation:
 			return apperr.Conflict(apperr.CodeConflict, "resource already exists").WithCause(err)
-		case pgCodeForeignKeyViolation:
+		case pgCodeForeignKeyViolation, pgCodeRestrictViolation:
 			return apperr.Conflict(apperr.CodeConflict, "referenced resource constraint violation").WithCause(err)
 		case pgCodeCheckViolation:
 			return apperr.ValidationFailed(nil).WithCause(err)

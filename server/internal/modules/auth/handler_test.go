@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
@@ -30,7 +31,7 @@ func newRefreshTestHandler(t *testing.T, store *stubAuthStore) http.HandlerFunc 
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -158,9 +159,9 @@ func TestHandlerRefreshSuccessSetsRotatedCookie(t *testing.T) {
 }
 
 func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
-	pwHash, err := security.HashPassword("CurrentPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CurrentPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, err := security.NewID()
 	if err != nil {
@@ -180,7 +181,7 @@ func TestHandlerChangePasswordClearsRefreshCookie(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -220,7 +221,7 @@ func newSessionTestHandler(t *testing.T, store *stubAuthStore) (*Handler, *httpx
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -375,7 +376,7 @@ func TestHandlerAvatarUploadAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	moduleBundles, err := LocaleBundles()
+	moduleBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

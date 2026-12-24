@@ -55,15 +55,6 @@ func (r *Repo) ListConfigs(ctx context.Context, group, search string) ([]ConfigD
 	return out, nil
 }
 
-// ListConfigGroups returns all distinct parameter group names in ascending order.
-func (r *Repo) ListConfigGroups(ctx context.Context) ([]string, error) {
-	groups, err := r.queries.ListConfigGroups(ctx)
-	if err != nil {
-		return nil, database.MapError(err)
-	}
-	return groups, nil
-}
-
 // ListPublicConfigs returns only parameters marked is_public = true.
 func (r *Repo) ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error) {
 	rows, err := r.queries.ListPublicConfigs(ctx)
@@ -115,15 +106,6 @@ func (r *Repo) UpdateConfig(ctx context.Context, arg *sysconfigdb.UpdateConfigPa
 		return ConfigDTO{}, database.MapError(err)
 	}
 	return mapConfig(&row), nil
-}
-
-// DeleteConfig deletes a parameter by UUID and reports affected rows.
-func (r *Repo) DeleteConfig(ctx context.Context, id uuid.UUID) (int64, error) {
-	n, err := r.queries.DeleteConfig(ctx, id)
-	if err != nil {
-		return 0, database.MapError(err)
-	}
-	return n, nil
 }
 
 // ListDictTypes returns dictionary types with item counts.

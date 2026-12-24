@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/httpx"
@@ -83,7 +84,7 @@ func newTestCatalog(t *testing.T) *i18n.Catalog {
 	if err != nil {
 		t.Fatalf("DefaultBundles: %v", err)
 	}
-	mod, err := LocaleBundles()
+	mod, err := modules.LocaleBundles("auditlog")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -137,10 +138,10 @@ func TestServiceNormalizationAndNotFoundMapping(t *testing.T) {
 		t.Fatalf("unexpected normalized login filter: %+v", store.lastLoginFilter)
 	}
 
-	if _, err := svc.GetOperationLog(ctx, uuid.New()); !isAppErrCode(err, CodeOperationLogNotFound) {
+	if _, err := svc.GetOperationLog(ctx, uuid.New()); !apperr.HasCode(err, CodeOperationLogNotFound) {
 		t.Fatalf("expected %s, got %v", CodeOperationLogNotFound, err)
 	}
-	if _, err := svc.GetLoginLog(ctx, uuid.New()); !isAppErrCode(err, CodeLoginLogNotFound) {
+	if _, err := svc.GetLoginLog(ctx, uuid.New()); !apperr.HasCode(err, CodeLoginLogNotFound) {
 		t.Fatalf("expected %s, got %v", CodeLoginLogNotFound, err)
 	}
 }
@@ -299,10 +300,10 @@ func TestTimeRangeValidationAndNormalization(t *testing.T) {
 	// Direct service call also rejects inverted range.
 	start := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	if _, err := svc.ListOperationLogs(context.Background(), &OperationLogFilter{StartAt: &start, EndAt: &end}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+	if _, err := svc.ListOperationLogs(context.Background(), &OperationLogFilter{StartAt: &start, EndAt: &end}); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected VALIDATION_FAILED from ListOperationLogs, got %v", err)
 	}
-	if _, err := svc.ListLoginLogs(context.Background(), &LoginLogFilter{StartAt: &start, EndAt: &end}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+	if _, err := svc.ListLoginLogs(context.Background(), &LoginLogFilter{StartAt: &start, EndAt: &end}); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected VALIDATION_FAILED from ListLoginLogs, got %v", err)
 	}
 }
@@ -377,7 +378,7 @@ func TestRecorderSyncFallbackAndCleanupWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		NewCleanupWorker(purger, log, 10*time.Millisecond, 24*time.Hour)(ctx)
+		NewCleanupWorkerDynamic(purger, log, 10*time.Millisecond, func(context.Context) time.Duration { return 24 * time.Hour })(ctx)
 		close(done)
 	}()
 
@@ -491,7 +492,7 @@ func TestAuditLogSortValidationAndOrder(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/audit-logs/operations?"+query, nil)
 		err := h.ListOperations(httptest.NewRecorder(), req)
-		if !isAppErrCode(err, apperr.CodeValidationFailed) {
+		if !apperr.HasCode(err, apperr.CodeValidationFailed) {
 			t.Fatalf("ListOperations(%s): expected %s, got %v", query, apperr.CodeValidationFailed, err)
 		}
 	}
@@ -518,7 +519,7 @@ func TestAuditLogSortValidationAndOrder(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/audit-logs/logins?"+query, nil)
 		err := h.ListLogins(httptest.NewRecorder(), req)
-		if !isAppErrCode(err, apperr.CodeValidationFailed) {
+		if !apperr.HasCode(err, apperr.CodeValidationFailed) {
 			t.Fatalf("ListLogins(%s): expected %s, got %v", query, apperr.CodeValidationFailed, err)
 		}
 	}

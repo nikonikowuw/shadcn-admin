@@ -1,10 +1,6 @@
 package sysconfig
 
-import (
-	"errors"
-
-	"tianshu/server/internal/platform/apperr"
-)
+import "tianshu/server/internal/platform/apperr"
 
 // Sysconfig module semantic error codes.
 const (
@@ -94,9 +90,4 @@ func errDictItemAlreadyExists() *apperr.AppError {
 
 func errDictItemSystemImmutable() *apperr.AppError {
 	return apperr.Forbidden(CodeDictItemSystemImmutable, "system dictionary item cannot be deleted, disabled, or have its value changed")
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

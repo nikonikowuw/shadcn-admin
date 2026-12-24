@@ -419,20 +419,7 @@ func (h *Handler) extractSessionMeta(r *http.Request) SessionMetadata {
 		}
 	}
 	return SessionMetadata{
-		UserAgent: truncateUTF8(r.UserAgent(), 512),
+		UserAgent: httpx.TruncateUTF8(r.UserAgent(), 512),
 		IPAddress: ip,
 	}
-}
-
-// truncateUTF8 cuts s to at most maxBytes without splitting a multi-byte UTF-8 rune,
-// preventing PostgreSQL UTF-8 encoding errors (22021) on non-ASCII User-Agent headers.
-func truncateUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	end := maxBytes
-	for end > 0 && (s[end]&0xC0) == 0x80 {
-		end--
-	}
-	return s[:end]
 }

@@ -26,7 +26,7 @@ export interface OAuthProviderAdminListResponse {
   items: OAuthProviderAdminItem[]
 }
 
-export interface UpsertOAuthProviderInput {
+interface UpsertOAuthProviderInput {
   type: OAuthProviderType
   display_name: string
   enabled: boolean

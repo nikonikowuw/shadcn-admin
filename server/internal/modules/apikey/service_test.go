@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/apikey/internal/apikeydb"
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/i18n"
@@ -96,7 +97,7 @@ func TestServiceCreateValidationConflictAndI18n(t *testing.T) {
 	if _, err := svc.Create(ctx, userID, []string{"item:read"}, CreateRequest{
 		Name:   "   ",
 		Scopes: []string{"item:read"},
-	}); !isAppErrCode(err, apperr.CodeValidationFailed) {
+	}); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 		t.Fatalf("expected %s for blank name, got %v", apperr.CodeValidationFailed, err)
 	}
 
@@ -104,7 +105,7 @@ func TestServiceCreateValidationConflictAndI18n(t *testing.T) {
 	if _, err := svc.Create(ctx, userID, []string{"item:read"}, CreateRequest{
 		Name:   "Cursor MCP",
 		Scopes: []string{"user:read"},
-	}); !isAppErrCode(err, CodeInvalidScope) {
+	}); !apperr.HasCode(err, CodeInvalidScope) {
 		t.Fatalf("expected %s for scope escalation, got %v", CodeInvalidScope, err)
 	}
 
@@ -115,12 +116,12 @@ func TestServiceCreateValidationConflictAndI18n(t *testing.T) {
 	if _, err := conflictSvc.Create(ctx, userID, []string{"item:read"}, CreateRequest{
 		Name:   "Cursor MCP",
 		Scopes: []string{"item:read"},
-	}); !isAppErrCode(err, CodeNameExists) {
+	}); !apperr.HasCode(err, CodeNameExists) {
 		t.Fatalf("expected %s on duplicate key name, got %v", CodeNameExists, err)
 	}
 
 	// Verify i18n bundles translate API_KEY_NAME_EXISTS in both locales.
-	bundles, err := LocaleBundles()
+	bundles, err := modules.LocaleBundles("apikey")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -151,7 +152,7 @@ func TestValidateRawKeyRejectsDisabledOwnerWithoutTouchingLastUsed(t *testing.T)
 			UserStatus: "disabled",
 		},
 	}
-	if _, valErr := NewService(disabledStore).ValidateRawKey(ctx, rawKey); !isAppErrCode(valErr, CodeUnauthorized) {
+	if _, valErr := NewService(disabledStore).ValidateRawKey(ctx, rawKey); !apperr.HasCode(valErr, CodeUnauthorized) {
 		t.Fatalf("expected %s for disabled key owner, got %v", CodeUnauthorized, valErr)
 	}
 	if disabledStore.touched {

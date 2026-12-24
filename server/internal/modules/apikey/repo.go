@@ -16,7 +16,7 @@ import (
 
 // Repository encapsulates persistence for personal API keys.
 type Repository struct {
-	q apikeydb.Querier
+	q *apikeydb.Queries
 }
 
 // NewRepository constructs a Repository backed by the given pgx pool.

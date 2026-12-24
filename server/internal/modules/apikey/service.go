@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"strings"
 	"time"
 
@@ -75,7 +74,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, callerPermission
 		ExpiresAt: expiresAt,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return CreateResponse{}, errNameExists()
 		}
 		return CreateResponse{}, err
@@ -148,8 +147,7 @@ func (s *Service) ValidateRawKey(ctx context.Context, rawKey string) (ValidatedK
 	hash := hashKey(rawKey)
 	row, err := s.repo.GetByHash(ctx, hash)
 	if err != nil {
-		var appErr *apperr.AppError
-		if errors.As(err, &appErr) && appErr.Code == apperr.CodeNotFound {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return ValidatedKey{}, apperr.Unauthorized(CodeInvalidKey, "invalid api key")
 		}
 		return ValidatedKey{}, err
@@ -219,9 +217,4 @@ func dedupeStrings(in []string) []string {
 		out = append(out, v)
 	}
 	return out
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

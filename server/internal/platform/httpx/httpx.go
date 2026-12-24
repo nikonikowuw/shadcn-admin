@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/validator/v10"
@@ -22,6 +23,13 @@ const maxJSONBodyBytes = 1 << 20 // 1 MiB
 
 // HandlerFunc is the standard application HTTP handler signature returning a domain error.
 type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+// PaginationMeta summarizes offset pagination counts for list endpoints.
+type PaginationMeta struct {
+	Total    int64 `json:"total"`
+	Page     int   `json:"page"`
+	PageSize int   `json:"page_size"`
+}
 
 var (
 	defaultValidator = newValidator()
@@ -230,4 +238,21 @@ func validateStruct(v any) error {
 		})
 	}
 	return apperr.ValidationFailed(details)
+}
+
+// TruncateUTF8 replaces invalid UTF-8 sequences and trims s to at most maxBytes
+// without splitting a multi-byte rune, preventing PostgreSQL encoding errors (22021).
+func TruncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	s = strings.ToValidUTF8(s, "\ufffd")
+	if len(s) <= maxBytes {
+		return s
+	}
+	i := maxBytes
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i]
 }

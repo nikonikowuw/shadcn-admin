@@ -142,12 +142,6 @@ FROM permissions
 WHERE status = 'active'
 ORDER BY sort_order ASC;
 
--- name: CountSuperAdminUsers :one
-SELECT COUNT(*) AS count
-FROM user_roles ur
-INNER JOIN roles r ON r.id = ur.role_id
-WHERE lower(r.code) = 'super_admin';
-
 -- name: GetSystemSetupComplete :one
 SELECT completed
 FROM system_setup_state

@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/apikey"
 	"tianshu/server/internal/modules/auth"
 	"tianshu/server/internal/platform/apperr"
@@ -37,11 +38,11 @@ func newMCPTestResponder(t *testing.T) *httpx.Responder {
 	if err != nil {
 		t.Fatalf("load default i18n bundles: %v", err)
 	}
-	authBundles, err := auth.LocaleBundles()
+	authBundles, err := modules.LocaleBundles("auth")
 	if err != nil {
 		t.Fatalf("load auth i18n bundles: %v", err)
 	}
-	apikeyBundles, err := apikey.LocaleBundles()
+	apikeyBundles, err := modules.LocaleBundles("apikey")
 	if err != nil {
 		t.Fatalf("load apikey i18n bundles: %v", err)
 	}

@@ -52,6 +52,7 @@ export function UserAuthForm({
 }: UserAuthFormProps) {
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   const navigate = useNavigate()
   const { auth } = useAuthStore()
 
@@ -66,6 +67,7 @@ export function UserAuthForm({
   })
 
   async function onSubmit(data: SignInFormValues) {
+    setFormError(null)
     setIsLoading(true)
     try {
       const user = await auth.login({
@@ -78,10 +80,13 @@ export function UserAuthForm({
       const targetPath = sanitizeRedirectPath(redirectTo)
       void navigate({ to: targetPath, replace: true })
     } catch (err) {
-      handleAuthFormError(err, form.setError, {
+      const errMsg = handleAuthFormError(err, form.setError, {
         email: 'email',
         password: 'password',
       })
+      if (errMsg) {
+        setFormError(errMsg)
+      }
     } finally {
       setIsLoading(false)
     }
@@ -95,6 +100,18 @@ export function UserAuthForm({
         className={cn('grid gap-4', className)}
         {...props}
       >
+        {formError && (
+          <div
+            role='alert'
+            className='flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive'
+          >
+            <AlertCircle
+              aria-hidden='true'
+              className='mt-0.5 size-4 shrink-0'
+            />
+            <span>{formError}</span>
+          </div>
+        )}
         <FormField
           control={form.control}
           name='email'
@@ -122,11 +139,11 @@ export function UserAuthForm({
               {fieldState.error?.message && (
                 <div
                   role='alert'
-                  className='flex items-center gap-1.5 text-xs font-medium text-destructive'
+                  className='flex items-start gap-1.5 text-xs font-medium text-destructive'
                 >
                   <AlertCircle
                     aria-hidden='true'
-                    className='size-3.5 shrink-0'
+                    className='mt-0.5 size-3.5 shrink-0'
                   />
                   <FormMessage className='text-xs font-medium' />
                 </div>
@@ -152,11 +169,11 @@ export function UserAuthForm({
               {fieldState.error?.message && (
                 <div
                   role='alert'
-                  className='flex items-center gap-1.5 text-xs font-medium text-destructive'
+                  className='flex items-start gap-1.5 text-xs font-medium text-destructive'
                 >
                   <AlertCircle
                     aria-hidden='true'
-                    className='size-3.5 shrink-0'
+                    className='mt-0.5 size-3.5 shrink-0'
                   />
                   <FormMessage className='text-xs font-medium' />
                 </div>

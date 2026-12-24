@@ -1,10 +1,6 @@
 package role
 
-import (
-	"errors"
-
-	"tianshu/server/internal/platform/apperr"
-)
+import "tianshu/server/internal/platform/apperr"
 
 // Role module semantic error codes.
 const (
@@ -39,9 +35,4 @@ func errPermissionNotFound() *apperr.AppError {
 
 func errPrivilegeEscalation() *apperr.AppError {
 	return apperr.Forbidden(CodePrivilegeEscalation, "cannot assign permissions that you do not hold")
-}
-
-func isAppErrCode(err error, code string) bool {
-	var appErr *apperr.AppError
-	return errors.As(err, &appErr) && appErr.Code == code
 }

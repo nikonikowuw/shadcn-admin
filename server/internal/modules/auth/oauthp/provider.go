@@ -46,52 +46,24 @@ type ProviderConfig struct {
 	HTTPClient   *http.Client
 }
 
-// Factory constructs a Provider instance from resolved configuration.
-type Factory func(ctx context.Context, cfg *ProviderConfig) (Provider, error)
+// Builder constructs a Provider instance from resolved configuration.
+type Builder func(ctx context.Context, cfg *ProviderConfig) (Provider, error)
 
-// Registry maps adapter type names (for example "github" or "oidc") to factories.
-type Registry struct {
-	factories map[string]Factory
-}
-
-// NewRegistry returns an empty provider registry.
-func NewRegistry() *Registry {
-	return &Registry{
-		factories: make(map[string]Factory),
-	}
-}
-
-// DefaultRegistry returns a registry pre-populated with the built-in "github" and "oidc" adapters.
-func DefaultRegistry() *Registry {
-	r := NewRegistry()
-	r.Register("github", NewGitHubProvider)
-	r.Register("oidc", NewOIDCProvider)
-	return r
-}
-
-// Register binds a factory function to typeName (case-insensitive).
-func (r *Registry) Register(typeName string, factory Factory) {
-	key := strings.ToLower(strings.TrimSpace(typeName))
-	if key == "" || factory == nil {
-		return
-	}
-	r.factories[key] = factory
-}
-
-// Build instantiates the provider matching cfg.Type.
-func (r *Registry) Build(ctx context.Context, cfg *ProviderConfig) (Provider, error) {
+// NewProvider instantiates the built-in OAuth/OIDC provider matching cfg.Type.
+func NewProvider(ctx context.Context, cfg *ProviderConfig) (Provider, error) {
 	if cfg == nil {
 		return nil, errors.New("oauth provider config is required")
 	}
-	key := strings.ToLower(strings.TrimSpace(cfg.Type))
-	if key == "" {
+	switch strings.ToLower(strings.TrimSpace(cfg.Type)) {
+	case "":
 		return nil, errors.New("oauth provider type is required")
+	case "github":
+		return NewGitHubProvider(ctx, cfg)
+	case "oidc":
+		return NewOIDCProvider(ctx, cfg)
+	default:
+		return nil, fmt.Errorf("unsupported oauth provider type %q", strings.ToLower(strings.TrimSpace(cfg.Type)))
 	}
-	factory, ok := r.factories[key]
-	if !ok {
-		return nil, fmt.Errorf("unsupported oauth provider type %q", key)
-	}
-	return factory(ctx, cfg)
 }
 
 // SanitizeEmail normalizes email addresses to lowercase trimmed form.

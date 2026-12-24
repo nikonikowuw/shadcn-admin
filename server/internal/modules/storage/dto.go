@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/storage/internal/storagedb"
+	"tianshu/server/internal/platform/httpx"
 )
 
 // FileDTO is the public metadata representation returned by file endpoints.
@@ -42,11 +43,7 @@ type ListQuery struct {
 }
 
 // PaginationMeta summarizes offset pagination counts for list endpoints.
-type PaginationMeta struct {
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-}
+type PaginationMeta = httpx.PaginationMeta
 
 // ListResponse is the paginated file listing payload.
 type ListResponse struct {
@@ -84,11 +81,6 @@ type DownloadResult struct {
 // DownloadPath returns the authenticated API download path for a file ID.
 func DownloadPath(id uuid.UUID) string {
 	return "/api/v1/files/" + id.String() + "/download"
-}
-
-// InlinePath returns the authenticated inline preview path for safe image files.
-func InlinePath(id uuid.UUID) string {
-	return DownloadPath(id) + "?inline=1"
 }
 
 func toFileDTO(row *storagedb.StoredFile, now time.Time) FileDTO {

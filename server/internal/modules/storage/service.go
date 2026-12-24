@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,6 +15,8 @@ import (
 	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
+	"tianshu/server/internal/platform/httpx"
+	"tianshu/server/internal/platform/periodic"
 	"tianshu/server/internal/platform/security"
 	platformstorage "tianshu/server/internal/platform/storage"
 )
@@ -36,11 +37,6 @@ type Store interface {
 	HardDelete(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
-// PermissionChecker checks RBAC permissions for the acting user.
-type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
-}
-
 // DynamicLimits supplies runtime storage limits and export TTL overrides.
 type DynamicLimits struct {
 	MaxUploadBytes   int64
@@ -53,7 +49,7 @@ type DynamicLimits struct {
 type Service struct {
 	repo     Store
 	backend  platformstorage.Store
-	perms    PermissionChecker
+	perms    security.PermissionChecker
 	policies map[string]CategoryPolicy
 	maxBytes int64
 	limitsFn func(ctx context.Context) DynamicLimits
@@ -93,7 +89,7 @@ func (s *Service) effectivePolicy(ctx context.Context, category string) (Categor
 func NewService(
 	repo Store,
 	backend platformstorage.Store,
-	perms PermissionChecker,
+	perms security.PermissionChecker,
 	cfg *config.StorageConfig,
 	log *slog.Logger,
 ) *Service {
@@ -225,8 +221,8 @@ func (s *Service) Upload(ctx context.Context, params *UploadParams, r io.Reader)
 		SizeBytes:     putRes.Size,
 		Sha256:        putRes.SHA256,
 		Visibility:    policy.DefaultVisibility,
-		BizType:       truncateField(strings.TrimSpace(params.BizType), 64),
-		BizID:         truncateField(strings.TrimSpace(params.BizID), 128),
+		BizType:       httpx.TruncateUTF8(strings.TrimSpace(params.BizType), 64),
+		BizID:         httpx.TruncateUTF8(strings.TrimSpace(params.BizID), 128),
 		UploadedBy:    params.UploadedBy,
 		ExpiresAt:     expiresAt,
 	})
@@ -472,17 +468,7 @@ func (s *Service) CleanupWorker(interval time.Duration) func(ctx context.Context
 		interval = time.Hour
 	}
 	return func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				s.runGC(ctx)
-			}
-		}
+		periodic.RunEvery(ctx, interval, s.runGC)
 	}
 }
 
@@ -580,15 +566,4 @@ func extractDetectedMIME(err error) string {
 		return ""
 	}
 	return strings.TrimSpace(msg[idx+len(marker):])
-}
-
-func truncateField(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	for len(s) > maxBytes {
-		_, size := utf8.DecodeLastRuneInString(s)
-		s = s[:len(s)-size]
-	}
-	return s
 }

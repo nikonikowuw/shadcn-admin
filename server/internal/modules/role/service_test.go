@@ -126,6 +126,10 @@ func (s *stubRoleStore) ListActivePermissionIDs(_ context.Context) ([]uuid.UUID,
 	return s.activePermIDs, nil
 }
 
+func (s *stubRoleStore) ListPermissionCodesByIDs(_ context.Context, _ []uuid.UUID) ([]string, error) {
+	return nil, nil
+}
+
 func (s *stubRoleStore) SetPermissions(_ context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error {
 	if s.setPermsErr != nil {
 		return s.setPermsErr
@@ -167,7 +171,7 @@ func TestServiceCreateAndValidation(t *testing.T) {
 
 	// Duplicate conflict maps to ROLE_ALREADY_EXISTS.
 	store.createErr = apperr.Conflict(apperr.CodeConflict, "dup")
-	if _, err := svc.Create(ctx, CreateRequest{Code: "dup_role", Name: "Dup"}); !isAppErrCode(err, CodeAlreadyExists) {
+	if _, err := svc.Create(ctx, CreateRequest{Code: "dup_role", Name: "Dup"}); !apperr.HasCode(err, CodeAlreadyExists) {
 		t.Fatalf("expected %s, got %v", CodeAlreadyExists, err)
 	}
 	store.createErr = nil
@@ -180,7 +184,7 @@ func TestServiceCreateAndValidation(t *testing.T) {
 		{Code: "valid_code", Name: "   "},
 	}
 	for _, tc := range invalidCases {
-		if _, err := svc.Create(ctx, tc); !isAppErrCode(err, apperr.CodeValidationFailed) {
+		if _, err := svc.Create(ctx, tc); !apperr.HasCode(err, apperr.CodeValidationFailed) {
 			t.Fatalf("Create(%+v): expected %s, got %v", tc, apperr.CodeValidationFailed, err)
 		}
 	}
@@ -203,13 +207,13 @@ func TestServiceSystemRoleProtectionAndNotFoundMapping(t *testing.T) {
 	}
 
 	// System role cannot be disabled or deleted or have permissions replaced.
-	if _, err := svc.Update(ctx, sysID, UpdateRequest{Name: "Super Admin", Status: StatusDisabled}); !isAppErrCode(err, CodeSystemImmutable) {
+	if _, err := svc.Update(ctx, sysID, UpdateRequest{Name: "Super Admin", Status: StatusDisabled}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on disable system role, got %v", CodeSystemImmutable, err)
 	}
-	if err := svc.Delete(ctx, sysID); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.Delete(ctx, sysID); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on delete system role, got %v", CodeSystemImmutable, err)
 	}
-	if err := svc.SetPermissions(ctx, sysID, []uuid.UUID{uuid.Must(uuid.NewV7())}); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.SetPermissions(ctx, sysID, []uuid.UUID{uuid.Must(uuid.NewV7())}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on set permissions for system role, got %v", CodeSystemImmutable, err)
 	}
 
@@ -226,7 +230,7 @@ func TestServiceSystemRoleProtectionAndNotFoundMapping(t *testing.T) {
 	otherID := uuid.Must(uuid.NewV7())
 	store.roles[otherID] = roledb.Role{ID: otherID, Code: "editor", Name: "Editor", Status: StatusActive}
 	store.updateErr = apperr.NotFound(apperr.CodeNotFound, "missing")
-	if _, err := svc.Update(ctx, otherID, UpdateRequest{Name: "Editor 2", Status: StatusActive}); !isAppErrCode(err, CodeNotFound) {
+	if _, err := svc.Update(ctx, otherID, UpdateRequest{Name: "Editor 2", Status: StatusActive}); !apperr.HasCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on concurrent update miss, got %v", CodeNotFound, err)
 	}
 }
@@ -320,7 +324,7 @@ func TestServicePermissionCeiling(t *testing.T) {
 	svc := NewService(store).WithPermissionCeiling(func(_ context.Context, _ uuid.UUID) ([]string, error) {
 		return []string{"user:read", "role:assign"}, nil
 	})
-	if err := svc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead, permAssign}); !isAppErrCode(err, CodePrivilegeEscalation) {
+	if err := svc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead, permAssign}); !apperr.HasCode(err, CodePrivilegeEscalation) {
 		t.Fatalf("expected %s, got %v", CodePrivilegeEscalation, err)
 	}
 	if err := svc.SetPermissionsForActor(ctx, actorID, roleID, []uuid.UUID{permRead}); err != nil {

@@ -19,9 +19,11 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/internal/platform/i18n"
+	platformstorage "tianshu/server/internal/platform/storage"
 	"tianshu/server/migrations"
 )
 
@@ -41,7 +43,7 @@ func (w *testEchoWorker) Work(ctx context.Context, job *river.Job[testEchoArgs])
 	return w.svc.RunTask(ctx, job.Args.TaskID, job.JobRow, func(ctx context.Context, _ TaskInfo, reporter ProgressReporter) (TaskOutput, error) {
 		reporter.Report(ctx, 50, "writing")
 		key := uuid.NewString()
-		size, err := w.svc.ArtifactStore().Put(ctx, key, bytes.NewReader([]byte(job.Args.Message)))
+		res, err := w.svc.ArtifactStore().Put(ctx, key, bytes.NewReader([]byte(job.Args.Message)), platformstorage.PutOptions{})
 		if err != nil {
 			return TaskOutput{}, err
 		}
@@ -52,7 +54,7 @@ func (w *testEchoWorker) Work(ctx context.Context, job *river.Job[testEchoArgs])
 				Name: "echo.txt",
 				Key:  key,
 				Mime: "text/plain",
-				Size: size,
+				Size: res.Size,
 			},
 		}, nil
 	})
@@ -144,7 +146,7 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 	pool, dsn, userA, userB := testPoolAndUser(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	bundles, err := LocaleBundles()
+	bundles, err := modules.LocaleBundles("asynctask")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -153,7 +155,7 @@ func TestIntegrationLifecycleAuthNotifyAndRetry(t *testing.T) {
 		t.Fatalf("NewCatalog: %v", err)
 	}
 
-	store, err := NewLocalDiskStore(t.TempDir())
+	store, err := platformstorage.NewLocalDiskStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewLocalDiskStore: %v", err)
 	}

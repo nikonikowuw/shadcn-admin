@@ -99,34 +99,24 @@ func (c *permissionCache) set(userID uuid.UUID, version int64, entry cachedPermi
 // permissionSet returns the cached permission snapshot for userID, loading it
 // from the repository on a cache miss. The returned set is immutable.
 func (s *Service) permissionSet(ctx context.Context, userID uuid.UUID) (cachedPermissionSet, error) {
-	var version int64
-	if versionStore, ok := s.repo.(interface {
-		GetAuthzCacheVersion(context.Context) (int64, error)
-	}); ok {
-		// 每次读取共享版本，避免已提交的撤销在其他副本延后生效。
-		current, err := versionStore.GetAuthzCacheVersion(ctx)
-		if err != nil {
-			return cachedPermissionSet{}, err
-		}
-		version = current
+	// 每次读取共享版本，避免已提交的撤销在其他副本延后生效。
+	version, err := s.repo.GetAuthzCacheVersion(ctx)
+	if err != nil {
+		return cachedPermissionSet{}, err
 	}
 	if entry, ok := s.permCache.get(userID, version); ok {
 		return entry, nil
 	}
 
 	entry := cachedPermissionSet{active: true}
-	if statusStore, ok := s.repo.(interface {
-		IsUserActive(context.Context, uuid.UUID) (bool, error)
-	}); ok {
-		active, err := statusStore.IsUserActive(ctx, userID)
-		if err != nil {
-			return cachedPermissionSet{}, err
-		}
-		if !active {
-			entry.active = false
-			s.permCache.set(userID, version, entry)
-			return entry, nil
-		}
+	active, err := s.repo.IsUserActive(ctx, userID)
+	if err != nil {
+		return cachedPermissionSet{}, err
+	}
+	if !active {
+		entry.active = false
+		s.permCache.set(userID, version, entry)
+		return entry, nil
 	}
 	roles, err := s.repo.ListUserRoleCodes(ctx, userID)
 	if err != nil {

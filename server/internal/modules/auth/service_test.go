@@ -44,6 +44,8 @@ type stubAuthStore struct {
 	updatedPass     string
 	prevAvatarID    *uuid.UUID
 	updateAvatarErr error
+	loginFailures   map[string]int
+	loginLocked     map[string]bool
 }
 
 func (s *stubAuthStore) CreateUserWithIdentityAndRefreshToken(
@@ -184,6 +186,48 @@ func (s *stubAuthStore) DeleteExpiredRefreshTokens(_ context.Context) (int64, er
 	return 0, nil
 }
 
+func (s *stubAuthStore) IsSystemSetupComplete(_ context.Context) (bool, error) {
+	return s.superAdminCount > 0, nil
+}
+
+func (s *stubAuthStore) GetAuthzCacheVersion(_ context.Context) (int64, error) {
+	return 0, nil
+}
+
+func (s *stubAuthStore) IsUserActive(_ context.Context, _ uuid.UUID) (bool, error) {
+	return true, nil
+}
+
+func (s *stubAuthStore) BumpAuthzCacheVersion(_ context.Context) error {
+	return nil
+}
+
+func (s *stubAuthStore) IsLoginGuardLocked(_ context.Context, keyHash string) (bool, error) {
+	return s.loginLocked[keyHash], nil
+}
+
+func (s *stubAuthStore) RecordLoginGuardFailure(_ context.Context, keyHash string, policy LoginGuardPolicy, _ time.Duration) error {
+	if s.loginFailures == nil {
+		s.loginFailures = make(map[string]int)
+		s.loginLocked = make(map[string]bool)
+	}
+	s.loginFailures[keyHash]++
+	if s.loginFailures[keyHash] >= policy.MaxAttempts {
+		s.loginLocked[keyHash] = true
+	}
+	return nil
+}
+
+func (s *stubAuthStore) ResetLoginGuardFailures(_ context.Context, keyHash string) error {
+	delete(s.loginFailures, keyHash)
+	delete(s.loginLocked, keyHash)
+	return nil
+}
+
+func (s *stubAuthStore) DeleteStaleLoginGuardFailures(_ context.Context, _ time.Time) (int64, error) {
+	return 0, nil
+}
+
 func (s *stubAuthStore) ListUserRoleCodes(_ context.Context, _ uuid.UUID) ([]string, error) {
 	return []string{}, s.roleReadErr
 }
@@ -194,10 +238,6 @@ func (s *stubAuthStore) ListUserPermissions(_ context.Context, _ uuid.UUID) ([]a
 
 func (s *stubAuthStore) ListAllActivePermissions(_ context.Context) ([]authdb.ListAllActivePermissionsRow, error) {
 	return []authdb.ListAllActivePermissionsRow{}, nil
-}
-
-func (s *stubAuthStore) CountSuperAdminUsers(_ context.Context) (int64, error) {
-	return s.superAdminCount, nil
 }
 
 func (s *stubAuthStore) CreateSuperAdmin(_ context.Context, _ *authdb.CreateUserParams) (authdb.User, error) {
@@ -266,7 +306,7 @@ func TestServiceLoginCredentialsMapping(t *testing.T) {
 	}
 
 	// Wrong password returns 401 AUTH_INVALID_CREDENTIALS.
-	pwHash, _ := security.HashPassword("CorrectPass!1")
+	pwHash, _ := security.HashPasswordContext(t.Context(), "CorrectPass!1")
 	uid, _ := security.NewID()
 	store := &stubAuthStore{
 		userByEmail: authdb.User{
@@ -315,9 +355,9 @@ func TestServiceLoginUnknownUserRunsDummyHash(t *testing.T) {
 }
 
 func TestServiceLoginCancelledContextDoesNotReportInvalidCredentials(t *testing.T) {
-	pwHash, err := security.HashPassword("CorrectPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CorrectPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, _ := security.NewID()
 	store := &stubAuthStore{
@@ -497,9 +537,9 @@ func TestServiceRefreshBranchesAndLogout(t *testing.T) {
 }
 
 func TestServiceChangePassword(t *testing.T) {
-	pwHash, err := security.HashPassword("CurrentPass!1")
+	pwHash, err := security.HashPasswordContext(t.Context(), "CurrentPass!1")
 	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
+		t.Fatalf("HashPasswordContext: %v", err)
 	}
 	uid, err := security.NewID()
 	if err != nil {
@@ -551,7 +591,7 @@ func TestServiceChangePassword(t *testing.T) {
 	if store.revokedUserID != uid {
 		t.Fatalf("expected refresh tokens revoked for %s, got %s", uid, store.revokedUserID)
 	}
-	valid, err := security.VerifyPassword("BrandNewPass!2", store.updatedPass)
+	valid, err := security.VerifyPasswordContext(t.Context(), "BrandNewPass!2", store.updatedPass)
 	if err != nil || !valid {
 		t.Fatalf("stored hash does not verify new password: valid=%v err=%v", valid, err)
 	}

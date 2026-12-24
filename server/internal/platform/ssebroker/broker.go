@@ -4,9 +4,11 @@ package ssebroker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -220,12 +222,7 @@ func (b *Broker[T]) Worker() func(ctx context.Context) {
 				return
 			case <-time.After(backoff):
 			}
-			if backoff < maxBackoff {
-				backoff *= 2
-				if backoff > maxBackoff {
-					backoff = maxBackoff
-				}
-			}
+			backoff = min(backoff*2, maxBackoff)
 		}
 	}
 }
@@ -272,5 +269,111 @@ func (b *Broker[T]) listenLoop(ctx context.Context, isReconnect bool) error {
 			continue
 		}
 		b.Publish(msg)
+	}
+}
+
+// StreamSSE writes an HTTP Server-Sent Events stream from subscribe until the client
+// disconnects or the subscription closes. A nil subscribe keeps the stream open with
+// keepalives only. prepare optionally transforms each event before JSON encoding.
+func StreamSSE[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	log *slog.Logger,
+	heartbeat time.Duration,
+	subscribe func() *Subscription[T],
+	prepare func(T) T,
+) {
+	if log == nil {
+		log = slog.Default()
+	}
+	// Use ResponseController instead of w.(http.Flusher) because middleware may wrap ResponseWriter.
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		log.DebugContext(r.Context(), "could not clear write deadline for sse", slog.Any("error", err))
+	}
+
+	// Subscribe before announcing readiness so the first event cannot land in between.
+	var sub *Subscription[T]
+	if subscribe != nil {
+		sub = subscribe()
+		defer sub.Close()
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	if _, writeErr := fmt.Fprint(w, ": connected\n\n"); writeErr != nil {
+		return
+	}
+	if flushErr := rc.Flush(); flushErr != nil {
+		if errors.Is(flushErr, http.ErrNotSupported) {
+			log.WarnContext(r.Context(), "response writer does not support flushing for sse", slog.Any("error", flushErr))
+		}
+		return
+	}
+
+	if sub == nil {
+		<-r.Context().Done()
+		return
+	}
+
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+
+	writeResync := func() bool {
+		if _, writeErr := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); writeErr != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
+
+	for {
+		if sub.TakeResync() && !writeResync() {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			if sub.TakeResync() {
+				if !writeResync() {
+					return
+				}
+				continue
+			}
+			if _, writeErr := fmt.Fprint(w, ": keepalive\n\n"); writeErr != nil {
+				return
+			}
+			if flushErr := rc.Flush(); flushErr != nil {
+				return
+			}
+		case msg, open := <-sub.Events:
+			if !open {
+				return
+			}
+			if msg.Type == MessageTypeResync {
+				if !writeResync() {
+					return
+				}
+				continue
+			}
+			ev := msg.Event
+			if prepare != nil {
+				ev = prepare(ev)
+			}
+			data, marshalErr := json.Marshal(ev)
+			if marshalErr != nil {
+				continue
+			}
+			if _, writeErr := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", msg.Type, data); writeErr != nil {
+				return
+			}
+			if flushErr := rc.Flush(); flushErr != nil {
+				return
+			}
+		}
 	}
 }

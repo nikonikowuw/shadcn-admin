@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { usePermission } from '@/components/use-permission'
 import {
@@ -24,6 +25,55 @@ import {
   type SysConfigItem,
   sysconfigApi,
 } from '../../sysconfig-api'
+
+type FieldErrors<T> = Partial<Record<keyof T, string>>
+
+/**
+ * Draft state shared by the policy cards: local edits survive background
+ * refetches, and validation errors only surface for fields the user touched
+ * (on blur) or submitted.
+ */
+function useConfigDraft<T extends object>(
+  baseline: T,
+  validate: (values: T) => FieldErrors<T>
+) {
+  const [draft, setDraft] = useState<Partial<T>>({})
+  const [touched, setTouched] = useState<Partial<Record<keyof T, boolean>>>({})
+  const [submitted, setSubmitted] = useState(false)
+
+  const current: T = { ...baseline, ...draft }
+  const allErrors = validate(current)
+  const errors = (
+    submitted
+      ? allErrors
+      : Object.fromEntries(
+          Object.entries(allErrors).filter(([k]) => touched[k as keyof T])
+        )
+  ) as FieldErrors<T>
+
+  const update = (patch: Partial<T>) =>
+    setDraft((prev) => ({ ...prev, ...patch }))
+
+  const blur = (field: keyof T) => {
+    const value = current[field]
+    // Do not flag a field the user merely cleared; submit is the real gate.
+    if (typeof value === 'string' && !value.trim()) return
+    setTouched((prev) => ({ ...prev, [field]: true }))
+  }
+
+  const submit = () => {
+    setSubmitted(true)
+    return allErrors
+  }
+
+  const reset = () => {
+    setDraft({})
+    setTouched({})
+    setSubmitted(false)
+  }
+
+  return { current, draft, errors, update, blur, submit, reset }
+}
 
 interface PolicySettingsProps {
   configs: SysConfigItem[]
@@ -192,18 +242,6 @@ function usePolicySaveMutation(
   })
 }
 
-// Track only edited fields so background refetches update untouched fields without dropping local edits
-// and saving never writes unseeded defaults for untouched keys.
-function useDraftState<T>(baseline: T) {
-  const [draft, setDraft] = useState<Partial<T>>({})
-  const current: T = { ...baseline, ...draft }
-  const update = (patch: Partial<T>) => {
-    setDraft((prev) => ({ ...prev, ...patch }))
-  }
-  const reset = () => setDraft({})
-  return { current, draft, update, reset }
-}
-
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null
   return (
@@ -247,9 +285,17 @@ export function PolicySettings({
           )}
         </div>
       ) : configsLoading ? (
-        <p className='rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground'>
-          {t('system.policies.loadingNotice')}
-        </p>
+        <div
+          aria-busy='true'
+          aria-label={t('system.policies.loadingNotice')}
+          className='flex items-center justify-between gap-4 rounded-md border bg-muted/30 px-4 py-3'
+        >
+          <div className='space-y-2'>
+            <Skeleton className='h-4 w-48' />
+            <Skeleton className='h-3 w-72 max-w-full' />
+          </div>
+          <Skeleton className='h-9 w-28 shrink-0' />
+        </div>
       ) : null}
 
       <SecurityPolicyCard
@@ -273,19 +319,78 @@ export function PolicySettings({
   )
 }
 
+// Numeric policy rows share one markup/aria contract; the error id is derived from the input id.
+function ConfigNumberRow({
+  id,
+  label,
+  description,
+  unit,
+  min,
+  max,
+  step,
+  value,
+  error,
+  disabled,
+  onChange,
+  onBlur,
+}: {
+  id: string
+  label: string
+  description: string
+  unit?: string
+  min: number
+  max: number
+  step?: string
+  value: string
+  error?: string
+  disabled: boolean
+  onChange: (value: string) => void
+  onBlur: () => void
+}) {
+  const errorId = `${id}-error`
+  return (
+    <div className='flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6'>
+      <div className='min-w-0 flex-1 space-y-1'>
+        <Label htmlFor={id} className='text-sm font-medium'>
+          {label}
+        </Label>
+        <p className='text-sm leading-relaxed text-muted-foreground'>
+          {description}
+        </p>
+      </div>
+      <div className='flex shrink-0 flex-col gap-1.5 sm:w-52'>
+        <div className='flex items-center gap-2'>
+          <Input
+            id={id}
+            type='number'
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={onBlur}
+            className='tabular-nums'
+          />
+          {unit ? (
+            <span className='shrink-0 text-sm text-muted-foreground'>
+              {unit}
+            </span>
+          ) : null}
+        </div>
+        <FieldError id={errorId} message={error} />
+      </div>
+    </div>
+  )
+}
+
 interface CardSharedProps {
   configMap: Map<string, SysConfigItem>
   canUpdate: boolean
   onSaved: () => Promise<void>
 }
-
-type SecurityField =
-  | 'minLen'
-  | 'maxAttempts'
-  | 'lockBase'
-  | 'lockMax'
-  | 'refreshHours'
-type SecurityErrors = Partial<Record<SecurityField, string>>
 
 function SecurityPolicyCard({
   configMap,
@@ -311,7 +416,37 @@ function SecurityPolicyCard({
     refreshHours: readStr(configMap, 'auth.refresh_token_ttl_hours', '168'),
     domains: parsedDomainsResult.domains,
   }
-  const { current, draft, update, reset } = useDraftState(baseline)
+  const { current, draft, errors, update, blur, submit, reset } =
+    useConfigDraft(baseline, (vals) => {
+      const next: FieldErrors<typeof baseline> = {}
+      const parsedMinLen = parseStrictInt(vals.minLen)
+      if (parsedMinLen === null || parsedMinLen < 8 || parsedMinLen > 72) {
+        next.minLen = t('system.configs.validation.passwordMinLengthRange')
+      }
+      const parsedAttempts = parseStrictInt(vals.maxAttempts)
+      if (
+        parsedAttempts === null ||
+        parsedAttempts < 3 ||
+        parsedAttempts > 20
+      ) {
+        next.maxAttempts = t('system.policies.validation.loginMaxAttemptsRange')
+      }
+      const parsedBase = parseStrictInt(vals.lockBase)
+      if (parsedBase === null || parsedBase < 10 || parsedBase > 600) {
+        next.lockBase = t('system.policies.validation.loginLockBaseRange')
+      }
+      const parsedMax = parseStrictInt(vals.lockMax)
+      if (parsedMax === null || parsedMax < 10 || parsedMax > 86400) {
+        next.lockMax = t('system.policies.validation.loginLockMaxRange')
+      } else if (parsedBase !== null && parsedMax < parsedBase) {
+        next.lockMax = t('system.policies.validation.loginLockOrder')
+      }
+      const parsedRefresh = parseStrictInt(vals.refreshHours)
+      if (parsedRefresh === null || parsedRefresh < 1 || parsedRefresh > 720) {
+        next.refreshHours = t('system.policies.validation.refreshTTLRange')
+      }
+      return next
+    })
   const {
     minLen,
     reqUpper,
@@ -326,75 +461,8 @@ function SecurityPolicyCard({
   } = current
   const [domainInput, setDomainInput] = useState('')
   const [domainError, setDomainError] = useState<string | null>(null)
-  const [touched, setTouched] = useState<
-    Partial<Record<SecurityField, boolean>>
-  >({})
-  const [errors, setErrors] = useState<SecurityErrors>({})
 
-  const validateAll = (vals: typeof baseline): SecurityErrors => {
-    const next: SecurityErrors = {}
-    const parsedMinLen = parseStrictInt(vals.minLen)
-    if (parsedMinLen === null || parsedMinLen < 8 || parsedMinLen > 72) {
-      next.minLen = t('system.configs.validation.passwordMinLengthRange')
-    }
-    const parsedAttempts = parseStrictInt(vals.maxAttempts)
-    if (parsedAttempts === null || parsedAttempts < 3 || parsedAttempts > 20) {
-      next.maxAttempts = t('system.policies.validation.loginMaxAttemptsRange')
-    }
-    const parsedBase = parseStrictInt(vals.lockBase)
-    if (parsedBase === null || parsedBase < 10 || parsedBase > 600) {
-      next.lockBase = t('system.policies.validation.loginLockBaseRange')
-    }
-    const parsedMax = parseStrictInt(vals.lockMax)
-    if (parsedMax === null || parsedMax < 10 || parsedMax > 86400) {
-      next.lockMax = t('system.policies.validation.loginLockMaxRange')
-    } else if (parsedBase !== null && parsedMax < parsedBase) {
-      next.lockMax = t('system.policies.validation.loginLockOrder')
-    }
-    const parsedRefresh = parseStrictInt(vals.refreshHours)
-    if (parsedRefresh === null || parsedRefresh < 1 || parsedRefresh > 720) {
-      next.refreshHours = t('system.policies.validation.refreshTTLRange')
-    }
-    return next
-  }
-
-  const updateField = (field: SecurityField, value: string) => {
-    const nextVals = { ...current, [field]: value }
-    update({ [field]: value })
-    if (
-      touched[field] ||
-      ((field === 'lockBase' || field === 'lockMax') &&
-        (touched.lockBase || touched.lockMax))
-    ) {
-      const nextErrs = validateAll(nextVals)
-      setErrors((prev) => ({
-        ...prev,
-        [field]: touched[field] ? nextErrs[field] : prev[field],
-        ...(field === 'lockBase' || field === 'lockMax'
-          ? { lockMax: touched.lockMax ? nextErrs.lockMax : prev.lockMax }
-          : {}),
-      }))
-    }
-  }
-
-  const handleBlur = (field: SecurityField) => {
-    if (!current[field].trim()) return
-    setTouched((prev) => ({ ...prev, [field]: true }))
-    const nextErrs = validateAll(current)
-    setErrors((prev) => ({
-      ...prev,
-      [field]: nextErrs[field],
-      ...(field === 'lockBase' && touched.lockMax
-        ? { lockMax: nextErrs.lockMax }
-        : {}),
-    }))
-  }
-
-  const saveMutation = usePolicySaveMutation(configMap, onSaved, () => {
-    reset()
-    setTouched({})
-    setErrors({})
-  })
+  const saveMutation = usePolicySaveMutation(configMap, onSaved, reset)
 
   function addDomain() {
     const normalized = normalizeDomain(domainInput)
@@ -413,16 +481,7 @@ function SecurityPolicyCard({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const nextErrs = validateAll(current)
-    setTouched({
-      minLen: true,
-      maxAttempts: true,
-      lockBase: true,
-      lockMax: true,
-      refreshHours: true,
-    })
-    setErrors(nextErrs)
-    if (Object.values(nextErrs).some(Boolean)) return
+    if (Object.values(submit()).some(Boolean)) return
 
     const parsedMinLen = parseStrictInt(minLen)!
     const parsedAttempts = parseStrictInt(maxAttempts)!
@@ -579,120 +638,82 @@ function SecurityPolicyCard({
           )}
         </CardHeader>
         <CardContent className='space-y-6'>
-          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3'>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-pw-min'>
-                {t('system.policies.security.passwordMinLength')}
-              </Label>
-              <Input
-                id='policy-pw-min'
-                type='number'
-                min={8}
-                max={72}
-                value={minLen}
-                disabled={!canUpdate}
-                aria-invalid={Boolean(errors.minLen)}
-                aria-describedby={
-                  errors.minLen ? 'policy-pw-min-error' : undefined
-                }
-                onChange={(e) => updateField('minLen', e.target.value)}
-                onBlur={() => handleBlur('minLen')}
-              />
-              <FieldError id='policy-pw-min-error' message={errors.minLen} />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-login-attempts'>
-                {t('system.policies.security.loginMaxAttempts')}
-              </Label>
-              <Input
-                id='policy-login-attempts'
-                type='number'
-                min={3}
-                max={20}
-                value={maxAttempts}
-                disabled={!canUpdate}
-                aria-invalid={Boolean(errors.maxAttempts)}
-                aria-describedby={
-                  errors.maxAttempts ? 'policy-login-attempts-error' : undefined
-                }
-                onChange={(e) => updateField('maxAttempts', e.target.value)}
-                onBlur={() => handleBlur('maxAttempts')}
-              />
-              <FieldError
-                id='policy-login-attempts-error'
-                message={errors.maxAttempts}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-refresh-ttl'>
-                {t('system.policies.security.refreshTTLHours')}
-              </Label>
-              <Input
-                id='policy-refresh-ttl'
-                type='number'
-                min={1}
-                max={720}
-                value={refreshHours}
-                disabled={!canUpdate}
-                aria-invalid={Boolean(errors.refreshHours)}
-                aria-describedby={
-                  errors.refreshHours ? 'policy-refresh-ttl-error' : undefined
-                }
-                onChange={(e) => updateField('refreshHours', e.target.value)}
-                onBlur={() => handleBlur('refreshHours')}
-              />
-              <FieldError
-                id='policy-refresh-ttl-error'
-                message={errors.refreshHours}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-lock-base'>
-                {t('system.policies.security.loginLockBaseSeconds')}
-              </Label>
-              <Input
-                id='policy-lock-base'
-                type='number'
-                min={10}
-                max={600}
-                value={lockBase}
-                disabled={!canUpdate}
-                aria-invalid={Boolean(errors.lockBase)}
-                aria-describedby={
-                  errors.lockBase ? 'policy-lock-base-error' : undefined
-                }
-                onChange={(e) => updateField('lockBase', e.target.value)}
-                onBlur={() => handleBlur('lockBase')}
-              />
-              <FieldError
-                id='policy-lock-base-error'
-                message={errors.lockBase}
-              />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='policy-lock-max'>
-                {t('system.policies.security.loginLockMaxSeconds')}
-              </Label>
-              <Input
-                id='policy-lock-max'
-                type='number'
-                min={10}
-                max={86400}
-                value={lockMax}
-                disabled={!canUpdate}
-                aria-invalid={Boolean(errors.lockMax)}
-                aria-describedby={
-                  errors.lockMax ? 'policy-lock-max-error' : undefined
-                }
-                onChange={(e) => updateField('lockMax', e.target.value)}
-                onBlur={() => handleBlur('lockMax')}
-              />
-              <FieldError id='policy-lock-max-error' message={errors.lockMax} />
-            </div>
+          <div className='divide-y'>
+            <ConfigNumberRow
+              id='policy-pw-min'
+              label={t('system.policies.security.passwordMinLength')}
+              description={t('system.policies.security.passwordMinLengthDesc')}
+              unit={t('system.policies.units.chars')}
+              min={8}
+              max={72}
+              value={minLen}
+              error={errors.minLen}
+              disabled={!canUpdate}
+              onChange={(value) => update({ minLen: value })}
+              onBlur={() => blur('minLen')}
+            />
+            <ConfigNumberRow
+              id='policy-login-attempts'
+              label={t('system.policies.security.loginMaxAttempts')}
+              description={t('system.policies.security.loginMaxAttemptsDesc')}
+              unit={t('system.policies.units.times')}
+              min={3}
+              max={20}
+              value={maxAttempts}
+              error={errors.maxAttempts}
+              disabled={!canUpdate}
+              onChange={(value) => update({ maxAttempts: value })}
+              onBlur={() => blur('maxAttempts')}
+            />
+            <ConfigNumberRow
+              id='policy-refresh-ttl'
+              label={t('system.policies.security.refreshTTLHours')}
+              description={t('system.policies.security.refreshTTLHoursDesc')}
+              unit={t('system.policies.units.hours')}
+              min={1}
+              max={720}
+              value={refreshHours}
+              error={errors.refreshHours}
+              disabled={!canUpdate}
+              onChange={(value) => update({ refreshHours: value })}
+              onBlur={() => blur('refreshHours')}
+            />
+            <ConfigNumberRow
+              id='policy-lock-base'
+              label={t('system.policies.security.loginLockBaseSeconds')}
+              description={t(
+                'system.policies.security.loginLockBaseSecondsDesc'
+              )}
+              unit={t('system.policies.units.seconds')}
+              min={10}
+              max={600}
+              value={lockBase}
+              error={errors.lockBase}
+              disabled={!canUpdate}
+              onChange={(value) => update({ lockBase: value })}
+              onBlur={() => blur('lockBase')}
+            />
+            <ConfigNumberRow
+              id='policy-lock-max'
+              label={t('system.policies.security.loginLockMaxSeconds')}
+              description={t(
+                'system.policies.security.loginLockMaxSecondsDesc'
+              )}
+              unit={t('system.policies.units.seconds')}
+              min={10}
+              max={86400}
+              value={lockMax}
+              error={errors.lockMax}
+              disabled={!canUpdate}
+              onChange={(value) => update({ lockMax: value })}
+              onBlur={() => blur('lockMax')}
+            />
           </div>
 
-          <div className='space-y-3'>
-            <Label>{t('system.policies.security.complexityTitle')}</Label>
+          <div className='space-y-3 border-t pt-6'>
+            <Label className='text-sm font-medium'>
+              {t('system.policies.security.complexityTitle')}
+            </Label>
             <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
               {[
                 {
@@ -723,7 +744,7 @@ function SecurityPolicyCard({
               ].map((item) => (
                 <div
                   key={item.id}
-                  className='flex items-center justify-between gap-2 rounded-md border px-3 py-2.5'
+                  className='flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-3.5 py-2.5 transition-colors hover:bg-muted/40'
                 >
                   <Label
                     htmlFor={item.id}
@@ -742,7 +763,7 @@ function SecurityPolicyCard({
             </div>
           </div>
 
-          <div className='space-y-2.5'>
+          <div className='space-y-2.5 border-t pt-6'>
             <div>
               <Label htmlFor='policy-domain-input'>
                 {t('system.policies.security.allowedEmailDomains')}
@@ -839,13 +860,6 @@ function SecurityPolicyCard({
   )
 }
 
-type StorageField =
-  | 'maxUploadMiB'
-  | 'maxAvatarMiB'
-  | 'exportTTLHours'
-  | 'artifactTTLHours'
-type StorageErrors = Partial<Record<StorageField, string>>
-
 function StorageTaskPolicyCard({
   configMap,
   canUpdate,
@@ -866,7 +880,7 @@ function StorageTaskPolicyCard({
   const initialUploadMiB = bytesToMiBText(rawUploadBytes, 20971520)
   const initialAvatarMiB = bytesToMiBText(rawAvatarBytes, 2097152)
 
-  const { current, draft, update, reset } = useDraftState({
+  const baseline = {
     maxUploadMiB: initialUploadMiB,
     maxAvatarMiB: initialAvatarMiB,
     exportTTLHours: readStr(
@@ -875,15 +889,9 @@ function StorageTaskPolicyCard({
       '168'
     ),
     artifactTTLHours: readStr(configMap, 'task.artifact_ttl_hours', '24'),
-  })
-  const { maxUploadMiB, maxAvatarMiB, exportTTLHours, artifactTTLHours } =
-    current
-  const [touched, setTouched] = useState<
-    Partial<Record<StorageField, boolean>>
-  >({})
-  const [errors, setErrors] = useState<StorageErrors>({})
+  }
 
-  const resolveBytes = (vals: typeof current) => {
+  const resolveBytes = (vals: typeof baseline) => {
     // Preserve the exact stored byte count when the user did not edit that field.
     const uploadBytes =
       vals.maxUploadMiB.trim() === initialUploadMiB
@@ -896,87 +904,46 @@ function StorageTaskPolicyCard({
     return { uploadBytes, avatarBytes }
   }
 
-  const validateAll = (vals: typeof current): StorageErrors => {
-    const next: StorageErrors = {}
-    const { uploadBytes, avatarBytes } = resolveBytes(vals)
-    if (uploadBytes === null || uploadBytes < 1024 || uploadBytes > 1 << 30) {
-      next.maxUploadMiB = t('system.policies.validation.uploadSizeRange')
-    }
-    if (avatarBytes === null || avatarBytes < 1024 || avatarBytes > 1 << 30) {
-      next.maxAvatarMiB = t('system.policies.validation.avatarSizeRange')
-    } else if (uploadBytes !== null && avatarBytes > uploadBytes) {
-      next.maxAvatarMiB = t('system.policies.validation.avatarExceedsUpload')
-    }
-    const parsedExport = parseStrictInt(vals.exportTTLHours)
-    if (parsedExport === null || parsedExport < 1 || parsedExport > 720) {
-      next.exportTTLHours = t('system.policies.validation.ttlHoursRange')
-    }
-    const parsedArtifact = parseStrictInt(vals.artifactTTLHours)
-    if (parsedArtifact === null || parsedArtifact < 1 || parsedArtifact > 720) {
-      next.artifactTTLHours = t('system.policies.validation.ttlHoursRange')
-    }
-    return next
-  }
+  const { current, draft, errors, update, blur, submit, reset } =
+    useConfigDraft(baseline, (vals) => {
+      const next: FieldErrors<typeof baseline> = {}
+      const { uploadBytes, avatarBytes } = resolveBytes(vals)
+      if (uploadBytes === null || uploadBytes < 1024 || uploadBytes > 1 << 30) {
+        next.maxUploadMiB = t('system.policies.validation.uploadSizeRange')
+      }
+      if (avatarBytes === null || avatarBytes < 1024 || avatarBytes > 1 << 30) {
+        next.maxAvatarMiB = t('system.policies.validation.avatarSizeRange')
+      } else if (uploadBytes !== null && avatarBytes > uploadBytes) {
+        next.maxAvatarMiB = t('system.policies.validation.avatarExceedsUpload')
+      }
+      const parsedExport = parseStrictInt(vals.exportTTLHours)
+      if (parsedExport === null || parsedExport < 1 || parsedExport > 720) {
+        next.exportTTLHours = t('system.policies.validation.ttlHoursRange')
+      }
+      const parsedArtifact = parseStrictInt(vals.artifactTTLHours)
+      if (
+        parsedArtifact === null ||
+        parsedArtifact < 1 ||
+        parsedArtifact > 720
+      ) {
+        next.artifactTTLHours = t('system.policies.validation.ttlHoursRange')
+      }
+      return next
+    })
+  const { maxUploadMiB, maxAvatarMiB, exportTTLHours, artifactTTLHours } =
+    current
 
-  const updateField = (field: StorageField, value: string) => {
-    const nextVals = { ...current, [field]: value }
-    update({ [field]: value })
-    if (
-      touched[field] ||
-      ((field === 'maxUploadMiB' || field === 'maxAvatarMiB') &&
-        (touched.maxUploadMiB || touched.maxAvatarMiB))
-    ) {
-      const nextErrs = validateAll(nextVals)
-      setErrors((prev) => ({
-        ...prev,
-        [field]: touched[field] ? nextErrs[field] : prev[field],
-        ...(field === 'maxUploadMiB' || field === 'maxAvatarMiB'
-          ? {
-              maxAvatarMiB: touched.maxAvatarMiB
-                ? nextErrs.maxAvatarMiB
-                : prev.maxAvatarMiB,
-            }
-          : {}),
-      }))
-    }
-  }
-
-  const handleBlur = (field: StorageField) => {
-    if (!current[field].trim()) return
-    setTouched((prev) => ({ ...prev, [field]: true }))
-    const nextErrs = validateAll(current)
-    setErrors((prev) => ({
-      ...prev,
-      [field]: nextErrs[field],
-      ...(field === 'maxUploadMiB' && touched.maxAvatarMiB
-        ? { maxAvatarMiB: nextErrs.maxAvatarMiB }
-        : {}),
-    }))
-  }
-
-  const saveMutation = usePolicySaveMutation(configMap, onSaved, () => {
-    reset()
-    setTouched({})
-    setErrors({})
-  })
+  const saveMutation = usePolicySaveMutation(configMap, onSaved, reset)
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const nextErrs = validateAll(current)
-    setTouched({
-      maxUploadMiB: true,
-      maxAvatarMiB: true,
-      exportTTLHours: true,
-      artifactTTLHours: true,
-    })
-    setErrors(nextErrs)
-    if (Object.values(nextErrs).some(Boolean)) return
+    if (Object.values(submit()).some(Boolean)) return
 
     const { uploadBytes, avatarBytes } = resolveBytes(current)
     const parsedExport = parseStrictInt(exportTTLHours)!
     const parsedArtifact = parseStrictInt(artifactTTLHours)!
 
-    const candidates: Array<[keyof typeof current, ConfigPatch]> = [
+    const candidates: Array<[keyof typeof baseline, ConfigPatch]> = [
       [
         'maxUploadMiB',
         {
@@ -1059,111 +1026,66 @@ function StorageTaskPolicyCard({
             </CardAction>
           )}
         </CardHeader>
-        <CardContent className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-max-upload'>
-              {t('system.policies.storage.maxUploadMiB')}
-            </Label>
-            <Input
-              id='policy-max-upload'
-              type='number'
-              step='any'
-              min={MIN_MIB_INPUT}
-              max={1024}
-              value={maxUploadMiB}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.maxUploadMiB)}
-              aria-describedby={
-                errors.maxUploadMiB ? 'policy-max-upload-error' : undefined
-              }
-              onChange={(e) => updateField('maxUploadMiB', e.target.value)}
-              onBlur={() => handleBlur('maxUploadMiB')}
-            />
-            <FieldError
-              id='policy-max-upload-error'
-              message={errors.maxUploadMiB}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-max-avatar'>
-              {t('system.policies.storage.maxAvatarMiB')}
-            </Label>
-            <Input
-              id='policy-max-avatar'
-              type='number'
-              step='any'
-              min={MIN_MIB_INPUT}
-              max={1024}
-              value={maxAvatarMiB}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.maxAvatarMiB)}
-              aria-describedby={
-                errors.maxAvatarMiB ? 'policy-max-avatar-error' : undefined
-              }
-              onChange={(e) => updateField('maxAvatarMiB', e.target.value)}
-              onBlur={() => handleBlur('maxAvatarMiB')}
-            />
-            <FieldError
-              id='policy-max-avatar-error'
-              message={errors.maxAvatarMiB}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-export-ttl'>
-              {t('system.policies.storage.exportTTLHours')}
-            </Label>
-            <Input
-              id='policy-export-ttl'
-              type='number'
-              min={1}
-              max={720}
-              value={exportTTLHours}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.exportTTLHours)}
-              aria-describedby={
-                errors.exportTTLHours ? 'policy-export-ttl-error' : undefined
-              }
-              onChange={(e) => updateField('exportTTLHours', e.target.value)}
-              onBlur={() => handleBlur('exportTTLHours')}
-            />
-            <FieldError
-              id='policy-export-ttl-error'
-              message={errors.exportTTLHours}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-artifact-ttl'>
-              {t('system.policies.storage.artifactTTLHours')}
-            </Label>
-            <Input
-              id='policy-artifact-ttl'
-              type='number'
-              min={1}
-              max={720}
-              value={artifactTTLHours}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.artifactTTLHours)}
-              aria-describedby={
-                errors.artifactTTLHours
-                  ? 'policy-artifact-ttl-error'
-                  : undefined
-              }
-              onChange={(e) => updateField('artifactTTLHours', e.target.value)}
-              onBlur={() => handleBlur('artifactTTLHours')}
-            />
-            <FieldError
-              id='policy-artifact-ttl-error'
-              message={errors.artifactTTLHours}
-            />
-          </div>
+        <CardContent className='divide-y'>
+          <ConfigNumberRow
+            id='policy-max-upload'
+            label={t('system.policies.storage.maxUploadMiB')}
+            description={t('system.policies.storage.maxUploadMiBDesc')}
+            unit='MiB'
+            step='any'
+            min={MIN_MIB_INPUT}
+            max={1024}
+            value={maxUploadMiB}
+            error={errors.maxUploadMiB}
+            disabled={!canUpdate}
+            onChange={(value) => update({ maxUploadMiB: value })}
+            onBlur={() => blur('maxUploadMiB')}
+          />
+          <ConfigNumberRow
+            id='policy-max-avatar'
+            label={t('system.policies.storage.maxAvatarMiB')}
+            description={t('system.policies.storage.maxAvatarMiBDesc')}
+            unit='MiB'
+            step='any'
+            min={MIN_MIB_INPUT}
+            max={1024}
+            value={maxAvatarMiB}
+            error={errors.maxAvatarMiB}
+            disabled={!canUpdate}
+            onChange={(value) => update({ maxAvatarMiB: value })}
+            onBlur={() => blur('maxAvatarMiB')}
+          />
+          <ConfigNumberRow
+            id='policy-export-ttl'
+            label={t('system.policies.storage.exportTTLHours')}
+            description={t('system.policies.storage.exportTTLHoursDesc')}
+            unit={t('system.policies.units.hours')}
+            min={1}
+            max={720}
+            value={exportTTLHours}
+            error={errors.exportTTLHours}
+            disabled={!canUpdate}
+            onChange={(value) => update({ exportTTLHours: value })}
+            onBlur={() => blur('exportTTLHours')}
+          />
+          <ConfigNumberRow
+            id='policy-artifact-ttl'
+            label={t('system.policies.storage.artifactTTLHours')}
+            description={t('system.policies.storage.artifactTTLHoursDesc')}
+            unit={t('system.policies.units.hours')}
+            min={1}
+            max={720}
+            value={artifactTTLHours}
+            error={errors.artifactTTLHours}
+            disabled={!canUpdate}
+            onChange={(value) => update({ artifactTTLHours: value })}
+            onBlur={() => blur('artifactTTLHours')}
+          />
         </CardContent>
       </form>
     </Card>
   )
 }
-
-type RetentionField = 'auditDays' | 'notifDays'
-type RetentionErrors = Partial<Record<RetentionField, string>>
 
 function RetentionPolicyCard({
   configMap,
@@ -1172,62 +1094,36 @@ function RetentionPolicyCard({
 }: CardSharedProps) {
   const { t } = useTranslation()
 
-  const { current, draft, update, reset } = useDraftState({
+  const baseline = {
     auditDays: readStr(configMap, 'retention.audit_log_days', '90'),
     notifDays: readStr(configMap, 'retention.notification_days', '90'),
-  })
+  }
+
+  const { current, draft, errors, update, blur, submit, reset } =
+    useConfigDraft(baseline, (vals) => {
+      const next: FieldErrors<typeof baseline> = {}
+      const parsedAudit = parseStrictInt(vals.auditDays)
+      if (parsedAudit === null || parsedAudit < 30 || parsedAudit > 3650) {
+        next.auditDays = t('system.policies.validation.auditDaysRange')
+      }
+      const parsedNotif = parseStrictInt(vals.notifDays)
+      if (parsedNotif === null || parsedNotif < 7 || parsedNotif > 365) {
+        next.notifDays = t('system.policies.validation.notificationDaysRange')
+      }
+      return next
+    })
   const { auditDays, notifDays } = current
-  const [touched, setTouched] = useState<
-    Partial<Record<RetentionField, boolean>>
-  >({})
-  const [errors, setErrors] = useState<RetentionErrors>({})
 
-  const validateAll = (vals: typeof current): RetentionErrors => {
-    const next: RetentionErrors = {}
-    const parsedAudit = parseStrictInt(vals.auditDays)
-    if (parsedAudit === null || parsedAudit < 30 || parsedAudit > 3650) {
-      next.auditDays = t('system.policies.validation.auditDaysRange')
-    }
-    const parsedNotif = parseStrictInt(vals.notifDays)
-    if (parsedNotif === null || parsedNotif < 7 || parsedNotif > 365) {
-      next.notifDays = t('system.policies.validation.notificationDaysRange')
-    }
-    return next
-  }
-
-  const updateField = (field: RetentionField, value: string) => {
-    const nextVals = { ...current, [field]: value }
-    update({ [field]: value })
-    if (touched[field]) {
-      const nextErrs = validateAll(nextVals)
-      setErrors((prev) => ({ ...prev, [field]: nextErrs[field] }))
-    }
-  }
-
-  const handleBlur = (field: RetentionField) => {
-    if (!current[field].trim()) return
-    setTouched((prev) => ({ ...prev, [field]: true }))
-    const nextErrs = validateAll(current)
-    setErrors((prev) => ({ ...prev, [field]: nextErrs[field] }))
-  }
-
-  const saveMutation = usePolicySaveMutation(configMap, onSaved, () => {
-    reset()
-    setTouched({})
-    setErrors({})
-  })
+  const saveMutation = usePolicySaveMutation(configMap, onSaved, reset)
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const nextErrs = validateAll(current)
-    setTouched({ auditDays: true, notifDays: true })
-    setErrors(nextErrs)
-    if (Object.values(nextErrs).some(Boolean)) return
+    if (Object.values(submit()).some(Boolean)) return
 
     const parsedAudit = parseStrictInt(auditDays)!
     const parsedNotif = parseStrictInt(notifDays)!
 
-    const candidates: Array<[keyof typeof current, ConfigPatch]> = [
+    const candidates: Array<[keyof typeof baseline, ConfigPatch]> = [
       [
         'auditDays',
         {
@@ -1287,53 +1183,33 @@ function RetentionPolicyCard({
             </CardAction>
           )}
         </CardHeader>
-        <CardContent className='grid gap-4 sm:grid-cols-2'>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-audit-days'>
-              {t('system.policies.retention.auditLogDays')}
-            </Label>
-            <Input
-              id='policy-audit-days'
-              type='number'
-              min={30}
-              max={3650}
-              value={auditDays}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.auditDays)}
-              aria-describedby={
-                errors.auditDays ? 'policy-audit-days-error' : undefined
-              }
-              onChange={(e) => updateField('auditDays', e.target.value)}
-              onBlur={() => handleBlur('auditDays')}
-            />
-            <FieldError
-              id='policy-audit-days-error'
-              message={errors.auditDays}
-            />
-          </div>
-          <div className='space-y-2'>
-            <Label htmlFor='policy-notif-days'>
-              {t('system.policies.retention.notificationDays')}
-            </Label>
-            <Input
-              id='policy-notif-days'
-              type='number'
-              min={7}
-              max={365}
-              value={notifDays}
-              disabled={!canUpdate}
-              aria-invalid={Boolean(errors.notifDays)}
-              aria-describedby={
-                errors.notifDays ? 'policy-notif-days-error' : undefined
-              }
-              onChange={(e) => updateField('notifDays', e.target.value)}
-              onBlur={() => handleBlur('notifDays')}
-            />
-            <FieldError
-              id='policy-notif-days-error'
-              message={errors.notifDays}
-            />
-          </div>
+        <CardContent className='divide-y'>
+          <ConfigNumberRow
+            id='policy-audit-days'
+            label={t('system.policies.retention.auditLogDays')}
+            description={t('system.policies.retention.auditLogDaysDesc')}
+            unit={t('system.policies.units.days')}
+            min={30}
+            max={3650}
+            value={auditDays}
+            error={errors.auditDays}
+            disabled={!canUpdate}
+            onChange={(value) => update({ auditDays: value })}
+            onBlur={() => blur('auditDays')}
+          />
+          <ConfigNumberRow
+            id='policy-notif-days'
+            label={t('system.policies.retention.notificationDays')}
+            description={t('system.policies.retention.notificationDaysDesc')}
+            unit={t('system.policies.units.days')}
+            min={7}
+            max={365}
+            value={notifDays}
+            error={errors.notifDays}
+            disabled={!canUpdate}
+            onChange={(value) => update({ notifDays: value })}
+            onBlur={() => blur('notifDays')}
+          />
         </CardContent>
       </form>
     </Card>

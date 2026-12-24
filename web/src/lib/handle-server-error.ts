@@ -2,8 +2,8 @@ import i18n from '@/i18n'
 import { toast } from 'sonner'
 import { isAbortedRequest, isApiError } from '@/lib/api-client'
 
-export function handleServerError(error: unknown) {
-  if (isAbortedRequest(error)) return
+export function handleServerError(error: unknown): string {
+  if (isAbortedRequest(error)) return ''
   if (import.meta.env.DEV) {
     // eslint-disable-next-line no-console
     console.log(error)
@@ -50,8 +50,9 @@ export function handleServerError(error: unknown) {
         defaultValue: `Request ID: ${requestId}`,
       }),
     })
-    return
+    return errMsg
   }
 
   toast.error(errMsg, { id: toastId })
+  return errMsg
 }

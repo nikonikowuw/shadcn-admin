@@ -10,6 +10,7 @@ import (
 
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/metrics"
+	"tianshu/server/internal/platform/periodic"
 )
 
 const (
@@ -69,27 +70,10 @@ func (r *Recorder) RecordOperation(ctx context.Context, entry *auditlogdb.Insert
 		return
 	}
 	cp := *entry
-	if cp.ID == uuid.Nil {
-		id, err := uuid.NewV7()
-		if err != nil {
-			r.dropped.Add(1)
-			r.recordWriteFailure()
-			r.log.Error("failed to generate operation log id",
-				slog.String("request_id", cp.RequestID),
-				slog.Any("error", err),
-			)
-			return
-		}
-		cp.ID = id
+	if !r.prepareEntry("operation", &cp.ID, &cp.CreatedAt, cp.RequestID) {
+		return
 	}
-	if cp.CreatedAt.IsZero() {
-		cp.CreatedAt = time.Now().UTC()
-	}
-	select {
-	case r.ch <- auditEvent{op: &cp}:
-	default:
-		r.persistFallback(ctx, auditEvent{op: &cp})
-	}
+	r.enqueue(ctx, auditEvent{op: &cp})
 }
 
 // RecordLogin enqueues a login log entry without blocking the caller.
@@ -98,26 +82,37 @@ func (r *Recorder) RecordLogin(ctx context.Context, entry *auditlogdb.InsertLogi
 		return
 	}
 	cp := *entry
-	if cp.ID == uuid.Nil {
-		id, err := uuid.NewV7()
+	if !r.prepareEntry("login", &cp.ID, &cp.CreatedAt, cp.RequestID) {
+		return
+	}
+	r.enqueue(ctx, auditEvent{login: &cp})
+}
+
+func (r *Recorder) prepareEntry(kind string, id *uuid.UUID, createdAt *time.Time, requestID string) bool {
+	if *id == uuid.Nil {
+		newID, err := uuid.NewV7()
 		if err != nil {
 			r.dropped.Add(1)
 			r.recordWriteFailure()
-			r.log.Error("failed to generate login log id",
-				slog.String("request_id", cp.RequestID),
+			r.log.Error("failed to generate "+kind+" log id",
+				slog.String("request_id", requestID),
 				slog.Any("error", err),
 			)
-			return
+			return false
 		}
-		cp.ID = id
+		*id = newID
 	}
-	if cp.CreatedAt.IsZero() {
-		cp.CreatedAt = time.Now().UTC()
+	if createdAt.IsZero() {
+		*createdAt = time.Now().UTC()
 	}
+	return true
+}
+
+func (r *Recorder) enqueue(ctx context.Context, ev auditEvent) {
 	select {
-	case r.ch <- auditEvent{login: &cp}:
+	case r.ch <- ev:
 	default:
-		r.persistFallback(ctx, auditEvent{login: &cp})
+		r.persistFallback(ctx, ev)
 	}
 }
 
@@ -238,12 +233,7 @@ func retryAuditWrite(ctx context.Context, write func(context.Context) error) (in
 		timer := time.NewTimer(time.Duration(attempt) * auditRetryBackoff)
 		select {
 		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
+			timer.Stop()
 			return attempt, lastErr
 		case <-timer.C:
 		}
@@ -260,14 +250,6 @@ func (r *Recorder) recordWriteFailure() {
 // RetentionPurger deletes audit log rows older than a retention cutoff.
 type RetentionPurger interface {
 	PurgeBefore(ctx context.Context, cutoff time.Time) (int64, error)
-}
-
-// NewCleanupWorker returns a background worker that periodically prunes audit logs
-// older than retention so append-only log tables remain bounded.
-func NewCleanupWorker(purger RetentionPurger, log *slog.Logger, interval, retention time.Duration) func(ctx context.Context) {
-	return NewCleanupWorkerDynamic(purger, log, interval, func(context.Context) time.Duration {
-		return retention
-	})
 }
 
 // NewCleanupWorkerDynamic prunes audit logs at startup and on each tick using
@@ -287,38 +269,30 @@ func NewCleanupWorkerDynamic(
 		if purger == nil || interval <= 0 || retentionFn == nil {
 			return
 		}
-		// The first pass must not depend on a replica staying up for a full interval.
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
+		run := func(ctx context.Context) {
+			cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			retention := retentionFn(cleanupCtx)
+			if retention <= 0 {
 				return
-			case <-timer.C:
-				if ctx.Err() != nil {
-					return
-				}
-				timer.Reset(interval)
-				cleanupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-				retention := retentionFn(cleanupCtx)
-				if retention <= 0 {
-					cancel()
-					continue
-				}
-				if retention < minAuditRetention {
-					retention = minAuditRetention
-				}
-				deleted, err := purger.PurgeBefore(cleanupCtx, time.Now().UTC().Add(-retention))
-				cancel()
-				if err != nil {
-					log.WarnContext(ctx, "audit log cleanup failed", slog.Any("error", err))
-					continue
-				}
-				if deleted > 0 {
-					log.InfoContext(ctx, "pruned expired audit logs", slog.Int64("count", deleted))
-				}
+			}
+			if retention < minAuditRetention {
+				retention = minAuditRetention
+			}
+			deleted, err := purger.PurgeBefore(cleanupCtx, time.Now().UTC().Add(-retention))
+			if err != nil {
+				log.WarnContext(ctx, "audit log cleanup failed", slog.Any("error", err))
+				return
+			}
+			if deleted > 0 {
+				log.InfoContext(ctx, "pruned expired audit logs", slog.Int64("count", deleted))
 			}
 		}
+		// Run the first pass immediately so cleanup does not wait for a full interval.
+		if ctx.Err() != nil {
+			return
+		}
+		run(ctx)
+		periodic.RunEvery(ctx, interval, run)
 	}
 }

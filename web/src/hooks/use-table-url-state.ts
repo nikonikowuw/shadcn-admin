@@ -29,23 +29,11 @@ type UseTableUrlStateParams = {
     key?: string
     trim?: boolean
   }
-  columnFilters?: Array<
-    | {
-        columnId: string
-        searchKey: string
-        type?: 'string'
-        // Optional transformers for custom types
-        serialize?: (value: unknown) => unknown
-        deserialize?: (value: unknown) => unknown
-      }
-    | {
-        columnId: string
-        searchKey: string
-        type: 'array'
-        serialize?: (value: unknown) => unknown
-        deserialize?: (value: unknown) => unknown
-      }
-  >
+  columnFilters?: Array<{
+    columnId: string
+    searchKey: string
+    type?: 'string' | 'array'
+  }>
 }
 
 type UseTableUrlStateReturn = {
@@ -90,18 +78,13 @@ export function useTableUrlState(
     const collected: ColumnFiltersState = []
     for (const cfg of columnFiltersCfg) {
       const raw = (search as SearchRecord)[cfg.searchKey]
-      const deserialize = cfg.deserialize ?? ((v: unknown) => v)
       if (cfg.type === 'string') {
-        const value = (deserialize(raw) as string) ?? ''
-        if (typeof value === 'string' && value.trim() !== '') {
-          collected.push({ id: cfg.columnId, value })
+        if (typeof raw === 'string' && raw.trim() !== '') {
+          collected.push({ id: cfg.columnId, value: raw })
         }
-      } else {
+      } else if (Array.isArray(raw) && raw.length > 0) {
         // default to array type
-        const value = (deserialize(raw) as unknown[]) ?? []
-        if (Array.isArray(value) && value.length > 0) {
-          collected.push({ id: cfg.columnId, value })
-        }
+        collected.push({ id: cfg.columnId, value: raw })
       }
     }
     return collected
@@ -167,17 +150,16 @@ export function useTableUrlState(
 
     for (const cfg of columnFiltersCfg) {
       const found = next.find((f) => f.id === cfg.columnId)
-      const serialize = cfg.serialize ?? ((v: unknown) => v)
       if (cfg.type === 'string') {
-        const value =
-          typeof found?.value === 'string' ? (found.value as string) : ''
         patch[cfg.searchKey] =
-          value.trim() !== '' ? serialize(value) : undefined
+          typeof found?.value === 'string' && found.value.trim() !== ''
+            ? found.value
+            : undefined
       } else {
-        const value = Array.isArray(found?.value)
-          ? (found!.value as unknown[])
-          : []
-        patch[cfg.searchKey] = value.length > 0 ? serialize(value) : undefined
+        patch[cfg.searchKey] =
+          Array.isArray(found?.value) && found.value.length > 0
+            ? found.value
+            : undefined
       }
     }
 

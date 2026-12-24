@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
-import { ChevronDownIcon } from '@radix-ui/react-icons'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { fonts } from '@/config/fonts'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFont } from '@/context/font-provider'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -57,7 +57,7 @@ export function AppearanceForm() {
                     ))}
                   </select>
                 </FormControl>
-                <ChevronDownIcon
+                <ChevronDown
                   aria-hidden='true'
                   className='pointer-events-none absolute inset-e-3 top-2.5 h-4 w-4 opacity-50'
                 />

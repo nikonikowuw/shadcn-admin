@@ -52,6 +52,7 @@
     "empty": "未找到结果。",
     "theme": {
       "heading": "主题",
+      "toggle": "切换主题",
       "light": "浅色",
       "dark": "深色",
       "system": "跟随系统"

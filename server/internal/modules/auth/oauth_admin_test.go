@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/auth/internal/authdb"
 	"tianshu/server/internal/modules/auth/oauthp"
 	"tianshu/server/internal/platform/apperr"
@@ -90,24 +91,23 @@ func TestOAuthAdminCRUDAndDynamicSwitch(t *testing.T) {
 	store := newMemOAuthProviderStore()
 	sw := &stubSwitchReader{enabled: false, found: true}
 
-	reg := oauthp.NewRegistry()
-	reg.Register("github", func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
-		return &stubOAuthProvider{typ: "github", authURL: "https://github.example/auth"}, nil
-	})
-	reg.Register("oidc", func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
+	builder := func(_ context.Context, cfg *oauthp.ProviderConfig) (oauthp.Provider, error) {
+		if cfg.Type == "github" {
+			return &stubOAuthProvider{typ: "github", authURL: "https://github.example/auth"}, nil
+		}
 		return &stubOAuthProvider{typ: "oidc", authURL: "https://sso.example/auth"}, nil
-	})
+	}
 
 	mgr, err := NewOAuthManager(context.Background(), &config.OAuthConfig{
 		CallbackBaseURL: "http://localhost:5173",
-	}, reg, nil)
+	}, builder, nil)
 	if err != nil {
 		t.Fatalf("NewOAuthManager: %v", err)
 	}
 	mgr.WithDynamicStore(store, sw, "0123456789abcdef0123456789abcdef", "", true)
 
 	platformBundles, _ := i18n.DefaultBundles()
-	moduleBundles, _ := LocaleBundles()
+	moduleBundles, _ := modules.LocaleBundles("auth")
 	cat, _ := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
 	res := httpx.NewResponder(nil, cat)
 
@@ -220,7 +220,7 @@ func TestOAuthAdminProductionRequiresExplicitEncryptionKey(t *testing.T) {
 	mgr.WithDynamicStore(store, nil, "", "dev-jwt-secret-0123456789abcdef01", true)
 
 	platformBundles, _ := i18n.DefaultBundles()
-	moduleBundles, _ := LocaleBundles()
+	moduleBundles, _ := modules.LocaleBundles("auth")
 	cat, _ := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
 	res := httpx.NewResponder(nil, cat)
 	svc, _ := newUnitAuthService(t, &stubAuthStore{})
@@ -249,11 +249,11 @@ func TestOAuthAdminProductionRequiresExplicitEncryptionKey(t *testing.T) {
 
 func TestOAuthAdminProductionURLAndRedirectValidation(t *testing.T) {
 	store := newMemOAuthProviderStore()
-	mgr, _ := NewOAuthManager(context.Background(), &config.OAuthConfig{}, oauthp.NewRegistry(), nil)
+	mgr, _ := NewOAuthManager(context.Background(), &config.OAuthConfig{}, nil, nil)
 	mgr.WithDynamicStore(store, nil, "0123456789abcdef0123456789abcdef", "", true)
 
 	platformBundles, _ := i18n.DefaultBundles()
-	moduleBundles, _ := LocaleBundles()
+	moduleBundles, _ := modules.LocaleBundles("auth")
 	cat, _ := i18n.NewCatalog(append(platformBundles, moduleBundles...)...)
 	res := httpx.NewResponder(nil, cat)
 	svc, _ := newUnitAuthService(t, &stubAuthStore{})
@@ -314,11 +314,10 @@ func TestOAuthAdminProductionURLAndRedirectValidation(t *testing.T) {
 
 func TestOAuthManagerSeedRowReuseAndInvalidationRace(t *testing.T) {
 	buildCount := 0
-	reg := oauthp.NewRegistry()
-	reg.Register("github", func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
+	builder := func(_ context.Context, _ *oauthp.ProviderConfig) (oauthp.Provider, error) {
 		buildCount++
 		return &stubOAuthProvider{typ: "github", authURL: "https://github.example/auth"}, nil
-	})
+	}
 
 	store := newMemOAuthProviderStore()
 	// Empty seeded placeholder row must NOT wipe out YAML-configured GitHub provider.
@@ -336,7 +335,7 @@ func TestOAuthManagerSeedRowReuseAndInvalidationRace(t *testing.T) {
 		Providers: map[string]config.OAuthProviderConfig{
 			"github": {Enabled: true, Type: "github", DisplayName: "GitHub", ClientID: "yaml-id", ClientSecret: "yaml-secret"},
 		},
-	}, reg, nil)
+	}, builder, nil)
 	if err != nil {
 		t.Fatalf("NewOAuthManager: %v", err)
 	}

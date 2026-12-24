@@ -16,6 +16,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table'
 import {
+  BookText,
   ChevronRight,
   MoreHorizontal,
   Pencil,
@@ -26,7 +27,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +35,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -57,7 +59,12 @@ import { usePermission } from '@/components/use-permission'
 import { ForbiddenError } from '@/features/errors/forbidden'
 import { sysconfigApi, type DictTypeItem } from '../sysconfig-api'
 import { DictTypeDialog } from './components/dict-dialogs'
-import { STATUS_FILTER_VALUES, matchesDictStatusFilter } from './table-utils'
+import {
+  STATUS_FILTER_VALUES,
+  dictStatusBadgeClass,
+  dictStatusDotClass,
+  matchesDictStatusFilter,
+} from './table-utils'
 
 export function SystemDictsPage() {
   const { t } = useTranslation()
@@ -109,7 +116,9 @@ export function SystemDictsPage() {
         <DataTableColumnHeader column={column} title={t('system.dicts.code')} />
       ),
       cell: ({ row }) => (
-        <code className='font-mono text-xs'>{row.original.code}</code>
+        <code className='rounded bg-muted px-1.5 py-0.5 font-mono text-xs'>
+          {row.original.code}
+        </code>
       ),
     },
     {
@@ -141,24 +150,17 @@ export function SystemDictsPage() {
         />
       ),
       cell: ({ row }) => (
-        <span className='text-xs tabular-nums'>{row.original.item_count}</span>
-      ),
-    },
-    {
-      id: 'manage-items',
-      header: () => t('system.dicts.manageItems'),
-      cell: ({ row }) => (
         <Link
           to='/system/dicts/$typeId'
           params={{ typeId: row.original.id }}
           aria-label={`${t('system.dicts.manageItems')}: ${row.original.name}`}
-          className={cn(
-            buttonVariants({ variant: 'link', size: 'sm' }),
-            'h-auto px-0'
-          )}
+          className='inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors hover:border-border hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
         >
-          {t('system.dicts.manageItems')}
-          <ChevronRight aria-hidden='true' className='ms-1 size-4' />
+          <span>{row.original.item_count}</span>
+          <ChevronRight
+            aria-hidden='true'
+            className='size-3.5 text-muted-foreground'
+          />
         </Link>
       ),
     },
@@ -174,8 +176,19 @@ export function SystemDictsPage() {
       filterFn: matchesDictStatusFilter,
       cell: ({ row }) => (
         <Badge
-          variant={row.original.status === 'active' ? 'default' : 'secondary'}
+          variant='outline'
+          className={cn(
+            'gap-1.5 whitespace-nowrap',
+            dictStatusBadgeClass(row.original.status)
+          )}
         >
+          <span
+            aria-hidden='true'
+            className={cn(
+              'h-1.5 w-1.5 shrink-0 rounded-full',
+              dictStatusDotClass(row.original.status)
+            )}
+          />
           {t(`system.common.${row.original.status}`)}
         </Badge>
       ),
@@ -193,7 +206,10 @@ export function SystemDictsPage() {
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger asChild>
                       <Button variant='ghost' className='h-8 w-8 p-0'>
-                        <MoreHorizontal className='h-4 w-4' />
+                        <MoreHorizontal
+                          aria-hidden='true'
+                          className='h-4 w-4'
+                        />
                         <span className='sr-only'>
                           {t('system.common.actions')}
                         </span>
@@ -202,7 +218,7 @@ export function SystemDictsPage() {
                     <DropdownMenuContent align='end' className='w-[160px]'>
                       {canUpdate ? (
                         <DropdownMenuItem onClick={() => setEditType(dictType)}>
-                          <Pencil className='mr-2 h-4 w-4' />
+                          <Pencil aria-hidden='true' className='me-2 h-4 w-4' />
                           {t('system.common.edit')}
                         </DropdownMenuItem>
                       ) : null}
@@ -213,7 +229,10 @@ export function SystemDictsPage() {
                             className='text-destructive focus:text-destructive'
                             onClick={() => setDeleteType(dictType)}
                           >
-                            <Trash2 className='mr-2 h-4 w-4' />
+                            <Trash2
+                              aria-hidden='true'
+                              className='me-2 h-4 w-4'
+                            />
                             {t('system.common.delete')}
                           </DropdownMenuItem>
                         </>
@@ -325,9 +344,9 @@ export function SystemDictsPage() {
             </p>
           </div>
           <PermissionGuard code='dict:create'>
-            <Button onClick={() => setCreateOpen(true)} className='space-x-1'>
+            <Button onClick={() => setCreateOpen(true)} className='gap-1'>
               <span>{t('system.dicts.newType')}</span>
-              <Plus size={18} />
+              <Plus size={18} aria-hidden='true' />
             </Button>
           </PermissionGuard>
         </div>
@@ -369,14 +388,30 @@ export function SystemDictsPage() {
               </TableHeader>
               <TableBody>
                 {typesQuery.isLoading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={typeColumns.length}
-                      className='h-24 text-center'
-                    >
-                      {t('system.common.loading')}
-                    </TableCell>
-                  </TableRow>
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <TableRow key={i} aria-busy='true'>
+                      <TableCell className='ps-2.5'>
+                        <Skeleton className='h-4 w-28' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-5 w-32 rounded' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-4 w-44' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-5 w-12 rounded-md' />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className='h-5 w-14 rounded-md' />
+                      </TableCell>
+                      {hasTypeActions && (
+                        <TableCell>
+                          <Skeleton className='ms-auto h-8 w-8 rounded-md' />
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))
                 ) : typesQuery.isError ? (
                   <TableRow>
                     <TableCell
@@ -414,11 +449,34 @@ export function SystemDictsPage() {
                   <TableRow>
                     <TableCell
                       colSpan={typeColumns.length}
-                      className='h-24 text-center text-muted-foreground'
+                      className='h-36 text-center'
                     >
-                      {isFiltered
-                        ? t('system.dicts.emptyTypesFiltered')
-                        : t('system.dicts.emptyTypes')}
+                      <div className='flex flex-col items-center justify-center gap-2 text-muted-foreground'>
+                        <BookText
+                          aria-hidden='true'
+                          className='size-8 opacity-40'
+                        />
+                        <p className='text-sm'>
+                          {isFiltered
+                            ? t('system.dicts.emptyTypesFiltered')
+                            : t('system.dicts.emptyTypes')}
+                        </p>
+                        {!isFiltered && (
+                          <PermissionGuard code='dict:create'>
+                            <Button
+                              size='sm'
+                              variant='outline'
+                              onClick={() => setCreateOpen(true)}
+                            >
+                              <Plus
+                                aria-hidden='true'
+                                className='me-1 h-4 w-4'
+                              />
+                              {t('system.dicts.newType')}
+                            </Button>
+                          </PermissionGuard>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 )}

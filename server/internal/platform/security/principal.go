@@ -17,6 +17,12 @@ type (
 	principalSlotCtxKey struct{}
 )
 
+// PermissionChecker verifies whether a user holds a given RBAC permission code.
+// Modules depend on this narrow contract instead of re-declaring it locally.
+type PermissionChecker interface {
+	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
+}
+
 // Principal identifies the authenticated caller stored in request context.
 type Principal struct {
 	UserID uuid.UUID

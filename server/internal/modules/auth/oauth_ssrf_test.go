@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"tianshu/server/internal/platform/httpx"
 )
 
 func TestIsDisallowedOAuthAddr(t *testing.T) {
@@ -63,7 +65,7 @@ func TestValidateOAuthURLHost(t *testing.T) {
 func TestTruncateUTF8(t *testing.T) {
 	// 171 copies of a 3-byte rune = 513 bytes; byte 512 falls mid-rune.
 	input := strings.Repeat("鱼", 171)
-	got := truncateUTF8(input, 512)
+	got := httpx.TruncateUTF8(input, 512)
 	if len(got) > 512 {
 		t.Fatalf("expected len <= 512, got %d", len(got))
 	}

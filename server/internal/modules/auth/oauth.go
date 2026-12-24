@@ -55,7 +55,7 @@ type OAuthManager struct {
 	staticEnabled        bool
 	callbackBaseURL      string
 	frontendRedirectBase string
-	registry             *oauthp.Registry
+	buildProvider        oauthp.Builder
 	httpClient           *http.Client
 	store                OAuthProviderStore
 	switchReader         OAuthSwitchReader
@@ -75,15 +75,15 @@ type OAuthManager struct {
 	cachedOrdered   []OAuthProviderInfo
 }
 
-// NewOAuthManager builds enabled providers from cfg using registry (defaults to oauthp.DefaultRegistry()).
-func NewOAuthManager(ctx context.Context, cfg *config.OAuthConfig, registry *oauthp.Registry, httpClient *http.Client) (*OAuthManager, error) {
-	if registry == nil {
-		registry = oauthp.DefaultRegistry()
+// NewOAuthManager builds enabled providers from cfg using buildProvider (defaults to oauthp.NewProvider).
+func NewOAuthManager(ctx context.Context, cfg *config.OAuthConfig, buildProvider oauthp.Builder, httpClient *http.Client) (*OAuthManager, error) {
+	if buildProvider == nil {
+		buildProvider = oauthp.NewProvider
 	}
 	mgr := &OAuthManager{
 		staticEnabled:        cfg != nil && cfg.Enabled,
 		frontendRedirectBase: "/",
-		registry:             registry,
+		buildProvider:        buildProvider,
 		httpClient:           httpClient,
 		staticProviders:      make(map[string]registeredOAuthProvider),
 		staticOrdered:        []OAuthProviderInfo{},
@@ -128,7 +128,7 @@ func NewOAuthManager(ctx context.Context, cfg *config.OAuthConfig, registry *oau
 			issuerURL = oauthp.GoogleIssuerURL
 		}
 
-		adapter, err := registry.Build(ctx, &oauthp.ProviderConfig{
+		adapter, err := buildProvider(ctx, &oauthp.ProviderConfig{
 			Name:         key,
 			Type:         effType,
 			DisplayName:  displayName,

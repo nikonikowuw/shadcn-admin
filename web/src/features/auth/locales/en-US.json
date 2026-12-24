@@ -3,6 +3,7 @@
   "signInDesc": "Enter your email and password below to log into your account.",
   "noAccount": "Don't have an account?",
   "signUpLink": "Sign Up",
+  "forgotPasswordHint": "Forgot your password? Please contact an administrator.",
   "signUpTitle": "Create an account",
   "signUpDesc": "Enter your details below to create an account.",
   "registrationDisabledTitle": "Registration Closed",

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tianshu/server/internal/platform/apperr"
 	"tianshu/server/internal/platform/database"
 	"tianshu/server/migrations"
 )
@@ -71,7 +72,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		Code: strings.ToUpper(root.Code),
 		Name: "Dup",
 		Type: TypeMenu,
-	}); !isAppErrCode(dupErr, CodeAlreadyExists) {
+	}); !apperr.HasCode(dupErr, CodeAlreadyExists) {
 		t.Fatalf("expected %s on case-insensitive duplicate code, got %v", CodeAlreadyExists, dupErr)
 	}
 
@@ -82,7 +83,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		Code:     prefix + ":orphan",
 		Name:     "Orphan",
 		Type:     TypeButton,
-	}); !isAppErrCode(pErr, CodeParentNotFound) {
+	}); !apperr.HasCode(pErr, CodeParentNotFound) {
 		t.Fatalf("expected %s on missing parent_id, got %v", CodeParentNotFound, pErr)
 	}
 
@@ -97,8 +98,8 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		t.Fatalf("create child: %v", err)
 	}
 
-	// Deleting parent with child must map ON DELETE RESTRICT (23503) to PERMISSION_HAS_CHILDREN.
-	if delErr := svc.Delete(ctx, root.ID); !isAppErrCode(delErr, CodeHasChildren) {
+	// Deleting parent with child must map ON DELETE RESTRICT (23001) to PERMISSION_HAS_CHILDREN.
+	if delErr := svc.Delete(ctx, root.ID); !apperr.HasCode(delErr, CodeHasChildren) {
 		t.Fatalf("expected %s on deleting parent with child, got %v", CodeHasChildren, delErr)
 	}
 
@@ -109,7 +110,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		Type:      strPtr(TypeMenu),
 		SortOrder: int32Ptr(1),
 		Status:    strPtr(StatusActive),
-	}); !isAppErrCode(cycErr, CodeCyclicHierarchy) {
+	}); !apperr.HasCode(cycErr, CodeCyclicHierarchy) {
 		t.Fatalf("expected %s on cycle update, got %v", CodeCyclicHierarchy, cycErr)
 	}
 
@@ -118,7 +119,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		Name:   strPtr("Missing"),
 		Type:   strPtr(TypeMenu),
 		Status: strPtr(StatusActive),
-	}); !isAppErrCode(missErr, CodeNotFound) {
+	}); !apperr.HasCode(missErr, CodeNotFound) {
 		t.Fatalf("expected %s on missing update target, got %v", CodeNotFound, missErr)
 	}
 	if _, missParentErr := svc.Update(ctx, child.ID, &UpdateRequest{
@@ -126,7 +127,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 		Name:     strPtr("Child"),
 		Type:     strPtr(TypeButton),
 		Status:   strPtr(StatusActive),
-	}); !isAppErrCode(missParentErr, CodeParentNotFound) {
+	}); !apperr.HasCode(missParentErr, CodeParentNotFound) {
 		t.Fatalf("expected %s on missing update parent, got %v", CodeParentNotFound, missParentErr)
 	}
 
@@ -137,7 +138,7 @@ func TestPermissionLifecycleConstraintsAndHierarchy(t *testing.T) {
 	if err := svc.Delete(ctx, root.ID); err != nil {
 		t.Fatalf("delete root: %v", err)
 	}
-	if err := svc.Delete(ctx, root.ID); !isAppErrCode(err, CodeNotFound) {
+	if err := svc.Delete(ctx, root.ID); !apperr.HasCode(err, CodeNotFound) {
 		t.Fatalf("expected %s on second delete, got %v", CodeNotFound, err)
 	}
 }
@@ -195,10 +196,10 @@ func TestPermissionPartialUpdateNormalizationAndSystemGuard(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE permissions SET is_system = TRUE WHERE id = $1`, child.ID); err != nil {
 		t.Fatalf("mark child as system: %v", err)
 	}
-	if _, err := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !isAppErrCode(err, CodeSystemImmutable) {
+	if _, err := svc.Update(ctx, child.ID, &UpdateRequest{Status: strPtr(StatusDisabled)}); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on disabling system permission, got %v", CodeSystemImmutable, err)
 	}
-	if err := svc.Delete(ctx, child.ID); !isAppErrCode(err, CodeSystemImmutable) {
+	if err := svc.Delete(ctx, child.ID); !apperr.HasCode(err, CodeSystemImmutable) {
 		t.Fatalf("expected %s on deleting system permission, got %v", CodeSystemImmutable, err)
 	}
 }
@@ -254,7 +255,7 @@ func TestPermissionConcurrentCyclePrevention(t *testing.T) {
 	for _, e := range errs {
 		if e == nil {
 			successes++
-		} else if isAppErrCode(e, CodeCyclicHierarchy) {
+		} else if apperr.HasCode(e, CodeCyclicHierarchy) {
 			cycleErrors++
 		} else {
 			t.Fatalf("unexpected error in concurrent cycle race: %v", e)

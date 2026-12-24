@@ -20,6 +20,7 @@ type Store interface {
 	Delete(ctx context.Context, id uuid.UUID) (int64, error)
 	ListPermissionIDs(ctx context.Context, roleID uuid.UUID) ([]uuid.UUID, error)
 	ListActivePermissionIDs(ctx context.Context) ([]uuid.UUID, error)
+	ListPermissionCodesByIDs(ctx context.Context, ids []uuid.UUID) ([]string, error)
 	SetPermissions(ctx context.Context, roleID uuid.UUID, permissionIDs []uuid.UUID) error
 }
 
@@ -85,7 +86,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (DTO, error) {
 		Status:      status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeConflict) {
+		if apperr.HasCode(err, apperr.CodeConflict) {
 			return DTO{}, errAlreadyExists()
 		}
 		return DTO{}, err
@@ -102,7 +103,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -120,7 +121,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 		Status:      req.Status,
 	})
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return DTO{}, errNotFound()
 		}
 		return DTO{}, err
@@ -132,7 +133,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req UpdateRequest) (
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return errNotFound()
 		}
 		return err
@@ -156,7 +157,7 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 func (s *Service) GetPermissions(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return nil, errNotFound()
 		}
 		return nil, err
@@ -181,22 +182,17 @@ func (s *Service) SetPermissionsForActor(ctx context.Context, actorID, id uuid.U
 			return err
 		}
 		if !slices.Contains(callerCodes, "*") {
-			lookup, ok := s.repo.(interface {
-				ListPermissionCodesByIDs(context.Context, []uuid.UUID) ([]string, error)
-			})
-			if ok {
-				targetCodes, lookupErr := lookup.ListPermissionCodesByIDs(ctx, permissionIDs)
-				if lookupErr != nil {
-					return lookupErr
-				}
-				allowed := make(map[string]struct{}, len(callerCodes))
-				for _, code := range callerCodes {
-					allowed[code] = struct{}{}
-				}
-				for _, code := range targetCodes {
-					if _, exists := allowed[code]; !exists {
-						return errPrivilegeEscalation()
-					}
+			targetCodes, lookupErr := s.repo.ListPermissionCodesByIDs(ctx, permissionIDs)
+			if lookupErr != nil {
+				return lookupErr
+			}
+			allowed := make(map[string]struct{}, len(callerCodes))
+			for _, code := range callerCodes {
+				allowed[code] = struct{}{}
+			}
+			for _, code := range targetCodes {
+				if _, exists := allowed[code]; !exists {
+					return errPrivilegeEscalation()
 				}
 			}
 		}

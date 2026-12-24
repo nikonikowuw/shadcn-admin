@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ChevronsUpDown,
@@ -9,7 +10,6 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getDisplayNameInitials } from '@/lib/utils'
-import useDialogState from '@/hooks/use-dialog-state'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   DropdownMenu,
@@ -40,7 +40,7 @@ type NavUserProps = {
 export function NavUser({ user }: NavUserProps) {
   const { t } = useTranslation()
   const { isMobile } = useSidebar()
-  const [open, setOpen] = useDialogState()
+  const [open, setOpen] = useState(false)
   const initials = getDisplayNameInitials(user.name)
 
   return (
@@ -126,7 +126,7 @@ export function NavUser({ user }: NavUserProps) {
         </SidebarMenuItem>
       </SidebarMenu>
 
-      <SignOutDialog open={!!open} onOpenChange={setOpen} />
+      <SignOutDialog open={open} onOpenChange={setOpen} />
     </>
   )
 }

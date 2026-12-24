@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tianshu/server/internal/platform/httpx"
 )
 
 // OperationLogDTO represents a persisted administrative write operation record.
@@ -28,11 +30,7 @@ type OperationLogDTO struct {
 }
 
 // PaginationMeta summarizes offset pagination counts for list endpoints.
-type PaginationMeta struct {
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-}
+type PaginationMeta = httpx.PaginationMeta
 
 // OperationLogListResponse is the paginated response for operation logs.
 type OperationLogListResponse struct {

@@ -15,13 +15,11 @@ import (
 // Store defines the persistence contract required by Service.
 type Store interface {
 	ListConfigs(ctx context.Context, group, search string) ([]ConfigDTO, error)
-	ListConfigGroups(ctx context.Context) ([]string, error)
 	ListPublicConfigs(ctx context.Context) ([]PublicConfigDTO, error)
 	GetConfigByID(ctx context.Context, id uuid.UUID) (ConfigDTO, error)
 	GetConfigByKey(ctx context.Context, key string) (ConfigDTO, error)
 	CreateConfig(ctx context.Context, arg *sysconfigdb.CreateConfigParams) (ConfigDTO, error)
 	UpdateConfig(ctx context.Context, arg *sysconfigdb.UpdateConfigParams) (ConfigDTO, error)
-	DeleteConfig(ctx context.Context, id uuid.UUID) (int64, error)
 
 	ListDictTypes(ctx context.Context, search, status string) ([]DictTypeDTO, error)
 	GetDictTypeByID(ctx context.Context, id uuid.UUID) (DictTypeDTO, error)
@@ -35,6 +33,7 @@ type Store interface {
 	CreateDictItem(ctx context.Context, arg *sysconfigdb.CreateDictItemParams) (DictItemDTO, error)
 	UpdateDictItem(ctx context.Context, arg *sysconfigdb.UpdateDictItemParams) (DictItemDTO, error)
 	DeleteDictItem(ctx context.Context, id uuid.UUID) (int64, error)
+	WithConfigLock(ctx context.Context, fn func(s Store) error) error
 }
 
 // SiteLogoMeta holds safe metadata for the active custom site logo without opening its byte stream.
@@ -115,21 +114,10 @@ func (s *Service) LookupConfigKeyByID(ctx context.Context, id uuid.UUID) (string
 func (s *Service) GetConfigByKey(ctx context.Context, key string) (ConfigDTO, error) {
 	item, err := s.repo.GetConfigByKey(ctx, keyTrimLower(key))
 	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
+		if apperr.HasCode(err, apperr.CodeNotFound) {
 			return ConfigDTO{}, errConfigNotFound()
 		}
 		return ConfigDTO{}, err
 	}
 	return item, nil
-}
-
-type configLocker interface {
-	WithConfigLock(ctx context.Context, fn func(s Store) error) error
-}
-
-func (s *Service) withConfigLock(ctx context.Context, fn func(store Store) error) error {
-	if locker, ok := s.repo.(configLocker); ok {
-		return locker.WithConfigLock(ctx, fn)
-	}
-	return fn(s.repo)
 }

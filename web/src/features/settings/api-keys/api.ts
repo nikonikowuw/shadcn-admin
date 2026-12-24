@@ -13,13 +13,13 @@ export interface APIKeyItem {
   updated_at: string
 }
 
-export interface CreateAPIKeyRequest {
+interface CreateAPIKeyRequest {
   name: string
   scopes: string[]
   expires_in_days?: number
 }
 
-export interface CreateAPIKeyResponse extends APIKeyItem {
+interface CreateAPIKeyResponse extends APIKeyItem {
   raw_key: string
 }
 

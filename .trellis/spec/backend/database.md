@@ -1,6 +1,6 @@
 # 数据库与持久化规范
 
-> 状态：数据库基建已落地；迁移文件由 `server/migrations/` 统一管理，`sqlc` 按模块/平台包强类型生成，动态查询使用 `pgx.NamedArgs`。
+> 状态：数据库基建已落地；迁移文件由 `server/migrations/` 统一管理，`sqlc` 按业务模块强类型生成（关闭 `emit_interface`，直接使用 `*<domain>db.Queries`），少量固定 SQL 的平台包与动态查询分别直连 `pgxpool.Pool` / `pgx.NamedArgs`。
 
 ## 1. 数据库引擎与迁移
 
@@ -10,7 +10,7 @@
 
 ## 2. 静态查询与动态查询分工
 
-- **静态查询（默认首选，覆盖 80%+ 场景）**：使用 **`sqlc`** 按业务模块分别生成强类型 **`pgx/v5`** 代码——各模块自有 `server/internal/modules/<domain>/queries.sql`，生成至嵌套内部包 `server/internal/modules/<domain>/internal/<domain>db/`，由 Go 编译器物理阻断跨模块直接调用其他模块的 SQL 查询，同时全部模块在 `sqlc.yaml` 中共享唯一 Schema 真源 `server/migrations/`。
+- **静态查询（默认首选，覆盖 80%+ 场景）**：使用 **`sqlc`** 按业务模块分别生成强类型 **`pgx/v5`** 代码——各模块自有 `server/internal/modules/<domain>/queries.sql`，生成至嵌套内部包 `server/internal/modules/<domain>/internal/<domain>db/`，由 Go 编译器物理阻断跨模块直接调用其他模块的 SQL 查询，同时全部模块在 `sqlc.yaml` 中共享唯一 Schema 真源 `server/migrations/` 与 YAML anchor `&pg_overrides`，并关闭 `emit_interface`（直接使用 `*<domain>db.Queries`）。仅含极少量固定 SQL 的平台包（`metrics`、`middleware`）直接经 `pgxpool.Pool` 执行包内 SQL 常量，不单独维护 `sqlc` target。
 - **动态查询（多条件筛选、动态排序、可选分页）**：使用 **`pgx/v5` 原生 `pgx.NamedArgs`** + `server/internal/platform/database` 内极薄条件构建辅助，共用同一 `pgxpool.Pool` / `pgx.Tx` 连接。
 - **SQL 注入红线**：凡允许客户端指定排序字段（`sort_by`）或方向的动态查询，后端必须通过静态白名单 `map` 映射列名与排序方向，严禁将用户输入直接拼入 `ORDER BY` 或标识符位置。
 - **排序能力的性能边界**：静态白名单定义允许的排序字段，不代表所有列表列都应默认开放排序。对可能增长且采用服务端分页的列表，须按实际过滤条件与排序组合审查每个排序字段：应有兼容索引，或在代表性数据规模下通过 `EXPLAIN (ANALYZE, BUFFERS)` 验证执行成本可接受。仅对数据量有严格上限的列表，可接受无索引排序；不得为了让每列可排序而机械增加索引。

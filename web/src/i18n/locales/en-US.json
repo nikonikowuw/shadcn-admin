@@ -52,6 +52,7 @@
     "empty": "No results found.",
     "theme": {
       "heading": "Theme",
+      "toggle": "Toggle theme",
       "light": "Light",
       "dark": "Dark",
       "system": "System"

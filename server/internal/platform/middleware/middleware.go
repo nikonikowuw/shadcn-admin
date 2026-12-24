@@ -21,6 +21,7 @@ import (
 	"tianshu/server/internal/platform/i18n"
 	"tianshu/server/internal/platform/logger"
 	"tianshu/server/internal/platform/metrics"
+	"tianshu/server/internal/platform/periodic"
 )
 
 // HeaderRequestID is the standard HTTP header used to propagate request IDs.
@@ -362,20 +363,12 @@ func (b *memoryBackend) evictStaleLocked(cutoff time.Time) int {
 }
 
 func (b *memoryBackend) cleanupLoop(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			cutoff := time.Now().Add(-memoryVisitorIdleTTL)
-			b.mu.Lock()
-			b.evictStaleLocked(cutoff)
-			b.mu.Unlock()
-		}
-	}
+	periodic.RunEvery(ctx, time.Minute, func(context.Context) {
+		cutoff := time.Now().Add(-memoryVisitorIdleTTL)
+		b.mu.Lock()
+		b.evictStaleLocked(cutoff)
+		b.mu.Unlock()
+	})
 }
 
 // RateLimiter enforces per-IP token bucket limits with the configured backend.
@@ -404,16 +397,9 @@ func NewRateLimiter(ctx context.Context, rps float64, burst int, resolver *IPRes
 // enforces one global per-IP limit. Backend errors fail open (request allowed) and
 // are logged, so a database hiccup degrades rate limiting instead of the whole API.
 func NewPGSharedRateLimiter(ctx context.Context, pool *pgxpool.Pool, rps float64, burst int, resolver *IPResolver, log *slog.Logger) *RateLimiter {
-	if log == nil {
-		log = slog.Default()
-	}
-	backend := newPGTokenBucketBackend(pool, rps, burst, log)
-	go backend.cleanupLoop(ctx)
-	return &RateLimiter{
-		resolver: resolver,
-		backend:  backend,
-		log:      log,
-	}
+	rl := NewPGSharedRateLimiterWithoutCleanup(pool, rps, burst, resolver, log)
+	go rl.backend.(*pgTokenBucketBackend).cleanupLoop(ctx) //nolint:errcheck // type guaranteed by NewPGSharedRateLimiterWithoutCleanup
+	return rl
 }
 
 // NewPGSharedRateLimiterWithoutCleanup shares the PostgreSQL token bucket table

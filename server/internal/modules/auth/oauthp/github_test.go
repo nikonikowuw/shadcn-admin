@@ -149,9 +149,8 @@ func TestGitHubProviderUnverifiedPublicProfileEmail(t *testing.T) {
 	}
 }
 
-func TestRegistryBuildUnsupportedType(t *testing.T) {
-	reg := DefaultRegistry()
-	if _, err := reg.Build(context.Background(), &ProviderConfig{Type: "unknown"}); err == nil {
+func TestNewProviderUnsupportedType(t *testing.T) {
+	if _, err := NewProvider(context.Background(), &ProviderConfig{Type: "unknown"}); err == nil {
 		t.Fatal("expected error for unsupported provider type")
 	}
 }

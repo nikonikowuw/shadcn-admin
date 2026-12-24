@@ -57,7 +57,7 @@ export function PasswordInput({
         variant='ghost'
         disabled={disabled}
         aria-pressed={showPassword}
-        className='absolute inset-e-1 top-1/2 size-9 -translate-y-1/2 touch-manipulation rounded-md text-muted-foreground transition-colors hover:text-foreground sm:inset-e-1.5 sm:size-7'
+        className='absolute inset-e-1 top-1/2 size-9 -translate-y-1/2 touch-manipulation rounded-md text-muted-foreground transition-colors after:absolute after:-inset-1 after:content-[""] hover:text-foreground sm:inset-e-1.5 sm:size-7 sm:after:hidden'
         onClick={() => setShowPassword((prev) => !prev)}
       >
         {showPassword ? (

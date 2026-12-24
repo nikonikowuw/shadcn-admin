@@ -1,4 +1,5 @@
 import { apiRequest, downloadApiFile, type ApiUser } from '@/lib/api-client'
+import type { BatchResultResponse } from '@/features/system/api'
 
 export type FileCategory =
   | 'avatar'
@@ -6,7 +7,7 @@ export type FileCategory =
   | 'import'
   | 'export'
   | 'attachment'
-export type UploadFileCategory = 'attachment'
+type UploadFileCategory = 'attachment'
 export type FileVisibility = 'private' | 'authenticated'
 
 export interface StoredFileDTO {
@@ -29,7 +30,7 @@ export interface StoredFileDTO {
   updated_at: string
 }
 
-export interface FileListResponse {
+interface FileListResponse {
   items: StoredFileDTO[]
   pagination: {
     total: number
@@ -41,7 +42,7 @@ export interface FileListResponse {
 export type FileSortBy = 'created_at'
 export type FileSortOrder = 'asc' | 'desc'
 
-export interface FileListParams {
+interface FileListParams {
   scope?: 'mine' | 'all'
   category?: FileCategory | ''
   search?: string
@@ -87,10 +88,6 @@ export function deleteFile(id: string): Promise<void> {
   return apiRequest<void>(`/files/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
-}
-
-export interface BatchResultResponse {
-  affected: number
 }
 
 export function batchDeleteFiles(ids: string[]): Promise<BatchResultResponse> {

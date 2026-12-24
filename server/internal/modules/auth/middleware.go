@@ -71,9 +71,10 @@ func AuthenticateWithActiveCheck(
 	}
 }
 
-// PermissionChecker verifies whether a user holds a given permission code.
+// PermissionChecker verifies whether a user holds given permission codes.
 type PermissionChecker interface {
-	HasPermission(ctx context.Context, userID uuid.UUID, code string) (bool, error)
+	security.PermissionChecker
+	HasAnyPermission(ctx context.Context, userID uuid.UUID, codes ...string) (bool, error)
 }
 
 // RequirePermission enforces that the authenticated principal holds the specified permission code.
@@ -108,33 +109,16 @@ func RequireAnyPermission(checker PermissionChecker, res *httpx.Responder, codes
 				res.WriteError(w, r, apperr.Unauthorized(apperr.CodeUnauthorized, "authentication required"))
 				return
 			}
-			if anyChecker, ok := checker.(interface {
-				HasAnyPermission(ctx context.Context, userID uuid.UUID, codes ...string) (bool, error)
-			}); ok {
-				allowed, err := anyChecker.HasAnyPermission(r.Context(), principal.UserID, codes...)
-				if err != nil {
-					res.WriteError(w, r, err)
-					return
-				}
-				if allowed {
-					next.ServeHTTP(w, r)
-					return
-				}
+			allowed, err := checker.HasAnyPermission(r.Context(), principal.UserID, codes...)
+			if err != nil {
+				res.WriteError(w, r, err)
+				return
+			}
+			if !allowed {
 				res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "insufficient permissions"))
 				return
 			}
-			for _, code := range codes {
-				allowed, err := checker.HasPermission(r.Context(), principal.UserID, code)
-				if err != nil {
-					res.WriteError(w, r, err)
-					return
-				}
-				if allowed {
-					next.ServeHTTP(w, r)
-					return
-				}
-			}
-			res.WriteError(w, r, apperr.Forbidden(apperr.CodeForbidden, "insufficient permissions"))
+			next.ServeHTTP(w, r)
 		})
 	}
 }

@@ -16,6 +16,7 @@ import (
 const (
 	pgCodeUniqueViolation     = "23505"
 	pgCodeForeignKeyViolation = "23503"
+	pgCodeRestrictViolation   = "23001"
 
 	// "PERM" transaction-scoped advisory lock key serializing permission hierarchy mutations
 	// without locking every row in the permissions table.
@@ -177,7 +178,7 @@ func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
 	n, err := r.queries.DeletePermission(ctx, id)
 	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == pgCodeForeignKeyViolation {
+		if errors.As(err, &pgErr) && (pgErr.Code == pgCodeRestrictViolation || pgErr.Code == pgCodeForeignKeyViolation) {
 			return errHasChildren()
 		}
 		return database.MapError(err)

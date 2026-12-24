@@ -48,7 +48,7 @@ export interface AsyncTaskListResponse {
 export type AsyncTaskSortBy = 'created_at'
 export type AsyncTaskSortOrder = 'asc' | 'desc'
 
-export interface AsyncTaskListParams {
+interface AsyncTaskListParams {
   scope?: 'mine' | 'all'
   status?: AsyncTaskStatus | ''
   task_type?: string
@@ -73,7 +73,7 @@ export interface AsyncTaskEvent {
   updated_at: string
 }
 
-export interface AuditLogExportRequest {
+interface AuditLogExportRequest {
   search?: string
   module?: string
   method?: string
@@ -96,10 +96,6 @@ export function listTasks(
   if (params.limit) sp.set('limit', String(params.limit))
   const qs = sp.toString()
   return apiRequest<AsyncTaskListResponse>(`/tasks${qs ? `?${qs}` : ''}`)
-}
-
-export function getTask(id: string): Promise<AsyncTaskDTO> {
-  return apiRequest<AsyncTaskDTO>(`/tasks/${encodeURIComponent(id)}`)
 }
 
 export function cancelTask(id: string): Promise<AsyncTaskDTO> {

@@ -199,7 +199,7 @@ func (m *OAuthManager) loadSnapshot(ctx context.Context) (enabled bool, provider
 				delete(merged, key)
 				continue
 			}
-			adapter, buildErr := m.registry.Build(ctx, &oauthp.ProviderConfig{
+			adapter, buildErr := m.buildProvider(ctx, &oauthp.ProviderConfig{
 				Name:         key,
 				Type:         row.Type,
 				DisplayName:  row.DisplayName,

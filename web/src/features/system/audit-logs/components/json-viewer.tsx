@@ -15,95 +15,6 @@ interface JsonViewerProps {
   title: string
 }
 
-function renderJsonValue(value: unknown, depth = 0): React.ReactNode {
-  if (value === null) {
-    return <span className='text-purple-600 dark:text-purple-400'>null</span>
-  }
-  if (typeof value === 'boolean') {
-    return (
-      <span className='text-purple-600 dark:text-purple-400'>
-        {String(value)}
-      </span>
-    )
-  }
-  if (typeof value === 'number') {
-    return <span className='text-amber-600 dark:text-amber-400'>{value}</span>
-  }
-  if (typeof value === 'string') {
-    if (value === '[REDACTED]') {
-      return (
-        <span className='rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300'>
-          [REDACTED]
-        </span>
-      )
-    }
-    // Use JSON.stringify so embedded quotes, backslashes, and newlines match raw JSON output.
-    return (
-      <span className='text-emerald-600 dark:text-emerald-400'>
-        {JSON.stringify(value)}
-      </span>
-    )
-  }
-
-  const indent = '  '.repeat(depth)
-  const childIndent = '  '.repeat(depth + 1)
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return <span className='text-muted-foreground'>[]</span>
-    }
-    return (
-      <>
-        <span className='text-muted-foreground'>[</span>
-        {'\n'}
-        {value.map((item, idx) => (
-          <span key={idx}>
-            {childIndent}
-            {renderJsonValue(item, depth + 1)}
-            {idx < value.length - 1 ? (
-              <span className='text-muted-foreground'>,</span>
-            ) : null}
-            {'\n'}
-          </span>
-        ))}
-        {indent}
-        <span className='text-muted-foreground'>]</span>
-      </>
-    )
-  }
-
-  if (typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-    if (entries.length === 0) {
-      return <span className='text-muted-foreground'>{'{}'}</span>
-    }
-    return (
-      <>
-        <span className='text-muted-foreground'>{'{'}</span>
-        {'\n'}
-        {entries.map(([k, v], idx) => (
-          <span key={k}>
-            {childIndent}
-            <span className='text-sky-600 dark:text-sky-400'>
-              {JSON.stringify(k)}
-            </span>
-            <span className='text-muted-foreground'>: </span>
-            {renderJsonValue(v, depth + 1)}
-            {idx < entries.length - 1 ? (
-              <span className='text-muted-foreground'>,</span>
-            ) : null}
-            {'\n'}
-          </span>
-        ))}
-        {indent}
-        <span className='text-muted-foreground'>{'}'}</span>
-      </>
-    )
-  }
-
-  return <span>{String(value)}</span>
-}
-
 export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<'pretty' | 'raw'>('pretty')
@@ -124,34 +35,20 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
     }
   }, [])
 
-  const { trimmed, parsed, isJson, formatted, prettyNode } = useMemo(() => {
+  const { trimmed, isJson, formatted } = useMemo(() => {
     const nextTrimmed = raw.trim()
     if (!nextTrimmed) {
-      return {
-        trimmed: '',
-        parsed: undefined as unknown,
-        isJson: false,
-        formatted: '',
-        prettyNode: null as React.ReactNode,
-      }
+      return { trimmed: '', isJson: false, formatted: '' }
     }
     try {
-      const nextParsed: unknown = JSON.parse(nextTrimmed)
+      const parsed: unknown = JSON.parse(nextTrimmed)
       return {
         trimmed: nextTrimmed,
-        parsed: nextParsed,
         isJson: true,
-        formatted: JSON.stringify(nextParsed, null, 2),
-        prettyNode: renderJsonValue(nextParsed),
+        formatted: JSON.stringify(parsed, null, 2),
       }
     } catch {
-      return {
-        trimmed: nextTrimmed,
-        parsed: undefined as unknown,
-        isJson: false,
-        formatted: nextTrimmed,
-        prettyNode: null as React.ReactNode,
-      }
+      return { trimmed: nextTrimmed, isJson: false, formatted: nextTrimmed }
     }
   }, [raw])
 
@@ -251,9 +148,7 @@ export function JsonViewer({ raw, emptyText, title }: JsonViewerProps) {
         </div>
       ) : (
         <pre className='max-h-96 overflow-auto rounded-lg bg-muted/40 p-4 font-mono text-[13px] leading-6 break-all whitespace-pre-wrap'>
-          {isJson && mode === 'pretty' && parsed !== undefined
-            ? prettyNode
-            : trimmed}
+          {isJson && mode === 'pretty' ? formatted : trimmed}
         </pre>
       )}
     </div>

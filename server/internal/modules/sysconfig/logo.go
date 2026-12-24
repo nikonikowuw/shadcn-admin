@@ -25,7 +25,7 @@ func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filenam
 	}
 
 	var prevFileID uuid.UUID
-	txErr := s.withConfigLock(ctx, func(store Store) error {
+	txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
 		switch {
 		case getErr == nil:
@@ -41,7 +41,7 @@ func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filenam
 				IsPublic:    false,
 			})
 			return updateErr
-		case isAppErrCode(getErr, apperr.CodeNotFound):
+		case apperr.HasCode(getErr, apperr.CodeNotFound):
 			id, idErr := uuid.NewV7()
 			if idErr != nil {
 				return apperr.Internal(idErr)
@@ -76,10 +76,10 @@ func (s *Service) UploadSiteLogo(ctx context.Context, actorID uuid.UUID, filenam
 // soft-deletes the previously active logo file, and invalidates the public config cache.
 func (s *Service) DeleteSiteLogo(ctx context.Context) (SiteLogoResponse, error) {
 	var prevFileID uuid.UUID
-	txErr := s.withConfigLock(ctx, func(store Store) error {
+	txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		existing, getErr := store.GetConfigByKey(ctx, KeySiteLogoFileID)
 		if getErr != nil {
-			if isAppErrCode(getErr, apperr.CodeNotFound) {
+			if apperr.HasCode(getErr, apperr.CodeNotFound) {
 				return nil
 			}
 			return getErr
@@ -129,7 +129,7 @@ func (s *Service) activeLogoFileID(ctx context.Context) (uuid.UUID, error) {
 }
 
 func mapLogoNotFound(err error) error {
-	if isAppErrCode(err, "FILE_NOT_FOUND") || isAppErrCode(err, apperr.CodeNotFound) {
+	if apperr.HasCode(err, "FILE_NOT_FOUND") || apperr.HasCode(err, apperr.CodeNotFound) {
 		return errSiteLogoNotFound()
 	}
 	return err

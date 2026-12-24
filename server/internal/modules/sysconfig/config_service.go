@@ -64,11 +64,6 @@ func (s *Service) ListConfigs(ctx context.Context, group, search string) ([]Conf
 	return s.repo.ListConfigs(ctx, keyTrimLower(group), strings.TrimSpace(search))
 }
 
-// ListConfigGroups returns all distinct parameter group names.
-func (s *Service) ListConfigGroups(ctx context.Context) ([]string, error) {
-	return s.repo.ListConfigGroups(ctx)
-}
-
 // CreateConfig validates and creates a new dynamic parameter.
 func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (ConfigDTO, error) {
 	key := strings.TrimSpace(req.Key)
@@ -102,7 +97,7 @@ func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (C
 	}
 
 	var item ConfigDTO
-	if txErr := s.withConfigLock(ctx, func(store Store) error {
+	if txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		if crossErr := validateConfigCrossFields(ctx, store, key, normalizedValue); crossErr != nil {
 			return crossErr
 		}
@@ -117,7 +112,7 @@ func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (C
 			IsSystem:    isKnownPolicyKey(normKey),
 		})
 		if createErr != nil {
-			if isAppErrCode(createErr, apperr.CodeConflict) {
+			if apperr.HasCode(createErr, apperr.CodeConflict) {
 				return errConfigAlreadyExists()
 			}
 			return createErr
@@ -135,10 +130,10 @@ func (s *Service) CreateConfig(ctx context.Context, req *CreateConfigRequest) (C
 // Omitted pointer fields (Description, IsPublic) preserve their existing values.
 func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req *UpdateConfigRequest) (ConfigDTO, error) {
 	var updated ConfigDTO
-	if txErr := s.withConfigLock(ctx, func(store Store) error {
+	if txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		existing, err := store.GetConfigByID(ctx, id)
 		if err != nil {
-			if isAppErrCode(err, apperr.CodeNotFound) {
+			if apperr.HasCode(err, apperr.CodeNotFound) {
 				return errConfigNotFound()
 			}
 			return err
@@ -189,7 +184,7 @@ func (s *Service) UpdateConfig(ctx context.Context, id uuid.UUID, req *UpdateCon
 			IsPublic:    isPublic,
 		})
 		if err != nil {
-			if isAppErrCode(err, apperr.CodeNotFound) {
+			if apperr.HasCode(err, apperr.CodeNotFound) {
 				// Distinguish concurrent deletion from a concurrent is_system guard rejection.
 				if current, getErr := store.GetConfigByID(ctx, id); getErr == nil && current.IsSystem && current.ValueType != valueType {
 					return errConfigSystemImmutable()
@@ -263,7 +258,7 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 	}
 
 	var results []ConfigDTO
-	if txErr := s.withConfigLock(ctx, func(store Store) error {
+	if txErr := s.repo.WithConfigLock(ctx, func(store Store) error {
 		results = make([]ConfigDTO, 0, len(prepared))
 		for _, item := range prepared {
 			existing, getErr := store.GetConfigByKey(ctx, item.key)
@@ -296,7 +291,7 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 					return updateErr
 				}
 				results = append(results, updated)
-			case isAppErrCode(getErr, apperr.CodeNotFound):
+			case apperr.HasCode(getErr, apperr.CodeNotFound):
 				if !isKnownPolicyKey(item.normKey) {
 					return errConfigNotFound()
 				}
@@ -323,7 +318,7 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 					IsSystem:    true,
 				})
 				if createErr != nil {
-					if isAppErrCode(createErr, apperr.CodeConflict) {
+					if apperr.HasCode(createErr, apperr.CodeConflict) {
 						return errConfigAlreadyExists()
 					}
 					return createErr
@@ -348,33 +343,6 @@ func (s *Service) BatchUpsertConfigs(ctx context.Context, req *BatchUpsertConfig
 
 	s.invalidateCache()
 	return results, nil
-}
-
-// DeleteConfig deletes a non-system parameter.
-func (s *Service) DeleteConfig(ctx context.Context, id uuid.UUID) error {
-	existing, err := s.repo.GetConfigByID(ctx, id)
-	if err != nil {
-		if isAppErrCode(err, apperr.CodeNotFound) {
-			return errConfigNotFound()
-		}
-		return err
-	}
-	if existing.IsSystem {
-		return errConfigSystemImmutable()
-	}
-	n, err := s.repo.DeleteConfig(ctx, id)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		// Distinguish concurrent deletion from a concurrent is_system flip.
-		if current, getErr := s.repo.GetConfigByID(ctx, id); getErr == nil && current.IsSystem {
-			return errConfigSystemImmutable()
-		}
-		return errConfigNotFound()
-	}
-	s.invalidateCache()
-	return nil
 }
 
 func validateKnownConfigValue(key, valueType, normalizedValue string) (string, error) {
@@ -424,7 +392,7 @@ func validateConfigCrossFields(ctx context.Context, store Store, key, normalized
 	readPeerInt64 := func(peerKey string) (int64, bool, error) {
 		item, getErr := store.GetConfigByKey(ctx, peerKey)
 		if getErr != nil {
-			if isAppErrCode(getErr, apperr.CodeNotFound) {
+			if apperr.HasCode(getErr, apperr.CodeNotFound) {
 				return 0, false, nil
 			}
 			return 0, false, getErr

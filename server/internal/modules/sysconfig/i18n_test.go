@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/platform/i18n"
 )
 
 func TestLocaleBundlesCoverSysconfigErrorCodes(t *testing.T) {
-	bundles, err := LocaleBundles()
+	bundles, err := modules.LocaleBundles("sysconfig")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}

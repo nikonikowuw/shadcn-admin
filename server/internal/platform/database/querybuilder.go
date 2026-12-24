@@ -56,31 +56,13 @@ func (b *WhereBuilder) Args() pgx.NamedArgs {
 	return b.args
 }
 
-// ResolveOrderBy maps untrusted client sort inputs through a static allowlist to prevent SQL injection.
-func ResolveOrderBy(sortBy, sortDir string, allowlist map[string]string, defaultExpr string) string {
-	col, ok := allowlist[strings.ToLower(strings.TrimSpace(sortBy))]
-	if !ok || col == "" {
-		return defaultExpr
-	}
-
-	dir := "DESC"
-	if strings.EqualFold(strings.TrimSpace(sortDir), "asc") {
-		dir = "ASC"
-	}
-	return col + " " + dir
-}
-
 // NormalizePagination enforces positive page numbers and bounds pageSize within [1, MaxPageSize].
 func NormalizePagination(page, pageSize int) (normPage, normSize, offset int) {
-	if page < 1 {
-		page = 1
-	}
+	page = max(page, 1)
 	if pageSize < 1 {
 		pageSize = DefaultPageSize
 	}
-	if pageSize > MaxPageSize {
-		pageSize = MaxPageSize
-	}
+	pageSize = min(pageSize, MaxPageSize)
 	return page, pageSize, (page - 1) * pageSize
 }
 

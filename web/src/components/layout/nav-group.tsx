@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -34,29 +34,81 @@ import {
   type NavGroup as NavGroupProps,
 } from './types'
 
-export function NavGroup({ title, items }: NavGroupProps) {
+function readGroupOpen(storageKey?: string): boolean {
+  if (!storageKey) return true
+  try {
+    return window.localStorage.getItem(storageKey) !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function NavGroup({
+  title,
+  items,
+  collapsible = false,
+  storageKey,
+}: NavGroupProps) {
   const { t } = useTranslation()
   const { state, isMobile } = useSidebar()
   const href = useLocation({ select: (location) => location.href })
+  const [open, setOpen] = useState(() => readGroupOpen(storageKey))
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!storageKey) return
+    try {
+      window.localStorage.setItem(storageKey, next ? '1' : '0')
+    } catch {
+      // Ignore storage errors (private browsing / restricted iframes).
+    }
+  }
+
+  const menu = (
+    <SidebarMenu>
+      {items.map((item) => {
+        const key = `${item.title}-${item.url}`
+
+        if (!item.items)
+          return <SidebarMenuLink key={key} item={item} href={href} />
+
+        if (state === 'collapsed' && !isMobile)
+          return (
+            <SidebarMenuCollapsedDropdown key={key} item={item} href={href} />
+          )
+
+        return <SidebarMenuCollapsible key={key} item={item} href={href} />
+      })}
+    </SidebarMenu>
+  )
+
+  if (!collapsible || (state === 'collapsed' && !isMobile)) {
+    return (
+      <SidebarGroup>
+        <SidebarGroupLabel>{t(title)}</SidebarGroupLabel>
+        {menu}
+      </SidebarGroup>
+    )
+  }
+
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>{t(title)}</SidebarGroupLabel>
-      <SidebarMenu>
-        {items.map((item) => {
-          const key = `${item.title}-${item.url}`
-
-          if (!item.items)
-            return <SidebarMenuLink key={key} item={item} href={href} />
-
-          if (state === 'collapsed' && !isMobile)
-            return (
-              <SidebarMenuCollapsedDropdown key={key} item={item} href={href} />
-            )
-
-          return <SidebarMenuCollapsible key={key} item={item} href={href} />
-        })}
-      </SidebarMenu>
-    </SidebarGroup>
+    <Collapsible
+      open={open}
+      onOpenChange={handleOpenChange}
+      className='group/nav-group'
+    >
+      <SidebarGroup>
+        <SidebarGroupLabel asChild>
+          <CollapsibleTrigger className='w-full cursor-pointer justify-between hover:text-sidebar-foreground'>
+            <span>{t(title)}</span>
+            <ChevronRight className='size-3.5 transition-transform duration-200 group-data-[state=open]/nav-group:rotate-90 rtl:rotate-180' />
+          </CollapsibleTrigger>
+        </SidebarGroupLabel>
+        <CollapsibleContent className='CollapsibleContent'>
+          {menu}
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
   )
 }
 

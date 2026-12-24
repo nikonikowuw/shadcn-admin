@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type { PermissionNode } from '../api'
-import { PermissionFormDialog } from './components/permission-dialog'
+import { PermissionFormSheet } from './components/permission-sheet'
 import { SystemPermissionsPage } from './index'
 
 const {
@@ -152,7 +152,7 @@ function createTestQueryClient() {
   })
 }
 
-describe('PermissionFormDialog', () => {
+describe('PermissionFormSheet', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await setAppLocale('en-US')
@@ -161,7 +161,7 @@ describe('PermissionFormDialog', () => {
   it('validates code, name, and integer sort order, selects icon, updates title with parent, and submits normalized payload', async () => {
     const onCreate = vi.fn()
     const screen = await render(
-      <PermissionFormDialog
+      <PermissionFormSheet
         open
         onOpenChange={vi.fn()}
         editing={null}
@@ -203,8 +203,27 @@ describe('PermissionFormDialog', () => {
       .toBeInTheDocument()
     expect(onCreate).not.toHaveBeenCalled()
 
-    // Changing parent updates dialog title dynamically
+    // Changing parent updates dialog title dynamically; picker supports collapse, search, and breadcrumb display
     await userEvent.click(screen.getByLabelText('Parent Node'))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Collapse System Management' })
+    )
+    await expect
+      .element(screen.getByRole('option', { name: /Audit Logs/i }))
+      .not.toBeInTheDocument()
+    await userEvent.fill(
+      screen.getByPlaceholder('Search by name, code, or path...'),
+      'audit'
+    )
+    await expect
+      .element(screen.getByRole('option', { name: /Audit Logs/i }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByRole('option', { name: /Reports \(reports\)/i }))
+      .not.toBeInTheDocument()
+    await userEvent.clear(
+      screen.getByPlaceholder('Search by name, code, or path...')
+    )
     await userEvent.click(
       screen.getByRole('option', { name: /Reports \(reports\)/i })
     )
@@ -239,7 +258,7 @@ describe('PermissionFormDialog', () => {
   it('shows read-only code, locks status for system permissions, disables actions while pending, and localizes zh-CN labels', async () => {
     await setAppLocale('zh-CN')
     const screen = await render(
-      <PermissionFormDialog
+      <PermissionFormSheet
         open
         onOpenChange={vi.fn()}
         editing={sampleTree[0]}
@@ -281,7 +300,7 @@ describe('PermissionFormDialog', () => {
 
   it('disables submit and cancel buttons with saving feedback while pending', async () => {
     const screen = await render(
-      <PermissionFormDialog
+      <PermissionFormSheet
         open
         onOpenChange={vi.fn()}
         editing={null}
@@ -416,7 +435,7 @@ describe('SystemPermissionsPage', () => {
       .toBeInTheDocument()
 
     // Filter by type=button keeps ancestor Reports + leaf Export Reports only
-    await userEvent.click(screen.getByLabelText('Type', { exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: 'Type' }))
     await userEvent.click(screen.getByRole('option', { name: 'Button' }))
     await expect
       .element(screen.getByText('Export Reports', { exact: true }))
@@ -424,6 +443,16 @@ describe('SystemPermissionsPage', () => {
     await expect
       .element(screen.getByText('System Management', { exact: true }))
       .not.toBeInTheDocument()
+
+    // Multi-select type=menu brings System Management back
+    await userEvent.click(screen.getByRole('option', { name: 'Menu' }))
+    await expect
+      .element(screen.getByText('System Management', { exact: true }))
+      .toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Export Reports', { exact: true }))
+      .toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
   })
 
   it('supports expand/collapse, protects system/parent nodes, creates child, edits to root, and deletes leaf nodes', async () => {

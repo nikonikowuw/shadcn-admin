@@ -195,20 +195,6 @@ func (q *Queries) CreateDictType(ctx context.Context, arg CreateDictTypeParams) 
 	return i, err
 }
 
-const deleteConfig = `-- name: DeleteConfig :execrows
-DELETE FROM sys_configs
-WHERE id = $1
-  AND is_system = FALSE
-`
-
-func (q *Queries) DeleteConfig(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteConfig, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteDictItem = `-- name: DeleteDictItem :execrows
 DELETE FROM dict_items
 WHERE id = $1
@@ -399,32 +385,6 @@ func (q *Queries) GetDictTypeByID(ctx context.Context, id uuid.UUID) (DictType, 
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const listConfigGroups = `-- name: ListConfigGroups :many
-SELECT DISTINCT group_name
-FROM sys_configs
-ORDER BY group_name ASC
-`
-
-func (q *Queries) ListConfigGroups(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listConfigGroups)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var group_name string
-		if err := rows.Scan(&group_name); err != nil {
-			return nil, err
-		}
-		items = append(items, group_name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listConfigs = `-- name: ListConfigs :many

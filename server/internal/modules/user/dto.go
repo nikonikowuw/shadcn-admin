@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"tianshu/server/internal/modules/user/internal/userdb"
+	"tianshu/server/internal/platform/httpx"
 )
 
 // DTO represents a user in API responses.
@@ -33,11 +34,7 @@ type ListQuery struct {
 }
 
 // PaginationMeta summarizes offset pagination counts for list endpoints.
-type PaginationMeta struct {
-	Total    int64 `json:"total"`
-	Page     int   `json:"page"`
-	PageSize int   `json:"page_size"`
-}
+type PaginationMeta = httpx.PaginationMeta
 
 // ListResponse is the paginated user list payload.
 type ListResponse struct {

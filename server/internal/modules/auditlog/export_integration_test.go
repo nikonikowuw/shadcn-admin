@@ -14,10 +14,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
+	"tianshu/server/internal/modules"
 	"tianshu/server/internal/modules/asynctask"
 	"tianshu/server/internal/modules/auditlog/internal/auditlogdb"
 	"tianshu/server/internal/platform/config"
 	"tianshu/server/internal/platform/i18n"
+	platformstorage "tianshu/server/internal/platform/storage"
 )
 
 func TestIntegrationAuditLogCSVExport(t *testing.T) {
@@ -61,7 +63,7 @@ func TestIntegrationAuditLogCSVExport(t *testing.T) {
 		}
 	}
 
-	bundles, err := asynctask.LocaleBundles()
+	bundles, err := modules.LocaleBundles("asynctask")
 	if err != nil {
 		t.Fatalf("LocaleBundles: %v", err)
 	}
@@ -69,7 +71,7 @@ func TestIntegrationAuditLogCSVExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCatalog: %v", err)
 	}
-	store, err := asynctask.NewLocalDiskStore(t.TempDir())
+	store, err := platformstorage.NewLocalDiskStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewLocalDiskStore: %v", err)
 	}

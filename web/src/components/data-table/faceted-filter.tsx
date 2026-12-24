@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { CheckIcon, PlusCircledIcon } from '@radix-ui/react-icons'
 import { type Column } from '@tanstack/react-table'
+import { Check, CirclePlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -25,6 +25,8 @@ type DataTableFacetedFilterProps<TData, TValue> = {
   column?: Column<TData, TValue>
   title?: string
   selectionMode?: 'multiple' | 'single'
+  value?: string[]
+  onChange?: (values: string[] | undefined) => void
   options: {
     label: string
     value: string
@@ -36,18 +38,30 @@ export function DataTableFacetedFilter<TData, TValue>({
   column,
   title,
   selectionMode = 'multiple',
+  value,
+  onChange,
   options,
 }: DataTableFacetedFilterProps<TData, TValue>) {
   const { t } = useTranslation()
   const facets = column?.getFacetedUniqueValues()
-  const selectedValues = new Set(column?.getFilterValue() as string[])
+  const selectedValues = new Set(
+    value ?? (column?.getFilterValue() as string[] | undefined)
+  )
   const isSingle = selectionMode === 'single'
+
+  const setFilterValues = (next: string[] | undefined) => {
+    if (onChange) {
+      onChange(next)
+    } else {
+      column?.setFilterValue(next)
+    }
+  }
 
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button variant='outline' size='sm' className='h-8 border-dashed'>
-          <PlusCircledIcon className='size-4' />
+          <CirclePlus className='size-4' />
           {title}
           {selectedValues?.size > 0 && (
             <>
@@ -98,9 +112,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                     aria-selected={isSelected}
                     onSelect={() => {
                       if (isSingle) {
-                        column?.setFilterValue(
-                          isSelected ? undefined : [option.value]
-                        )
+                        setFilterValues(isSelected ? undefined : [option.value])
                         return
                       }
                       if (isSelected) {
@@ -109,7 +121,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                         selectedValues.add(option.value)
                       }
                       const filterValues = Array.from(selectedValues)
-                      column?.setFilterValue(
+                      setFilterValues(
                         filterValues.length ? filterValues : undefined
                       )
                     }}
@@ -131,7 +143,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                           )}
                         />
                       ) : (
-                        <CheckIcon className={cn('h-4 w-4 text-background')} />
+                        <Check className={cn('h-4 w-4 text-background')} />
                       )}
                     </div>
                     {option.icon && (
@@ -152,7 +164,7 @@ export function DataTableFacetedFilter<TData, TValue>({
                 <CommandSeparator />
                 <CommandGroup>
                   <CommandItem
-                    onSelect={() => column?.setFilterValue(undefined)}
+                    onSelect={() => setFilterValues(undefined)}
                     className='justify-center text-center'
                   >
                     {t('table.clearFilters')}
